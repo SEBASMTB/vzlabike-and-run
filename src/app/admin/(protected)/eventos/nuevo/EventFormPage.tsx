@@ -1623,7 +1623,15 @@ export default function EventFormPage({
                             onChange={(e) =>
                               handleUpdateCategory(idx, "name", e.target.value)
                             }
-                            className="h-8 text-sm"
+                            className="h-8 text-sm max-w-full"
+                            title={cat.name}
+                            /* El ancho del input se adapta al texto real para que
+                               el nombre completo se lea SIEMPRE (sin recortes tipo
+                               "Élite Mas…"); las columnas de ancho fijo quedan al
+                               lado y la tabla hace scroll horizontal si hace falta. */
+                            style={{
+                              width: `${Math.max(14, cat.name.length + 3)}ch`,
+                            }}
                           />
                         </TableCell>
                         <TableCell>

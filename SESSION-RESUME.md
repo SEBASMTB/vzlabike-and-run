@@ -71,6 +71,11 @@ fallaba ("Inconsistent column data"). Columnas reconstruidas con afinidad BOOLEA
 normalización idempotente Step 2.6 en db.ts (convierte 'yes'/'true'/'si' → 1 al arrancar; protege
 también a Turso). La columna Category.orden (huérfana) NO se usa: el orden oficial es sortOrder.
 
+FIX EXTRA (mismo día, tarde): NOMBRE DE CATEGORÍA COMPLETO en la tabla del admin — el input de la
+columna Nombre se aplastaba contra las columnas fijas y recortaba ("Élite Mas…", "Juvenil M").
+Ahora el input se dimensiona al largo real del texto (width: max(14, len+3)ch + tooltip) y la
+tabla hace scroll horizontal. Verificado con captura en el formulario (crear/editar, mismo archivo).
+
 PENDIENTE AL CERRAR ESTA SESIÓN:
 - ✅ PUSH REALIZADO (2026-12-01): 5fdcddb + fix TS del endpoint /image (regex sin flag /s, Buffer tipado)
   en main. Tras el deploy de Vercel: probar en producción el orden (drag & drop), la imagen pública,

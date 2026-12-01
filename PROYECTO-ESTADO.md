@@ -11,6 +11,14 @@
 **Reporte del usuario:** "esto sigue saliendo mal" (teléfono), "no puedo ordenar la sección de categorías",
 "te pedí que esto lo quiero en el módulo de las categorías" (Tamaño de caja de entrega / Bloques de 100).
 
+**FIX ADICIONAL (2026-12-01, tarde) — NOMBRE COMPLETO DE CATEGORÍA en la tabla del admin:**
+la columna Nombre era la única flexible y quedaba aplastada por las columnas de ancho fijo
+(Género/Edad/Dist/Precio/Dorsales) → el `<input>` recortaba los nombres ("Élite Mas…", "Juvenil M").
+Solución: el input del nombre ahora se dimensiona dinámicamente al largo real del texto
+(`width: max(14, len+3)ch` + tooltip `title`), la tabla hace scroll horizontal si hace falta.
+Verificado con captura en /admin/eventos/[id]/editar: "Élite Masculino (Libre)",
+"Juvenil Masculino (15-18)", "Máster A Femenino (30-39)" etc. se leen completos.
+
 | # | Fix | Archivos | Verificación E2E (navegador real, localhost) |
 |---|-----|----------|---------------------------------------------|
 | 1 | **Teléfono header en UNA línea**: `whitespace-nowrap` + `shrink-0`; el número se muestra desde `xl` (donde hay espacio real) y en pantallas menores queda visible en la barra superior; nunca se parte en vertical ni se monta | `Header.tsx`, `TopBar.tsx`, `Footer.tsx` | ✅ Screenshot 1440px: "Contacto ☎ +58 412-016-2685" en una línea limpia |
