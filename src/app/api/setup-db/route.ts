@@ -1,11 +1,16 @@
 import { db } from "@/lib/db";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth";
 
 /**
  * GET /api/setup-db
  * Creates missing tables and columns in the Turso database.
+ * SOLO ADMIN: ejecuta DDL contra la base de producción, nunca público.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
+
   const results: string[] = [];
 
   try {

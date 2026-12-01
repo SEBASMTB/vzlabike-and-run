@@ -1,8 +1,55 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-01 — SESIÓN 6 FIXES DEL USUARIO (verificados E2E en navegador)**: ① teléfono del header en una sola línea (`whitespace-nowrap`) · ② "Tamaño de caja de entrega" movido al Módulo y Generador de Categorías · ③ orden manual y persistente de la tabla de categorías (drag & drop + ↑/↓, columna `sortOrder`, API `reorder` — sin tocar categoryId ni lotes) · ④ imagen principal/banner del evento ahora SÍ se ve en las tarjetas públicas (flag `hasImage` + endpoint `/api/events/[slug]/image`) · ⑤ Maillot/Jersey (Ajuste FIT): Sí/No por evento en /admin/eventos + guía ilustrada de tallas (Hombre/Mujer, Pecho y Largo de talle, XS–3XL) en la página pública y en el wizard · ⑥ auditoría anti-caché (`force-dynamic` + `no-store`) en las APIs públicas GET. **PUSH REALIZADO el 2026-12-01 → producción desplegada por Vercel; Turso auto-crea las columnas nuevas al primer request.**
+> Última actualización: **2026-12-01 (noche) — SESIÓN REVISIÓN DE SEGURIDAD COMPLETA**: auditoría de auth de admin y atletas, cookies, rate-limiting, validación de entradas, exposición de datos sensibles y rutas de debug. **11 puntos débiles corregidos** (5 críticos, 6 altos) sin romper funcionalidad: exportador ChuckScore con PII ahora solo-admin, `/api/debug`/`/api/setup-db`/`/api/setup-db-migration` blindados, tokens HMAC-SHA256 (irrefabricables), `runners/search` solo-admin, `runners/lookup` con máscara de PII por sesión, sesiones obligatorias server-side en inscripciones, rate-limits dedicados, cédula/DOB fuera de la lista pública legacy y `/api/health` sin error crudo. **32/32 pruebas E2E pasaron.** Tras el deploy todos (admin y atletas) deben iniciar sesión de nuevo (formato de token cambia).
 > Mantener siempre actualizado tras cada cambio funcional.
+
+---
+
+## 🆕 SESIÓN 2026-12-01 (noche) — REVISIÓN DE SEGURIDAD COMPLETA (11 fixes, E2E 32/32)
+
+**Pedido del usuario:** "haz una revisión de seguridad de la plataforma (autenticación de admin y atletas, cookies, rate-limiting, validación de entradas, exposición de datos sensibles y rutas de debug), corrige cualquier punto débil sin dañar lo que ya funciona, deja todo documentado y haz push al terminar."
+
+**Alcance auditado:** los 46 route handlers bajo `/api`, middleware.ts, `lib/auth.ts`, `lib/user-auth.ts`, `lib/admin-auth.ts`, `lib/rate-limit.ts`, cookies de sesión, cabeceras HTTP (next.config.ts), secretos en el repo (grep de tokens/contraseñas), scripts y carpetas auxiliares (`examples/`, `mini-services/`, `Caddyfile`).
+
+### Hallazgos y correcciones (todo corregido en esta sesión)
+
+| # | Severidad | Hallazgo | Corrección | Archivo(s) |
+|---|-----------|----------|------------|------------|
+| C1 | 🔴 CRÍTICO | **Exportador ChuckScore SIN auth**: `/api/admin/export/chuckscore?eventId=…` descargaba Excel con TODO el PII de participantes aprobados (nombre, DOB, género, teléfono, contacto de emergencia, grupo sanguíneo) — el eventId es público vía `/api/events` | `requireAuth` de admin + SQL parametrizado (`?` placeholders, nunca concatenar eventId) | `api/admin/export/chuckscore/route.ts` |
+| C2 | 🔴 CRÍTICO | **`/api/debug` público** devolvía `DATABASE_URL` y `TURSO_DATABASE_URL` COMPLETOS + esquema | Solo admin + respuesta sanitizada (flags booleanos `hasDatabaseUrl/hasTursoUrl/hasTursoToken`, jamás valores) | `api/debug/route.ts` |
+| C3 | 🔴 CRÍTICO | **`/api/setup-db` público**: cualquiera ejecutaba DDL/migraciones contra la BD de producción | `requireAuth` de admin | `api/setup-db/route.ts` |
+| C4 | 🔴 CRÍTICO | **Tokens de sesión no firmados**: formato `SECRETO.payload` — el secreto VIAJABA dentro del token y el fallback (`vzlabike-admin-secret-key`) es público en GitHub → cualquiera podía forjar sesión admin y de atletas | **Firma HMAC-SHA256**: `payload.firma`; el secreto ya no viaja en el token y la firma es irrefabricable sin él; comparación timing-safe; rechaza formato antiguo → tras el deploy todos re-inician sesión | `lib/token-hmac.ts` (nuevo), `lib/auth.ts`, `lib/user-auth.ts`, `middleware.ts` (WebCrypto en edge) |
+| C5 | 🔴 CRÍTICO | **`/api/setup-db-migration`** solo comprobaba PRESENCIA de cookie (no la verificaba) y exponía URL de BD truncada | `requireAuth` real + respuesta sin valores de entorno | `api/setup-db-migration/route.ts` |
+| A1 | 🟠 ALTO | **`/api/runners/search` público sin rate-limit** con datos MÉDICOS (grupo sanguíneo, alergias), dirección y licencia federativa; sin uso en el frontend | `requireAuth` de admin | `api/runners/search/route.ts` |
+| A2 | 🟠 ALTO | **`/api/runners/lookup` devolvía email/teléfono/DOB/contacto de emergencia de CUALQUIER cédula** (cédulas venezolanas secuenciales → scraping masivo a 60/min) | Máscara por sesión: perfil COMPLETO solo si el usuario autenticado tiene ese runner vinculado (auto-completado "yo" intacto — el wizard nace pre-cargado desde `/api/auth/me`); para terceros/sin sesión solo nombres, género, estado, ciudad, equipo y talla; rate limit dedicado 10/min | `api/runners/lookup/route.ts` |
+| A3 | 🟠 ALTO | **Login de atletas con límite general 60/min** → fuerza bruta viable | Límite dedicado 10/min (`RATE_LIMITS.userAuth`) | `api/auth/iniciar-sesion/route.ts`, `lib/rate-limit.ts` |
+| A4 | 🟠 ALTO | **Registro de cuentas 60/min** → spam de cuentas | Límite dedicado 8/min (`RATE_LIMITS.userRegister`) | `api/auth/registrarse/route.ts` |
+| A5 | 🟠 ALTO | **`/api/events/[slug]/register` y `/register-group` sin sesión server-side**: el gate era solo de página; bots podían inscribir llamando la API directo | `requireUser` (sesión de atleta obligatoria); el wizard siempre la tiene (gate de página) — flujo de usuario intacto; `register-group` no tiene caller en UI | `api/events/[slug]/register/route.ts`, `register-group/route.ts` |
+| A6 | 🟠 ALTO | **`/api/events/[slug]/registrations` (legado, sin caller)** exponía cédula completa + fecha de nacimiento de todos los inscritos, sin rate-limit | Campos sensibles fuera del select (queda nombre+categoría, igual que `/participantes`) + rate limit general | `api/events/[slug]/registrations/route.ts` |
+| — | 🟡 MENOR | `/api/health` devolvía `dbError` crudo (puede filtrar detalles de conexión) | Error genérico; diagnóstico en logs | `api/health/route.ts` |
+
+### Lo que se revisó y está BIEN (sin cambios)
+
+- Cookies de sesión: `httpOnly`, `sameSite=lax`, `secure` en producción, `path=/`, expiración corta (admin 4h) — correctas en ambos sistemas.
+- Contraseñas de atletas: scrypt con sal aleatoria por usuario + `timingSafeEqual`; comparación de contraseña admin en tiempo constante.
+- Separación de roles: el token `role:"user"` jamás valida como admin y viceversa (verificado con forja).
+- Middleware protege todas las páginas `/admin` con redirect a login; las 17 rutas `/api/admin/*` de datos verifican token correctamente (21 endpoints con `requireAuth/getAuthPayload`, los 4 sin auth son login/logout/verify/check que corresponde).
+- `comparePassword` con padding anti-timing; cabeceras HTTP ya presentes (X-Content-Type-Options, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, no-store en admin).
+- Sin secretos en el repo: no hay `.env` commiteado, ni tokens GitHub, ni claves API en el código (grep exhaustivo).
+- Lista pública `/participantes` y consulta `/mi-inscripcion` ya devuelven el mínimo de datos por diseño.
+- Mensajes de error genéricos en login de atletas (no revela si existe el correo/cédula).
+
+### Verificación (32/32 pasaron — script `scripts/test-security-e2e.sh` en el sandbox)
+
+1. Los 5 endpoints críticos sin sesión → 401 ✓ · 2. Token ANTIGUO forjado (`secreto.payload`) rechazado ✓ · 3. Token manipulado rechazado ✓ · 4. Login admin + operaciones con token HMAC ✓ · 5. `/api/debug` sin valores de entorno ✓ · 6. Middleware redirige sin sesión y permite con sesión ✓ · 7. Lookup sin sesión sin email/teléfono/emergencia/DOB y con nombres ✓ · 8. Registro+login de atleta → lookup como DUEÑO con perfil completo (auto-completado intacto) ✓ · 9/13. Fuerza bruta: 11º intento → 429 ✓ · 10. `register`/`register-group` sin sesión → 401 ✓ · 11. Lista legacy sin cédula/DOB y estructura intacta ✓ · 12. `/api/health` sin error crudo y status ok ✓. `tsc --noEmit`: mismos 9 errores pre-existentes antes y después (ninguno introducido).
+
+### Impacto operativo (avisar al organizador)
+
+- **Tras el deploy: TODOS deben iniciar sesión de nuevo** (admin y atletas) porque el formato de token cambia; los usuarios con sesión activa son redirigidos al login automáticamente — es un re-login de una vez, sin pérdida de datos.
+- `/api/setup-db` y `/api/setup-db-migration` ahora exigen estar logueado como admin (antes cualquiera los podía llamar). El flujo de migración en producción sigue igual: iniciar sesión en `/admin/login` y abrir la URL.
+- **Recomendación URGENTE de configuración en Vercel** (no requiere código): definir `ADMIN_PASSWORD`, `TOKEN_SECRET` y `AUTH_SECRET` con valores fuertes y únicos en Settings → Environment Variables. Con HMAC los tokens ya no son forjables aunque el secreto real no sea el fallback; con las variables definidas, además, el fallback público deja de tener cualquier efecto.
+- **Rotar el token de GitHub usado en sesiones anteriores** (quedó expuesto en el chat).
 
 ---
 

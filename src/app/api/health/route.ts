@@ -31,6 +31,8 @@ export async function GET() {
   const status = dbOk ? "ok" : "degraded";
   const statusCode = dbOk ? 200 : 503;
 
+  // PRIVACIDAD: el detalle crudo del error puede incluir datos de
+  // conexión (URL de BD, host). El diagnóstico completo vive en los logs.
   return NextResponse.json(
     {
       status,
@@ -41,7 +43,7 @@ export async function GET() {
         database: {
           status: dbOk ? "ok" : "error",
           latency_ms: dbLatency,
-          error: dbError || undefined,
+          error: dbOk ? undefined : "base de datos no disponible",
           events: eventCount,
           registrations: registrationCount,
         },

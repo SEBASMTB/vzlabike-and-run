@@ -19,6 +19,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import crypto from "crypto";
 import { normalizeCedula } from "@/lib/cedula";
+import { hmacSign, hmacVerify } from "@/lib/token-hmac";
 
 // Secreto de las sesiones de atleta: AUTH_SECRET (dedicado) con fallback
 // a TOKEN_SECRET (infra existente) y, al final, al valor de desarrollo.
@@ -73,6 +74,11 @@ export function verifyPassword(password: string, stored: string): boolean {
 
 // ── Token de sesión ────────────────────────────────────────────
 
+/**
+ * Token de sesión firmado: `payload.firma` (HMAC-SHA256).
+ * El secreto nunca viaja en el token. Formato anterior (`secreto.payload`)
+ * deja de ser válido tras el deploy: los atletas vuelven a iniciar sesión.
+ */
 export function createUserToken(userId: string): string {
   const now = Math.floor(Date.now() / 1000);
   const payload: UserTokenPayload = {
@@ -81,21 +87,24 @@ export function createUserToken(userId: string): string {
     iat: now,
     exp: now + TOKEN_EXPIRY_DAYS * 24 * 60 * 60,
   };
-  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  return `${TOKEN_SECRET}.${encoded}`;
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${body}.${hmacSign(body, TOKEN_SECRET)}`;
 }
 
 export function verifyUserToken(token: string): UserTokenPayload | null {
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 2) return null;
-    if (parts[0] !== TOKEN_SECRET) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
 
+  // Firma verificada antes de parsear (anti manipulación)
+  if (!hmacVerify(parts[0], parts[1], TOKEN_SECRET)) return null;
+
+  try {
     const payload: UserTokenPayload = JSON.parse(
-      Buffer.from(parts[1], "base64url").toString("utf-8")
+      Buffer.from(parts[0], "base64url").toString("utf-8")
     );
 
     if (payload.role !== "user" || !payload.sub) return null;
+    if (typeof payload.exp !== "number") return null;
     if (payload.exp < Math.floor(Date.now() / 1000)) return null;
 
     return payload;

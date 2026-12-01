@@ -18,7 +18,9 @@ import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
   try {
-    const limit = rateLimit(request, RATE_LIMITS.general);
+    // Límite dedicado ANTI FUERZA BRUTA: 10 intentos/min por IP
+    // (antes usaba el límite general de 60/min, demasiado permisivo)
+    const limit = rateLimit(request, RATE_LIMITS.userAuth);
     if (!limit.success) {
       return NextResponse.json(
         { error: "Demasiados intentos. Espera unos minutos." },

@@ -32,6 +32,46 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
+== LO ÚLTIMO QUE SE HIZO (2026-12-01 noche — REVISIÓN DE SEGURIDAD COMPLETA, E2E 32/32) ==
+
+El usuario pidió: revisión de seguridad (auth admin/atletas, cookies, rate-limiting, validación de
+entradas, exposición de datos sensibles y rutas de debug), corregir sin romper, documentar y pushear.
+SE AUDITARON los 46 route handlers, middleware, libs de auth/cookies/rate-limit, cabeceras HTTP y
+secretos en el repo. SE CORRIGIERON 11 puntos débiles (5 críticos + 6 altos):
+
+1. C1 EXPORTADOR CHUCKSCORE SIN AUTH (crítico): /api/admin/export/chuckscore descargaba Excel con
+   TODO el PII (teléfono, emergencia, grupo sanguíneo) y el eventId es público → requireAuth + SQL
+   parametrizado. 2. C2 /api/debug exponía DATABASE_URL/TURSO completos → solo admin + flags booleanos.
+   3. C3 /api/setup-db ejecutaba DDL público → requireAuth. 4. C4 TOKENS NO FIRMADOS (crítico): el
+   formato era SECRETO.payload — el secreto viajaba dentro del token y el fallback era público en
+   GitHub → forja de sesión admin/atleta. AHORA: HMAC-SHA256 payload.firma (src/lib/token-hmac.ts
+   nuevo; auth.ts + user-auth.ts en Node; middleware.ts reescrito con WebCrypto async para edge).
+   El formato antiguo NO valida → tras el deploy TODOS re-inician sesión (una vez). 5. C5
+   /api/setup-db-migration solo miraba presencia de cookie → requireAuth real. 6. A1 /api/runners/
+   search (datos médicos, sin caller) → solo admin. 7. A2 /api/runners/lookup devolvía contacto de
+   CUALQUIER cédula (secuenciales → scraping) → máscara por sesión: perfil completo SOLO si el
+   usuario autenticado tiene ese runner vinculado (auto-completado "yo" intacto: el wizard nace
+   pre-cargado desde /api/auth/me); terceros: solo nombres/género/estado/ciudad/equipo/talla;
+   rate limit 10/min. 8. A3 login atletas 60/min → 10/min dedicado. 9. A4 registro cuentas → 8/min.
+   10. A5 register y register-group SIN sesión server-side → requireUser (wizard siempre tiene
+   sesión; register-group no tiene caller). 11. A6 /api/events/[slug]/registrations (legado, sin
+   caller) exponía CÉDULA + fecha de nacimiento → campos fuera del select + rate limit.
+   Menor: /api/health ya no devuelve dbError crudo.
+
+VERIFICACIÓN: script test-security-e2e.sh (sandbox) — 32/32: 401 en los 5 endpoints críticos sin
+sesión, token ANTIGUO forjado rechazado, token manipulado rechazado, login admin+operaciones con
+HMAC, debug sin valores de entorno, middleware redirect/permitir, lookup sin sesión sin PII y con
+nombres, registro+login atleta → lookup DUEÑO con perfil completo, register 401 sin sesión,
+registrations sin cédula/DOB, health sin error crudo, 11º intento de login → 429. tsc --noEmit:
+mismos 9 errores pre-existentes antes/después (ninguno introducido). SIN SECRETO en repo (grep
+exhaustivo limpio). COOKIES revisadas: httpOnly/sameSite lax/secure-prod correctas; scrypt+
+timingSafeEqual correcto; roles user/admin no intercambiables (probado con forja).
+
+PENDIENTE/RECOMENDADO: definir ADMIN_PASSWORD, TOKEN_SECRET y AUTH_SECRET fuertes en Vercel
+(Settings → Environment Variables) — con HMAC ya no hay forja posible, y con las variables el
+fallback público deja de tener efecto. ROTAR el token de GitHub compartido por chat.
+NOTA: /api/setup-db y /api/setup-db-migration ahora piden sesión admin (flujo: login admin y abrir URL).
+
 == LO ÚLTIMO QUE SE HIZO (2026-12-01 — SEIS FIXES DEL USUARIO, E2E verificados, PUSH REALIZADO) ==
 
 El usuario reportó: teléfono del header mal montado (captura), no poder ordenar categorías en el admin,

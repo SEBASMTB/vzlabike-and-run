@@ -115,4 +115,10 @@ export const RATE_LIMITS = {
   general: { windowMs: 60, maxRequests: 60, keyPrefix: "" } as RateLimitConfig,
   /** Admin auth: 10 per 60s per IP (prevent brute force) */
   auth: { windowMs: 60, maxRequests: 10, keyPrefix: "auth" } as RateLimitConfig,
+  /** Athlete login: 10 per 60s per IP (prevent brute force on accounts) */
+  userAuth: { windowMs: 60, maxRequests: 10, keyPrefix: "user-auth" } as RateLimitConfig,
+  /** Athlete signup: 8 per 60s per IP (prevent account spam) */
+  userRegister: { windowMs: 60, maxRequests: 8, keyPrefix: "user-register" } as RateLimitConfig,
+  /** Runner profile lookup: 10 per 60s per IP (returns personal data) */
+  lookup: { windowMs: 60, maxRequests: 10, keyPrefix: "lookup" } as RateLimitConfig,
 } as const;

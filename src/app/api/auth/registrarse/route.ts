@@ -30,7 +30,9 @@ import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
   try {
-    const limit = rateLimit(request, RATE_LIMITS.general);
+    // Límite dedicado anti-spam de cuentas: 8/min por IP
+    // (antes usaba el límite general de 60/min)
+    const limit = rateLimit(request, RATE_LIMITS.userRegister);
     if (!limit.success) {
       return NextResponse.json(
         { error: "Demasiadas solicitudes. Intenta de nuevo en unos minutos." },

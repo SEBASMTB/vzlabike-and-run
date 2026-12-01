@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
-import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
+import { getSessionUser } from "@/lib/user-auth";
 
 /**
  * GET /api/runners/lookup?cedula=V-12345678
@@ -11,12 +12,24 @@ import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
  *
  * - Búsqueda exacta por cédula; si no hay coincidencia intenta por el
  *   sufijo numérico (ej. "12345678" encuentra "V-12345678").
- * - Rate-limited (API general) porque devuelve datos personales.
- * - Devuelve solo los campos que el formulario necesita; nunca ficha médica.
+ * - PRIVACIDAD: los datos de contacto (email, teléfono, fecha de
+ *   nacimiento y contacto de emergencia) SOLO se devuelven al usuario
+ *   autenticado vinculado a ESE corredor (auto-completado "yo").
+ *   Para cualquier otro caso se devuelven solo los campos no sensibles
+ *   (nombres, estado, ciudad, equipo, talla, género) — suficiente para
+ *   la vista previa de /registrarse y para inscribir a un tercero.
+ * - Rate-limited (10/min por IP) porque devolvía datos personales.
+ * - Nunca ficha médica.
  */
 export async function GET(request: NextRequest) {
   try {
-    const limit = rateLimit(request, RATE_LIMITS.general);
+    // Límite dedicado más estricto: el auto-completado usa 1 consulta por
+    // cédula escrita; 10/min basta para uso real y frena scraping masivo
+    const limit = rateLimit(request, {
+      windowMs: 60,
+      maxRequests: 10,
+      keyPrefix: "lookup",
+    });
     if (!limit.success) {
       return NextResponse.json(
         { error: "Demasiadas solicitudes" },
@@ -51,23 +64,47 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ found: false });
     }
 
+    // ¿El usuario autenticado es el dueño de este perfil?
+    const session = await getSessionUser(request);
+    const isOwner = Boolean(session && session.runnerId === runner.id);
+
+    if (isOwner) {
+      // Dueño autenticado: perfil completo para auto-completar "yo"
+      return NextResponse.json({
+        found: true,
+        runner: {
+          cedula: runner.cedula,
+          nombres: runner.nombres,
+          apellidos: runner.apellidos,
+          fechaNacimiento: runner.fechaNacimiento, // ISO
+          genero: runner.genero,
+          email: runner.email,
+          telefono: runner.telefono,
+          estado: runner.estado,
+          ciudad: runner.ciudad,
+          team: runner.team,
+          tallaFranela: runner.tallaFranela,
+          contactoEmergenciaNombre: runner.contactoEmergenciaNombre,
+          contactoEmergenciaTelefono: runner.contactoEmergenciaTelefono,
+          contactoEmergenciaParentesco: runner.contactoEmergenciaParentesco,
+        },
+      });
+    }
+
+    // Sin sesión o perfil de un tercero: SOLO campos de publicación
+    // (nombres/ubicación/equipo/talla). Nunca email, teléfono, fecha de
+    // nacimiento ni contacto de emergencia.
     return NextResponse.json({
       found: true,
       runner: {
         cedula: runner.cedula,
         nombres: runner.nombres,
         apellidos: runner.apellidos,
-        fechaNacimiento: runner.fechaNacimiento, // ISO
         genero: runner.genero,
-        email: runner.email,
-        telefono: runner.telefono,
         estado: runner.estado,
         ciudad: runner.ciudad,
         team: runner.team,
         tallaFranela: runner.tallaFranela,
-        contactoEmergenciaNombre: runner.contactoEmergenciaNombre,
-        contactoEmergenciaTelefono: runner.contactoEmergenciaTelefono,
-        contactoEmergenciaParentesco: runner.contactoEmergenciaParentesco,
       },
     });
   } catch (err) {

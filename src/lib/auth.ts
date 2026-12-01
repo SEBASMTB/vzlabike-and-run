@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import { hmacSign, hmacVerify } from "@/lib/token-hmac";
 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "vzlabike2024";
 const TOKEN_SECRET = process.env.TOKEN_SECRET || "vzlabike-admin-secret-key";
@@ -13,7 +14,9 @@ interface TokenPayload {
 }
 
 /**
- * Create a simple token (base64-encoded JSON with expiry).
+ * Create a signed token: `payload.firma` (HMAC-SHA256).
+ * El secreto NUNCA viaja en el token; sin él la firma es irrefabricable.
+ * Formato anterior (`secreto.payload`) deja de ser válido: se exige re-login.
  */
 export function createToken(): string {
   const now = Math.floor(Date.now() / 1000);
@@ -24,29 +27,28 @@ export function createToken(): string {
     exp: now + TOKEN_EXPIRY_HOURS * 60 * 60,
   };
 
-  // Encode as base64: secret.payload to add minimal integrity check
-  const json = JSON.stringify(payload);
-  const encoded = Buffer.from(json).toString("base64url");
-  return `${TOKEN_SECRET}.${encoded}`;
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${body}.${hmacSign(body, TOKEN_SECRET)}`;
 }
 
 /**
- * Verify a token and return its payload, or null if invalid/expired.
+ * Verify a token (HMAC-SHA256 sobre el payload) and return its payload,
+ * or null if invalid/expired/forjado.
  */
 export function verifyToken(token: string): TokenPayload | null {
+  const parts = token.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+
+  // La firma debe verificar antes de parsear nada (anti manipulación)
+  if (!hmacVerify(parts[0], parts[1], TOKEN_SECRET)) return null;
+
   try {
-    const parts = token.split(".");
-    if (parts.length !== 2) return null;
+    const payload: TokenPayload = JSON.parse(
+      Buffer.from(parts[0], "base64url").toString("utf-8")
+    );
 
-    const secret = parts[0];
-    const encoded = parts[1];
-
-    if (secret !== TOKEN_SECRET) return null;
-
-    const json = Buffer.from(encoded, "base64url").toString("utf-8");
-    const payload: TokenPayload = JSON.parse(json);
-
-    if (payload.role !== "admin") return null;
+    if (payload.role !== "admin" || payload.sub !== "admin") return null;
+    if (typeof payload.exp !== "number") return null;
     if (payload.exp < Math.floor(Date.now() / 1000)) return null;
 
     return payload;

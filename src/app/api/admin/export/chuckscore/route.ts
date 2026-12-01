@@ -16,6 +16,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 import { bibBoxLabel } from "@/lib/payment-accounts";
 import ExcelJS from "exceljs";
 
@@ -37,6 +38,10 @@ function normalizeGender(raw: string): string {
 
 export async function GET(request: NextRequest) {
   try {
+    // SOLO ADMIN: exporta datos personales (teléfono, emergencia, etc.)
+    const authError = requireAuth(request);
+    if (authError) return authError;
+
     const { searchParams } = new URL(request.url);
     const eventId = searchParams.get("eventId");
 
@@ -61,9 +66,7 @@ export async function GET(request: NextRequest) {
     }
 
     // ── Obtener SOLO inscripciones APROBADAS (dorsal asignado) ──
-    // Raw SQL con JOINs (patrón probado en producción); los includes de
-    // Prisma fallan porque la relación de categoría se llama categoryRef.
-    const eventIdSafe = eventId.replace(/'/g, "''");
+    // SQL parametrizado ("?"): nunca concatenar el eventId al query.
     const registrations = await db.$queryRawUnsafe(
       `SELECT r.id, r.firstName, r.lastName, r.dateOfBirth, r.gender,
               r.category, r.team, r.ciudad, r.phone,
@@ -80,9 +83,10 @@ export async function GET(request: NextRequest) {
        FROM Registration r
        LEFT JOIN Runner run ON r.runnerId = run.id
        LEFT JOIN Category c ON r.categoryId = c.id
-       WHERE r.eventId = '${eventIdSafe}'
+       WHERE r.eventId = ?
          AND UPPER(r.status) = 'APPROVED'
-       ORDER BY r.bibNumber ASC, r.createdAt ASC`
+       ORDER BY r.bibNumber ASC, r.createdAt ASC`,
+      eventId
     ) as any[];
 
     if (registrations.length === 0) {

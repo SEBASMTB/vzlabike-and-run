@@ -4,6 +4,7 @@ import { sendPreRegistrationEmail } from "@/lib/email";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
+import { requireUser } from "@/lib/user-auth";
 
 /**
  * POST /api/events/[slug]/register
@@ -39,6 +40,12 @@ export async function POST(
         }
       );
     }
+
+    // SESIÓN OBLIGATORIA (server-side): el wizard solo se abre con sesión
+    // (gate de la página), así que aquí se refuerza contra bots que intenten
+    // inscribirse llamando a la API directamente.
+    const authError = await requireUser(request);
+    if (authError) return authError;
 
     // Limit request body size. El comprobante viaja como base64 dentro del
     // JSON; el cliente ya comprime imágenes (máx 1600px) y topea PDFs en 3MB.

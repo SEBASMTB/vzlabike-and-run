@@ -15,6 +15,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 
 /** Limpia cedula: remueve espacios, guiones, puntos */
 function cleanCedula(raw: string): string {
@@ -31,6 +32,11 @@ function formatDateDDMMYYYY(date: Date): string {
 
 export async function GET(request: NextRequest) {
   try {
+    // SOLO ADMIN: devuelve datos médicos (grupo sanguíneo, alergias),
+    // dirección y licencia federativa — nunca públicos.
+    const authError = requireAuth(request);
+    if (authError) return authError;
+
     const { searchParams } = new URL(request.url);
     const rawCedula = searchParams.get("cedula");
 

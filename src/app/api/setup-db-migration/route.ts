@@ -11,25 +11,21 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
-  // Only allow in admin context (check auth cookie)
-  const token = request.cookies.get("admin_token")?.value;
-  if (!token) {
-    return NextResponse.json(
-      { error: "No autorizado. Inicia sesión como admin primero." },
-      { status: 401 }
-    );
-  }
+  // SOLO ADMIN: verificar el token de verdad (antes solo se comprobaba la
+  // presencia de la cookie, firmada o no), y sin exponer valores de entorno
+  const authError = requireAuth(request);
+  if (authError) return authError;
 
   try {
     const dbUrl = process.env.DATABASE_URL || "";
-    const tursoToken = process.env.TURSO_AUTH_TOKEN || "";
-    
+
+    // Diagnóstico sin secretos: solo banderas booleanas
     const config = {
-      databaseUrl: dbUrl.startsWith("libsql://") ? `${dbUrl.substring(0, 30)}...` : dbUrl,
       isTurso: dbUrl.startsWith("libsql://"),
-      hasToken: !!tursoToken,
+      hasToken: !!process.env.TURSO_AUTH_TOKEN,
       nodeEnv: process.env.NODE_ENV,
     };
 
@@ -67,7 +63,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         error: "Error al verificar DB",
-        detail: String(error),
       },
       { status: 500 }
     );

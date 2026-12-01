@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sendPreRegistrationEmail } from "@/lib/email";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { requireUser } from "@/lib/user-auth";
 
 interface GroupParticipant {
   firstName: string;
@@ -31,6 +32,11 @@ export async function POST(
         }
       );
     }
+
+    // SESIÓN OBLIGATORIA (server-side): endpoint sin uso en la UI actual,
+    // sin sesión era un vector libre de spam de inscripciones
+    const authError = await requireUser(request);
+    if (authError) return authError;
 
     const { slug } = await params;
     const body = await request.json();
