@@ -200,3 +200,16 @@
 .vbr-scroll::-webkit-scrollbar-corner {
   background: rgba(0, 0, 0, 0.05);
 }
+
+/* ── El scroll horizontal REAL debe ocurrir en el contenedor .vbr-scroll ──
+   El componente <Table> de shadcn envuelve la tabla en un contenedor interno
+   (data-slot="table-container") con SU PROPIO overflow-x-auto: sin esta regla,
+   el desplazamiento lateral ocurre ahí dentro (sin barra visible .vbr-scroll,
+   sin esquina estilizada y sin poder moverse con el teclado) y la barra inferior
+   del contenedor .vbr-scroll nunca llega a aparecer. Al volver el contenedor
+   interno "visible", la tabla desborda hacia el contenedor .vbr-scroll que SÍ
+   tiene la barra inferior gruesa y visible + foco con Tab/clic + flechas,
+   AvPág/RePág e Inicio/Fin para moverse lateralmente con el teclado. */
+.vbr-scroll [data-slot="table-container"] {
+  overflow-x: visible !important;
+}

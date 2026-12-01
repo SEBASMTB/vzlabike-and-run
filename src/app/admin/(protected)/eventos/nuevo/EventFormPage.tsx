@@ -314,6 +314,13 @@ export default function EventFormPage({
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [orderSaving, setOrderSaving] = useState(false);
+  // Asignación automática de dorsales POR BLOQUE: tamaño elegido por el
+  // organizador (10/25/50/99/100… o "custom" con cualquier número, sin límite
+  // de rango), número inicial y botón que reparte bloques correlativos en el
+  // orden ACTUAL de la tabla.
+  const [bibBlockSize, setBibBlockSize] = useState<string>("100");
+  const [bibBlockCustom, setBibBlockCustom] = useState<string>("");
+  const [bibStartFrom, setBibStartFrom] = useState<string>("1");
   const [newSpecialCat, setNewSpecialCat] = useState<Omit<CategoryRow, "id">>({
     name: "",
     gender: "MIXTO",
@@ -430,6 +437,103 @@ export default function EventFormPage({
     toast({
       title: "Lotes calculados",
       description: `${categories.length} bloques correlativos de ${block} dorsales (${block - RESERVA_PRESENCIAL} + ${RESERVA_PRESENCIAL} de reserva del sábado) — Élite primero, luego de menor a mayor edad`,
+    });
+  };
+
+  /**
+   * Asignación automática de dorsales POR BLOQUE FIJO elegido por el
+   * organizador (ej. 99 por categoría → 1ª fila 1–99, 2ª 100–198…).
+   *
+   * - Recorre las categorías EN EL ORDEN ACTUAL DE LA TABLA (el que el
+   *   organizador acomodó con drag & drop / ↑↓): la fila 1 recibe los
+   *   números más bajos. Sin límite de rango: el tamaño del bloque es
+   *   libre (10, 25, 50, 99, 100, 200… o cualquier número en "Otro").
+   * - Los bloques son CORRELATIVOS y consecutivos, sin solaparse.
+   * - Persistencia instantánea en modo edición cuando TODAS las filas
+   *   están guardadas en BD (tienen id): usa el endpoint de reorder con
+   *   `lots`, que SOLO actualiza bibStart/bibEnd por ID en la misma
+   *   transacción del orden — nunca toca inscripciones ni dorsales ya
+   *   asignados. Si algo falla, los lotes quedan en el formulario y se
+   *   aplican al guardar el evento (mismo comportamiento que Auto-calcular).
+   */
+  const handleAssignBibBlocks = async () => {
+    if (categories.length === 0) {
+      toast({
+        title: "Sin categorías",
+        description: "Agrega categorías antes de asignar dorsales",
+        variant: "destructive",
+      });
+      return;
+    }
+    const n = parseInt(
+      bibBlockSize === "custom" ? bibBlockCustom : bibBlockSize,
+      10
+    );
+    if (!Number.isFinite(n) || n < 1) {
+      toast({
+        title: "Bloque inválido",
+        description:
+          "Indica cuántos dorsales tendrá cada categoría (mínimo 1)",
+        variant: "destructive",
+      });
+      return;
+    }
+    const start = Math.max(1, parseInt(bibStartFrom, 10) || 1);
+
+    // Bloques correlativos en el orden visible de la tabla
+    let cursor = start;
+    const next = categories.map((cat) => {
+      const s = cursor;
+      const e = cursor + n - 1;
+      cursor = e + 1;
+      return { ...cat, bibStart: String(s), bibEnd: String(e) };
+    });
+    setCategories(next);
+
+    const first = next[0];
+    const lastBib = cursor - 1;
+
+    // Persistencia instantánea solo si el evento existe y TODAS las filas
+    // tienen id (una fila nueva sin guardar aún no existe en BD)
+    if (eventId && next.every((c) => c.id)) {
+      setOrderSaving(true);
+      try {
+        const res = await fetch(
+          `/api/admin/events/${eventId}/categories/reorder`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ids: next.map((c) => c.id as string),
+              lots: next.map((c) => ({
+                id: c.id as string,
+                bibStart: parseInt(c.bibStart, 10),
+                bibEnd: parseInt(c.bibEnd, 10),
+              })),
+            }),
+          }
+        );
+        if (!res.ok) throw new Error("lots");
+        toast({
+          title: "Dorsales asignados y guardados",
+          description: `${next.length} bloques de ${n} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guardado al instante.`,
+        });
+        return;
+      } catch {
+        toast({
+          title: "Asignado (pendiente de guardar)",
+          description: `Los bloques quedaron en la tabla (${first.name}: ${first.bibStart}–${first.bibEnd} … último ${lastBib}) pero no se pudieron guardar ahora; usa el botón Guardar para aplicarlos.`,
+          variant: "destructive",
+        });
+        return;
+      } finally {
+        setOrderSaving(false);
+      }
+    }
+
+    toast({
+      title: "Dorsales asignados",
+      description: `${next.length} bloques de ${n} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guarda el evento para aplicarlos.`,
     });
   };
 
@@ -1546,6 +1650,78 @@ export default function EventFormPage({
               </Button>
             </div>
           )}
+
+          {/* Asignación automática de dorsales POR BLOQUE — el organizador
+              ordena la tabla como quiera (drag & drop / ↑↓) y con un clic
+              reparte bloques correlativos del tamaño que elija. SIN límite
+              de rango: opciones rápidas + "Otro" con cualquier número. */}
+          <div className="border rounded-lg p-4 bg-emerald-50/40 flex flex-col lg:flex-row lg:items-end gap-3 lg:gap-4">
+            <div className="space-y-2 lg:w-60 shrink-0">
+              <Label className="flex items-center gap-1 text-sm font-semibold">
+                <Hash className="size-3.5" /> Dorsales por categoría
+              </Label>
+              <Select
+                value={bibBlockSize}
+                onValueChange={(v) => setBibBlockSize(v)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="10">10 dorsales</SelectItem>
+                  <SelectItem value="25">25 dorsales</SelectItem>
+                  <SelectItem value="50">50 dorsales</SelectItem>
+                  <SelectItem value="99">99 dorsales (1–99…)</SelectItem>
+                  <SelectItem value="100">100 dorsales (1–99, 100–199…)</SelectItem>
+                  <SelectItem value="150">150 dorsales</SelectItem>
+                  <SelectItem value="200">200 dorsales</SelectItem>
+                  <SelectItem value="500">500 dorsales</SelectItem>
+                  <SelectItem value="1000">1000 dorsales</SelectItem>
+                  <SelectItem value="custom">Otro (número libre)…</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {bibBlockSize === "custom" && (
+              <div className="space-y-2 lg:w-36 shrink-0">
+                <Label className="text-xs">Cantidad exacta</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={bibBlockCustom}
+                  onChange={(e) => setBibBlockCustom(e.target.value)}
+                  placeholder="Ej. 80"
+                  className="h-9"
+                />
+              </div>
+            )}
+            <div className="space-y-2 lg:w-28 shrink-0">
+              <Label className="text-xs">Empezar en</Label>
+              <Input
+                type="number"
+                min="1"
+                value={bibStartFrom}
+                onChange={(e) => setBibStartFrom(e.target.value)}
+                className="h-9 font-mono"
+              />
+            </div>
+            <Button
+              type="button"
+              className="gradient-primary text-white border-0 shrink-0"
+              onClick={handleAssignBibBlocks}
+              disabled={categories.length === 0}
+            >
+              <Hash className="size-4" />
+              Asignar en orden de la tabla
+            </Button>
+            <p className="text-xs text-muted-foreground lg:max-w-sm">
+              Bloques correlativos siguiendo el orden <strong>actual de la
+              tabla</strong> (la fila 1 lleva los números más bajos), sin
+              límite de rango.{" "}
+              {eventId
+                ? "Se guarda al instante al hacer clic."
+                : "Se guarda con el evento al crearlo."}
+            </p>
+          </div>
 
           {/* Category Table */}
           {categories.length > 0 && (

@@ -10,12 +10,19 @@ import { requireAuth } from "@/lib/auth";
  *
  * SEGURIDAD DE DATOS — este endpoint SOLO actualiza la columna `sortOrder`
  * de cada categoría, buscándola POR SU ID dentro del evento. Nunca crea,
- * renombra ni elimina categorías, y jamás toca categoryId, los lotes de
- * dorsales (bibStart/bibEnd) ni las inscripciones ya asignadas.
+ * renombra ni elimina categorías y jamás toca categoryId ni las
+ * inscripciones ya asignadas.
  *
  * Body: { ids: string[] } — IDs de categoría en el orden visual deseado
  * (de arriba hacia abajo). Las categorías del evento que no vengan en el
  * array conservan su orden relativo al final (desempate estable).
+ *
+ * OPCIÓN ADITIVA (2026-12-02) — asignación automática de lotes de dorsales:
+ * Body puede incluir `lots?: Array<{ id: string; bibStart: number; bibEnd: number }>.
+ * Si viene, en la MISMA transacción del orden se actualiza SOLO bibStart/bibEnd
+ * de cada categoría POR SU ID (validando: pertenecen al evento, enteros ≥ 1 y
+ * bibEnd ≥ bibStart). Las entradas inválidas se ignoran. Las llamadas antiguas
+ * que solo envían { ids } no cambian de comportamiento.
  */
 export async function POST(
   request: NextRequest,
@@ -67,18 +74,52 @@ export async function POST(
 
     const finalOrder = [...orderedIds, ...rest];
 
-    const updated = await db.$transaction(
-      finalOrder.map((categoryId, idx) =>
+    // Lotes de dorsales opcional (asignación automática por bloques):
+    // mismas garantías que el orden — solo IDs propios del evento y solo
+    // los campos bibStart/bibEnd. Entradas inválidas → se ignoran.
+    const lotsRaw: unknown = body?.lots;
+    const cleanLotNumber = (v: unknown): number | null => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 1 ? Math.floor(n) : null;
+    };
+    const lotOps: ReturnType<typeof db.category.update>[] = [];
+    if (Array.isArray(lotsRaw)) {
+      for (const raw of lotsRaw) {
+        const lot = raw as { id?: unknown; bibStart?: unknown; bibEnd?: unknown };
+        const cid = lot?.id;
+        const s = cleanLotNumber(lot?.bibStart);
+        const e = cleanLotNumber(lot?.bibEnd);
+        if (
+          typeof cid === "string" &&
+          owned.has(cid) &&
+          s != null &&
+          e != null &&
+          e >= s
+        ) {
+          lotOps.push(
+            db.category.update({
+              where: { id: cid },
+              data: { bibStart: s, bibEnd: e },
+            })
+          );
+        }
+      }
+    }
+
+    const updated = await db.$transaction([
+      ...finalOrder.map((categoryId, idx) =>
         db.category.update({
           where: { id: categoryId },
           data: { sortOrder: idx },
         })
-      )
-    );
+      ),
+      ...lotOps,
+    ]);
 
     return NextResponse.json({
       updated: updated.length,
       order: finalOrder,
+      lotsUpdated: lotOps.length,
     });
   } catch (error) {
     console.error("[API] Error reordering categories:", error);
