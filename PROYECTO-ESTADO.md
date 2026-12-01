@@ -8,6 +8,8 @@
 
 ## 🆕 SESIÓN 2026-12-01 (noche) — REVISIÓN DE SEGURIDAD COMPLETA (11 fixes, E2E 32/32)
 
+**Commit:** `bf41c78` (push a `main` realizado; Vercel despliega automáticamente).
+
 **Pedido del usuario:** "haz una revisión de seguridad de la plataforma (autenticación de admin y atletas, cookies, rate-limiting, validación de entradas, exposición de datos sensibles y rutas de debug), corrige cualquier punto débil sin dañar lo que ya funciona, deja todo documentado y haz push al terminar."
 
 **Alcance auditado:** los 46 route handlers bajo `/api`, middleware.ts, `lib/auth.ts`, `lib/user-auth.ts`, `lib/admin-auth.ts`, `lib/rate-limit.ts`, cookies de sesión, cabeceras HTTP (next.config.ts), secretos en el repo (grep de tokens/contraseñas), scripts y carpetas auxiliares (`examples/`, `mini-services/`, `Caddyfile`).
@@ -370,6 +372,11 @@ Verificado con captura en /admin/eventos/[id]/editar: "Élite Masculino (Libre)"
 ## 🔄 HISTORIAL DE COMMITS (git log)
 
 ```
+bf41c78 security: revision de seguridad completa — 11 fixes (5 criticos, 6 altos): tokens HMAC-SHA256, chuckscore/debug/setup-db solo admin, lookup con mascara de PII, sesion server-side en register, rate limits dedicados, registrations publico sin cedula/DOB, health sin error crudo
+e269b91 feat(admin): barras de scroll siempre visibles (lateral e inferior) + navegacion por teclado en tablas del panel (.vbr-scroll, tabIndex=0, flechas/AvPag/Inicio-Fin, max-h-70vh)
+41ed463 fix(admin): nombre completo de categoria visible en la tabla — input dimensionado al largo real del texto (max(14,len+3)ch) + tooltip
+abfa894 fix(api): endpoint imagen sin flag regex /s (compat ES2017) y Buffer tipado
+5fdcddb feat(panel+publico): 6 fixes del usuario (telefono nowrap, caja de entrega en categorias, orden manual drag&drop con sortOrder+reorder API, imagen publica, maillot/jersey FIT con guia de tallas, anti-cache force-dynamic)
 6061dbe fix(auth): getDb() explicito en registro y login (init/DDL garantizado tambien en dev) y en getSessionUser
 docs    PROYECTO-ESTADO.md + SESSION-RESUME.md incluidos en el repo (persistencia de contexto)
 b71a487 feat(import): importador incremental scripts/import-runners.ts - upsert por cedula normalizada en lotes de 500 con merge sin borrar datos validos

@@ -32,7 +32,7 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-12-01 noche — REVISIÓN DE SEGURIDAD COMPLETA, E2E 32/32) ==
+== LO ÚLTIMO QUE SE HIZO (2026-12-01 noche — REVISIÓN DE SEGURIDAD COMPLETA, commit bf41c78, E2E 32/32) ==
 
 El usuario pidió: revisión de seguridad (auth admin/atletas, cookies, rate-limiting, validación de
 entradas, exposición de datos sensibles y rutas de debug), corregir sin romper, documentar y pushear.
