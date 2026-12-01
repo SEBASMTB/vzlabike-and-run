@@ -1212,7 +1212,7 @@ export default function AdminInscripcionesPage() {
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="vbr-scroll overflow-x-auto max-h-[75vh] overflow-y-auto" tabIndex={0} role="region" aria-label="Tabla de inscripciones — área con scroll lateral e inferior">
               <Table>
                 <TableHeader>
                   <TableRow>

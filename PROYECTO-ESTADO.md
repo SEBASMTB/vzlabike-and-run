@@ -19,6 +19,21 @@ Solución: el input del nombre ahora se dimensiona dinámicamente al largo real 
 Verificado con captura en /admin/eventos/[id]/editar: "Élite Masculino (Libre)",
 "Juvenil Masculino (15-18)", "Máster A Femenino (30-39)" etc. se leen completos.
 
+**FIX ADICIONAL 2 (2026-12-01, tarde) — SCROLL VISIBLE + NAVEGACIÓN POR TECLADO en las tablas del admin
+(pedido: "colócale una barra de scroll, bien sea lateral y abajo, para poder moverme con las teclas"):**
+- Nueva utilidad CSS `.vbr-scroll` en globals.css: barras de scroll SIEMPRE visibles
+  (`scrollbar-color` estándar fuerza barras clásicas en Chrome/Edge/Firefox ≥121; fallback
+  `::-webkit-scrollbar` 12px para Safari/Chrome viejos) — lateral e inferior, con pulgar gris
+  oscuro y pista clara.
+- Tabla de categorías (EventFormPage): contenedor con `tabIndex={0}` + `role="region"` +
+  `aria-label` → se enfoca con Tab/clic y se mueve con FLECHAS (40px), AvPág/RePág e
+  Inicio/Fin (nativo de contenedores con scroll enfocados); `max-h-96` → `max-h-[70vh]`
+  (mucho más alto visible); anillo rojo al enfocar (`focus-visible`).
+- Misma utilidad aplicada a la tabla de Eventos y a la de Inscripciones del admin.
+- Texto de ayuda bajo la tabla explica cómo moverse.
+- VERIFICADO en navegador: ↓↓↓ desplaza 120px, AvPág hasta el fondo (420px), estilos
+  computados aplicados, las 16 categorías se ven y la tabla navega completa.
+
 | # | Fix | Archivos | Verificación E2E (navegador real, localhost) |
 |---|-----|----------|---------------------------------------------|
 | 1 | **Teléfono header en UNA línea**: `whitespace-nowrap` + `shrink-0`; el número se muestra desde `xl` (donde hay espacio real) y en pantallas menores queda visible en la barra superior; nunca se parte en vertical ni se monta | `Header.tsx`, `TopBar.tsx`, `Footer.tsx` | ✅ Screenshot 1440px: "Contacto ☎ +58 412-016-2685" en una línea limpia |

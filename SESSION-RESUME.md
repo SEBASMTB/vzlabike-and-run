@@ -76,6 +76,16 @@ columna Nombre se aplastaba contra las columnas fijas y recortaba ("Élite Mas�
 Ahora el input se dimensiona al largo real del texto (width: max(14, len+3)ch + tooltip) y la
 tabla hace scroll horizontal. Verificado con captura en el formulario (crear/editar, mismo archivo).
 
+FIX EXTRA 2 (mismo día, tarde): SCROLL VISIBLE + TECLADO en las tablas del admin — nueva utilidad
+CSS .vbr-scroll (globals.css) con barras SIEMPRE visibles lateral e inferior (scrollbar-color
+estándar + fallback ::-webkit-scrollbar 12px). Contenedor de la tabla de categorías con
+tabIndex={0} + role=region + aria-label: clic/Tab para enfocar y FLECHAS / AvPág / Inicio-Fin
+para moverse; altura max-h-96 → max-h-[70vh]; anillo rojo focus-visible. Aplicado también a las
+tablas de Eventos e Inscripciones. VERIFICADO: ↓↓↓ mueve 120px, AvPág llega al fondo, estilos
+computados aplicados. NOTA SANDBOX: el sandbox se recicló entre mensajes — repo reclonado de
+GitHub (41ed463), bun install + .env (DATABASE_URL local + AUTH_SECRET) recreados; la BD
+/home/z/my-project/db/custom.db sobrevivió con LA RUTA y sus categorías.
+
 PENDIENTE AL CERRAR ESTA SESIÓN:
 - ✅ PUSH REALIZADO (2026-12-01): 5fdcddb + fix TS del endpoint /image (regex sin flag /s, Buffer tipado)
   en main. Tras el deploy de Vercel: probar en producción el orden (drag & drop), la imagen pública,

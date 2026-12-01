@@ -653,7 +653,7 @@ export default function AdminEventosPage() {
             ))}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="vbr-scroll overflow-x-auto" tabIndex={0} role="region" aria-label="Tabla de eventos — área con scroll horizontal">
             <Table>
               <TableHeader>
                 <TableRow>

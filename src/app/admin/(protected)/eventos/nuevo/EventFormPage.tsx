@@ -1550,7 +1550,18 @@ export default function EventFormPage({
           {/* Category Table */}
           {categories.length > 0 && (
             <div className="border rounded-lg overflow-hidden">
-              <div className="overflow-x-auto max-h-96 overflow-y-auto">
+              {/* Contenedor con scroll lateral (vertical) e inferior (horizontal)
+                  SIEMPRE visibles (.vbr-scroll) y enfocable con Tab / clic en zona
+                  libre: así el organizador se mueve con las FLECHAS del teclado,
+                  AvPág/RePág, Inicio/Fin — comportamiento nativo de los contenedores
+                  con scroll que reciben foco. max-h-[70vh] muestra la mayor parte de
+                  la tabla sin cortar la página. */}
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Tabla de categorías — área con scroll: usa las barras lateral e inferior o las flechas del teclado para moverte"
+                className="vbr-scroll overflow-x-auto max-h-[70vh] overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-red-400/70"
+              >
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -1747,12 +1758,15 @@ export default function EventFormPage({
                 </Table>
               </div>
               <div className="border-t px-4 py-2 bg-muted/30 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-muted-foreground flex items-center gap-2">
+                <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
                   {categories.length} categorías activas
                   <span className="inline-flex items-center gap-1 text-[11px] text-red-600 font-medium">
                     <GripVertical className="size-3" />
                     Arrastra las filas o usa ↑/↓ para ordenarlas — se guarda al instante
                     {orderSaving && " · guardando orden…"}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                    · Mueve la tabla con las barras de scroll (lateral y abajo) o haciendo clic en ella y usando las flechas del teclado
                   </span>
                 </p>
                 <p className="text-[11px] text-muted-foreground">

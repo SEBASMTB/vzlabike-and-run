@@ -173,3 +173,30 @@
     will-change: transform;
   }
 }
+
+/* ── Barras de scroll SIEMPRE visibles (tablas del panel admin y áreas con scroll)
+   En macOS/touchpads las barras nativas son "overlay" y desaparecen; el organizador
+   necesita VER la barra lateral y la inferior para moverse con teclado/ratón. ── */
+.vbr-scroll {
+  scrollbar-width: auto;
+  scrollbar-color: rgba(120, 120, 130, 0.55) rgba(0, 0, 0, 0.06);
+}
+.vbr-scroll::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+.vbr-scroll::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.05);
+  border-radius: 8px;
+}
+.vbr-scroll::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 130, 0.55);
+  border-radius: 8px;
+  border: 2px solid rgba(0, 0, 0, 0.05);
+}
+.vbr-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(90, 90, 100, 0.85);
+}
+.vbr-scroll::-webkit-scrollbar-corner {
+  background: rgba(0, 0, 0, 0.05);
+}
