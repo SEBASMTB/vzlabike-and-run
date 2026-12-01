@@ -24,6 +24,9 @@ import {
   Radio,
   Hash,
   Landmark,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -118,6 +121,7 @@ interface EventFormData {
   sponsorsLogos: string;       // JSON array of {logo, name, url}
   paymentAccounts: string;     // JSON array de cuentas de destino de pago
   bibBoxSize: string;          // Tamaño del bloque de cajas físicas (100/150)
+  includesJersey: boolean;     // El evento incluye maillot/jersey (Ajuste FIT)
 }
 
 interface EventFormPageProps {
@@ -168,6 +172,7 @@ const defaultFormData: EventFormData = {
   sponsorsLogos: "[]",
   paymentAccounts: "[]",
   bibBoxSize: "100",
+  includesJersey: false,
 };
 
 /**
@@ -305,6 +310,10 @@ export default function EventFormPage({
   // Category system state
   const [selectedPresetId, setSelectedPresetId] = useState<string>("");
   const [showSpecialCategoryForm, setShowSpecialCategoryForm] = useState(false);
+  // Orden manual: drag & drop y botones ↑/↓ sobre la tabla de categorías
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [orderSaving, setOrderSaving] = useState(false);
   const [newSpecialCat, setNewSpecialCat] = useState<Omit<CategoryRow, "id">>({
     name: "",
     gender: "MIXTO",
@@ -456,6 +465,47 @@ export default function EventFormPage({
     );
   };
 
+  /**
+   * Orden manual (drag & drop y botones ↑/↓): mueve la fila `from` a `to`
+   * manteniendo las referencias de objeto (lotes auto-calculados siguen
+   * funcionando) y persiste el nuevo orden al instante cuando el evento ya
+   * existe (modo edición). El endpoint de reorder SOLO actualiza la columna
+   * sortOrder de cada categoría por su ID — nunca toca categoryId, lotes ni
+   * dorsales asignados.
+   */
+  const persistCategoryOrder = async (ordered: CategoryRow[]) => {
+    if (!eventId) return; // create mode: el orden se guarda con el evento
+    const ids = ordered.map((c) => c.id).filter(Boolean) as string[];
+    if (ids.length === 0) return;
+    setOrderSaving(true);
+    try {
+      const res = await fetch(`/api/admin/events/${eventId}/categories/reorder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      if (!res.ok) throw new Error("reorder");
+    } catch {
+      toast({
+        title: "Orden no guardado",
+        description: "No se pudo persistir el orden ahora; se guardará al guardar el evento.",
+        variant: "destructive",
+      });
+    } finally {
+      setOrderSaving(false);
+    }
+  };
+
+  const moveCategory = (from: number, to: number) => {
+    if (to < 0 || to >= categories.length || from === to) return;
+    const next = [...categories];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    setCategories(next);
+    // Persistencia inmediata del nuevo orden (modo edición)
+    void persistCategoryOrder(next);
+  };
+
   const handleSave = async () => {
     // Validation
     if (!formData.title || !formData.date || !formData.location || !formData.distance) {
@@ -525,6 +575,8 @@ export default function EventFormPage({
         sponsorsLogos: formData.sponsorsLogos,
         paymentAccounts: formData.paymentAccounts,
         bibBoxSize: parseInt(formData.bibBoxSize) || 100,
+        includesJersey: formData.includesJersey,
+        hasJerseyGuide: formData.includesJersey, // la guía se muestra cuando el evento incluye jersey
         category: formData.sportType,
         categories: "",
       };
@@ -568,7 +620,7 @@ export default function EventFormPage({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              categories: categories.map((cat) => ({
+              categories: categories.map((cat, idx) => ({
                 name: cat.name,
                 minAge: parseInt(String(cat.minAge)) || 18,
                 maxAge: parseInt(String(cat.maxAge)) || 99,
@@ -577,6 +629,7 @@ export default function EventFormPage({
                 price: parseFloat(cat.price) || 0,
                 bibStart: cat.bibStart ? parseInt(cat.bibStart) : null,
                 bibEnd: cat.bibEnd ? parseInt(cat.bibEnd) : null,
+                orden: idx, // orden manual (visual) persistido en sortOrder
               })),
             }),
           }
@@ -923,6 +976,42 @@ export default function EventFormPage({
               </div>
             )}
 
+            {/* ¿El evento incluye Maillot / Jersey? (Ajuste FIT) */}
+            <div className="space-y-2">
+              <Label className="flex items-center gap-1">
+                ¿El evento incluye Maillot / Jersey (Ajuste FIT)?
+              </Label>
+              <Select
+                value={formData.includesJersey ? "si" : "no"}
+                onValueChange={(v) =>
+                  updateField("includesJersey", v === "si")
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="si">Sí — incluye maillot/jersey</SelectItem>
+                  <SelectItem value="no">No</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {formData.includesJersey && (
+              <div className="md:col-span-2 border rounded-lg p-3 bg-indigo-50/50 text-xs text-indigo-900 flex items-start gap-2">
+                <Shirt className="size-4 shrink-0 mt-0.5 text-indigo-600" />
+                <p>
+                  Al guardar, el evento mostrará automáticamente la{" "}
+                  <strong>guía ilustrada de tallas del Jersey (Ajuste FIT)</strong>{" "}
+                  con las tablas de medidas para Hombre y Mujer (Pecho y Largo de
+                  talle, XS a 3XL) y los pasos de medición — tanto en la página
+                  pública del evento como en el paso de inscripción, donde el
+                  corredor podrá elegir su talla. Sube abajo la foto oficial del
+                  jersey para acompañar la guía.
+                </p>
+              </div>
+            )}
+
             {/* Foto oficial de la franela/jersey */}
             <div className="space-y-2 md:col-span-2">
               <Label>Foto Oficial de la Franela / Jersey</Label>
@@ -1060,32 +1149,10 @@ export default function EventFormPage({
           </h2>
 
           <div className="space-y-5">
-            {/* Tamaño de bloque de cajas físicas */}
-            <div className="space-y-2 max-w-xs">
-              <Label className="flex items-center gap-1 text-sm font-semibold">
-                <Hash className="size-3.5" /> Tamaño de caja de entrega
-              </Label>
-              <Select
-                value={formData.bibBoxSize}
-                onValueChange={(v) => updateField("bibBoxSize", v)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="100">Bloques de 100 (1–99, 100–199…)</SelectItem>
-                  <SelectItem value="150">Bloques de 150 (1–149, 150–299…)</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                Al aprobar una inscripción, el corredor verá su dorsal y la caja
-                física donde retira su kit, número y chip.
-              </p>
-            </div>
-
-            <Separator />
-
-            {/* Cuentas de destino de pago (visibles solo en el Paso 3 del wizard) */}
+            {/* Cuentas de destino de pago (visibles solo en el Paso 3 del wizard).
+                NOTA: el "Tamaño de caja de entrega" (Bloques de 100/150) ahora vive
+                dentro del Módulo y Generador de Categorías, junto a los lotes de
+                dorsales, que es donde se usa. */}
             <div className="space-y-2">
               <Label className="flex items-center gap-1 text-sm font-semibold">
                 <HandCoins className="size-3.5" /> Cuentas para pagar (Pago Móvil, Zelle, Binance…)
@@ -1341,6 +1408,33 @@ export default function EventFormPage({
             )}
           </div>
 
+          {/* Tamaño de caja de entrega — ahora en el módulo de categorías,
+              junto a los lotes de dorsales que define el bloque */}
+          <div className="border rounded-lg p-4 bg-orange-50/40 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
+            <div className="space-y-2 sm:w-64 shrink-0">
+              <Label className="flex items-center gap-1 text-sm font-semibold">
+                <Hash className="size-3.5" /> Tamaño de caja de entrega
+              </Label>
+              <Select
+                value={formData.bibBoxSize}
+                onValueChange={(v) => updateField("bibBoxSize", v)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="100">Bloques de 100 (1–99, 100–199…)</SelectItem>
+                  <SelectItem value="150">Bloques de 150 (1–149, 150–299…)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Al aprobar una inscripción, el corredor verá su dorsal y la caja
+              física donde retira su kit, número y chip. Los bloques se cortan
+              según el tamaño elegido y los lotes de cada categoría.
+            </p>
+          </div>
+
           {/* Special Category Form */}
           {showSpecialCategoryForm && (
             <div className="mb-4 border rounded-lg p-4 bg-purple-50/30 space-y-3">
@@ -1460,6 +1554,7 @@ export default function EventFormPage({
                 <Table>
                   <TableHeader>
                     <TableRow>
+                      <TableHead className="text-xs w-14">Orden</TableHead>
                       <TableHead className="text-xs">Nombre</TableHead>
                       <TableHead className="text-xs w-20">Género</TableHead>
                       <TableHead className="text-xs w-28">Edad</TableHead>
@@ -1467,12 +1562,61 @@ export default function EventFormPage({
                       <TableHead className="text-xs w-24">Precio</TableHead>
                       <TableHead className="text-xs w-24">Dorsal desde</TableHead>
                       <TableHead className="text-xs w-24">Dorsal hasta</TableHead>
-                      <TableHead className="text-xs w-12"></TableHead>
+                      <TableHead className="text-xs w-16"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {categories.map((cat, idx) => (
-                      <TableRow key={idx}>
+                      <TableRow
+                        key={cat.id || `${cat.name}-${idx}`}
+                        draggable
+                        onDragStart={(e) => {
+                          setDragIndex(idx);
+                          if (e.dataTransfer) {
+                            e.dataTransfer.effectAllowed = "move";
+                            try {
+                              e.dataTransfer.setData("text/plain", String(idx));
+                            } catch {}
+                          }
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+                          if (dragOverIndex !== idx) setDragOverIndex(idx);
+                        }}
+                        onDragLeave={() =>
+                          setDragOverIndex((cur) => (cur === idx ? null : cur))
+                        }
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const from = dragIndex ?? Number(e.dataTransfer?.getData("text/plain"));
+                          setDragIndex(null);
+                          setDragOverIndex(null);
+                          if (Number.isFinite(from)) moveCategory(Number(from), idx);
+                        }}
+                        onDragEnd={() => {
+                          setDragIndex(null);
+                          setDragOverIndex(null);
+                        }}
+                        className={cn(
+                          dragIndex === idx && "opacity-50",
+                          dragOverIndex === idx && dragIndex !== null && dragIndex !== idx &&
+                            "bg-red-50/70 border-t-2 border-t-red-400"
+                        )}
+                      >
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <span
+                              className="flex items-center cursor-grab active:cursor-grabbing text-muted-foreground hover:text-red-500"
+                              title="Arrastra para reordenar"
+                            >
+                              <GripVertical className="size-4" />
+                            </span>
+                            <span className="text-xs font-mono text-muted-foreground w-5 text-center">
+                              {idx + 1}
+                            </span>
+                          </div>
+                        </TableCell>
                         <TableCell>
                           <Input
                             value={cat.name}
@@ -1555,23 +1699,53 @@ export default function EventFormPage({
                           />
                         </TableCell>
                         <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7 text-muted-foreground hover:text-red-600"
-                            onClick={() => handleDeleteCategory(idx)}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
+                          <div className="flex items-center gap-0.5">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-red-600 disabled:opacity-30"
+                              disabled={idx === 0}
+                              onClick={() => moveCategory(idx, idx - 1)}
+                              aria-label={`Subir ${cat.name} una posición`}
+                              title="Subir"
+                            >
+                              <ArrowUp className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-red-600 disabled:opacity-30"
+                              disabled={idx === categories.length - 1}
+                              onClick={() => moveCategory(idx, idx + 1)}
+                              aria-label={`Bajar ${cat.name} una posición`}
+                              title="Bajar"
+                            >
+                              <ArrowDown className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-red-600"
+                              onClick={() => handleDeleteCategory(idx)}
+                              aria-label={`Eliminar ${cat.name}`}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               </div>
-              <div className="border-t px-4 py-2 bg-muted/30 flex items-center justify-between gap-2">
-                <p className="text-xs text-muted-foreground">
+              <div className="border-t px-4 py-2 bg-muted/30 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground flex items-center gap-2">
                   {categories.length} categorías activas
+                  <span className="inline-flex items-center gap-1 text-[11px] text-red-600 font-medium">
+                    <GripVertical className="size-3" />
+                    Arrastra las filas o usa ↑/↓ para ordenarlas — se guarda al instante
+                    {orderSaving && " · guardando orden…"}
+                  </span>
                 </p>
                 <p className="text-[11px] text-muted-foreground">
                   Lote vacío = el dorsal se asigna con el primer número libre global al aprobar

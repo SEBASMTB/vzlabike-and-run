@@ -1,6 +1,10 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 
+// Nunca cachear: el evento se edita desde el admin y la web pública debe
+// reflejar los cambios al instante (sin caché de build ni de CDN).
+export const dynamic = "force-dynamic";
+
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
@@ -31,7 +35,10 @@ export async function GET(
       registrationCount = 0;
     }
 
-    return NextResponse.json({ ...event, registrationCount });
+    return NextResponse.json(
+      { ...event, registrationCount },
+      { headers: { "Cache-Control": "no-store, must-revalidate" } }
+    );
   } catch {
     return NextResponse.json(
       { error: "Error al obtener evento" },

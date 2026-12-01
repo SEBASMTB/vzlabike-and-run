@@ -2,6 +2,9 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
+// Nunca cachear: el estado de la inscripción cambia cuando el admin aprueba/rechaza
+export const dynamic = "force-dynamic";
+
 /**
  * GET /api/events/[slug]/mi-inscripcion?cedula=V-12345678
  *

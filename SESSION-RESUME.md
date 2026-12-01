@@ -32,6 +32,49 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
+== LO ÚLTIMO QUE SE HIZO (2026-12-01 — SEIS FIXES DEL USUARIO, E2E verificados, SIN PUSH) ==
+
+El usuario reportó: teléfono del header mal montado (captura), no poder ordenar categorías en el admin,
+y que "Tamaño de caja de entrega" (Bloques de 100) debía vivir en el módulo de categorías. Se implementó
+y verificó en navegador real (localhost, build dev) TODO lo siguiente — commits locales, push pendiente:
+
+1. TELÉFONO HEADER (whitespace-nowrap): Header.tsx muestra el número desde xl+ con whitespace-nowrap
+   shrink-0 (nunca se parte en vertical); TopBar/Footer también protegidos. Verificado con screenshot.
+2. TAMAÑO DE CAJA DE ENTREGA → MÓDULO DE CATEGORÍAS: bloque movido fuera de "Datos de Pago y Cajas de
+   Entrega" a "Módulo y Generador de Categorías", junto al auto-cálculo de lotes. Un solo formulario
+   sirve a crear y editar (EventFormPage).
+3. ORDEN MANUAL DE CATEGORÍAS (drag & drop + ↑/↓ persistente): columna "Orden" con grip y número,
+   filas draggable, botones subir/bajar. Persistencia instantánea en edición con el endpoint NUEVO
+   POST /api/admin/events/[id]/categories/reorder (solo UPDATE Category.sortOrder por ID; jamás toca
+   categoryId, bibStart/bibEnd ni inscripciones). Bulk también guarda orden: índice de fila.
+   Lecturas ordenadas por sortOrder ASC (editar + público). Category.sortOrder añadida a
+   prisma/schema.prisma y al mapa EXPECTED_COLUMNS de db.ts (Turso la auto-crea).
+   VERIFICADO: click ↓/↑ y drag & drop cambian el orden, BD al instante, API pública refleja el orden,
+   lotes intactos (1-41, 42-82, 83-123, 329-369, 411-451).
+4. IMAGEN DEL EVENTO EN TARJETAS PÚBLICAS: /api/events ahora envía hasImage (0/1) sin exponer base64;
+   endpoint NUEVO /api/events/[slug]/image sirve la imagen como binario (caché 60s, ?variant=
+   horizontal|vertical); EventCard la usa cuando hasImage. VERIFICADO: la foto de LA RUTA se ve en la
+   tarjeta de portada; sin imagen → gradiente como antes.
+5. MAILLOT/JERSEY (AJUSTE FIT): /admin/eventos → Configuración de Kit → "¿El evento incluye Maillot /
+   Jersey?" Sí/No (persista includesJersey + hasJerseyGuide). Página pública: guía ilustrada
+   (JerseySizeGuide.tsx: SVG con líneas de medición + tablas HOMBRE y MUJER — Pecho y Largo de talle,
+   XS a 3XL — + pasos de medición). Wizard paso 2: selector de talla + botón "Ver guía de tallas"
+   (modal) + fila en OrderSummary + chip en el comprobante; Registration.jerseySize persiste.
+   LA RUTA (cmx3ycyw20000u50a2rw7751d) ya está con jersey Sí. VERIFICADO en público y wizard.
+6. AUDITORÍA "CAMBIOS SIN REFLEJARSE": Next 16 es dinámico por defecto; se fijó igual
+   dynamic="force-dynamic" + Cache-Control no-store en /api/events/[slug], /categories,
+   /mi-inscripcion y /participantes (defensa CDN). La caché de lista (15s) ya se invalida al guardar.
+
+REPARACIONES DE DATOS: la sesión perdida había escrito hasJerseyGuide='yes' como TEXTO y Prisma
+fallaba ("Inconsistent column data"). Columnas reconstruidas con afinidad BOOLEAN en la BD local y
+normalización idempotente Step 2.6 en db.ts (convierte 'yes'/'true'/'si' → 1 al arrancar; protege
+también a Turso). La columna Category.orden (huérfana) NO se usa: el orden oficial es sortOrder.
+
+PENDIENTE AL CERRAR ESTA SESIÓN:
+- PUSH: pedir token al usuario (solo en el comando push; recomendar rotación). Después Vercel
+  redeploya y Turso crea las columnas nuevas al primer request.
+- URLS: regla de oro — dar SIEMPRE las direcciones de entrada al terminar (ver PROYECTO-ESTADO.md).
+
 == LO ÚLTIMO QUE SE HIZO (2026-11-27 — FLUJO DE COMUNIDAD DE PUNTA A PUNTA) ==
 
 El usuario reportó en producción: /registrarse 404, sin botones de sesión en navbar/portada,

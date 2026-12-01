@@ -28,6 +28,7 @@ export interface OrderSummaryProps {
   participantName: string;
   categoryName: string | null;
   shirtSize: string | null;
+  jerseySize?: string | null;
   subtotalUSD: number;
   shirtExtraUSD: number;
   totalUSD: number;
@@ -82,6 +83,7 @@ export function OrderSummary({
   participantName,
   categoryName,
   shirtSize,
+  jerseySize,
   subtotalUSD,
   shirtExtraUSD,
   totalUSD,
@@ -198,6 +200,13 @@ export function OrderSummary({
             label="Talla de franela"
             value={shirtSize || null}
           />
+          {jerseySize !== undefined && (
+            <SummaryRow
+              icon={Shirt}
+              label="Talla de maillot/jersey (FIT)"
+              value={jerseySize}
+            />
+          )}
         </div>
 
         <Separator className="bg-gray-200" />

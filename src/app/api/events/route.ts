@@ -32,6 +32,8 @@ export async function GET(request: NextRequest) {
                 hasShirtOption, shirtPrice, categoryInterval, ageCalcMode,
                 organizer, maxParticipants, requiresFederationLicense,
                 (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
+                (CASE WHEN COALESCE(imageUrl,'') != '' OR COALESCE(bannerImage,'') != ''
+                      OR COALESCE(bannerHorizontalUrl,'') != '' THEN 1 ELSE 0 END) AS hasImage,
                 createdAt, updatedAt
          FROM Event
          ORDER BY date ASC`
@@ -65,6 +67,8 @@ export async function GET(request: NextRequest) {
               hasShirtOption, shirtPrice, categoryInterval, ageCalcMode,
               organizer, maxParticipants, requiresFederationLicense,
               (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
+              (CASE WHEN COALESCE(imageUrl,'') != '' OR COALESCE(bannerImage,'') != ''
+                    OR COALESCE(bannerHorizontalUrl,'') != '' THEN 1 ELSE 0 END) AS hasImage,
               createdAt, updatedAt
        FROM Event
        ORDER BY date ASC`
@@ -106,6 +110,7 @@ export async function POST(request: NextRequest) {
       requiresFederationLicense, bannerHorizontalUrl, bannerVerticalUrl,
       shirtImage, kitInfoDetails, prizesImages, rulesFile, sponsorsLogos,
       paymentAccounts, bibBoxSize,
+      includesJersey, hasJerseyGuide,
     } = body;
 
     if (!title || !slug || !date || !location || !distance || !category) {
@@ -156,6 +161,9 @@ export async function POST(request: NextRequest) {
         paymentAccounts: paymentAccounts || "[]",
         // Tamaño del bloque de cajas físicas (100 o 150)
         bibBoxSize: bibBoxSize != null && Number(bibBoxSize) > 0 ? Number(bibBoxSize) : 100,
+        // Maillot / Jersey (Ajuste FIT): incluir jersey + guía ilustrada de tallas
+        includesJersey: includesJersey === true || includesJersey === 1,
+        hasJerseyGuide: hasJerseyGuide === true || hasJerseyGuide === 1 || includesJersey === true || includesJersey === 1,
       },
     });
 

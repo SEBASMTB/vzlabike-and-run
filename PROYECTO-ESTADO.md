@@ -1,8 +1,33 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: 2026-11-27 (RECONSTRUCCIÓN FINAL COMPLETA y **PUSH**: cuentas de atleta + /mi-perfil + gate de inscripción + header con sesión + importador incremental — commits `178db28`, `033f471`, `bbea7c6`, `d66a34b`, `b71a487`, `d5d7e92`, `6061dbe`, docs `PROYECTO-ESTADO.md`/`SESSION-RESUME.md` **incluidos en el repo**)  
+> Última actualización: **2026-12-01 — SESIÓN 6 FIXES DEL USUARIO (verificados E2E en navegador)**: ① teléfono del header en una sola línea (`whitespace-nowrap`) · ② "Tamaño de caja de entrega" movido al Módulo y Generador de Categorías · ③ orden manual y persistente de la tabla de categorías (drag & drop + ↑/↓, columna `sortOrder`, API `reorder` — sin tocar categoryId ni lotes) · ④ imagen principal/banner del evento ahora SÍ se ve en las tarjetas públicas (flag `hasImage` + endpoint `/api/events/[slug]/image`) · ⑤ Maillot/Jersey (Ajuste FIT): Sí/No por evento en /admin/eventos + guía ilustrada de tallas (Hombre/Mujer, Pecho y Largo de talle, XS–3XL) en la página pública y en el wizard · ⑥ auditoría anti-caché (`force-dynamic` + `no-store`) en las APIs públicas GET. **PENDIENTE: push (pedir token al usuario).**
 > Mantener siempre actualizado tras cada cambio funcional.
+
+---
+
+## 🆕 SESIÓN 2026-12-01 — SEIS FIXES DEL USUARIO (E2E verificados, commit local PENDIENTE de push)
+
+**Reporte del usuario:** "esto sigue saliendo mal" (teléfono), "no puedo ordenar la sección de categorías",
+"te pedí que esto lo quiero en el módulo de las categorías" (Tamaño de caja de entrega / Bloques de 100).
+
+| # | Fix | Archivos | Verificación E2E (navegador real, localhost) |
+|---|-----|----------|---------------------------------------------|
+| 1 | **Teléfono header en UNA línea**: `whitespace-nowrap` + `shrink-0`; el número se muestra desde `xl` (donde hay espacio real) y en pantallas menores queda visible en la barra superior; nunca se parte en vertical ni se monta | `Header.tsx`, `TopBar.tsx`, `Footer.tsx` | ✅ Screenshot 1440px: "Contacto ☎ +58 412-016-2685" en una línea limpia |
+| 2 | **"Tamaño de caja de entrega" movido de "Datos de Pago y Cajas de Entrega" → "Módulo y Generador de Categorías"** (bloque naranja junto al auto-cálculo de lotes, con el texto que citó el usuario) | `EventFormPage.tsx` | ✅ Screenshot: el bloque vive dentro del módulo de categorías; "Datos de Pago" quedó solo con cuentas de pago |
+| 3 | **Orden manual de categorías**: columna "Orden" con grip + número, filas `draggable` (drag & drop), botones ↑/↓; persistencia INSTANTÁNEA en modo edición vía nuevo endpoint `POST /api/admin/events/[id]/categories/reorder` (solo UPDATE `sortOrder` por ID — jamás toca categoryId, lotes ni dorsales); el guardado masivo también envía `orden`; lectura en `sortOrder ASC` en editar/público | `EventFormPage.tsx`, `bulk/route.ts`, `reorder/route.ts` (nuevo), `editar/page.tsx`, `events/[slug]/categories/route.ts`, `db.ts` + `schema.prisma` (Category.`sortOrder`) | ✅ Click ↓ en Élite → BD actualizada al instante; drag & drop verificado; público refleja el nuevo orden; lotes intactos (1-41, 42-82, 83-123, 329-369, 411-451) |
+| 4 | **Imagen del evento en tarjetas públicas**: el listado `/api/events` excluye base64 por peso → ahora envía `hasImage` (0/1) y la tarjeta sirve `/api/events/[slug]/image` (endpoint nuevo que convierte la data URL a binario con caché 60s); versionado por `updatedAt` | `api/events/route.ts`, `api/events/[slug]/image/route.ts` (nuevo), `EventCard.tsx`, `EventsSection.tsx` | ✅ Screenshot portada: LA RUTA DE LA CAMPAÑA ADMIRABLE muestra su foto en la tarjeta; evento sin imagen conserva el gradiente |
+| 5 | **Maillot / Jersey (Ajuste FIT)**: selector **Sí/No por evento** en Configuración de Kit; al guardar persiste `includesJersey` + `hasJerseyGuide`; la página pública muestra la **guía ilustrada** (SVG con líneas de medición, tablas HOMBRE y MUJER: Pecho y Largo de talle, XS–3XL, pasos de medición); el wizard (paso 2) muestra **selector de talla** + botón "Ver guía de tallas" (modal) + fila en el resumen; se guarda `Registration.jerseySize` | `EventFormPage.tsx`, `EventEditPage.tsx`, `api/events/route.ts`, `admin/events/[id]/route.ts`, `EventDetailPage.tsx`, `JerseySizeGuide.tsx` (nuevo), `RegistrationWizard.tsx`, `OrderSummary.tsx`, `InscribirseClient.tsx`, `register/route.ts`, `db.ts` + `schema.prisma` | ✅ LA RUTA (id `cmx3ycyw20000u50a2rw7751d`) cargó "Sí"; guía pública con 2 tablas renderizada; wizard: talla XL elegida se refleja en el resumen |
+| 6 | **Cambios del admin sin reflejarse** (auditoría): Next 16 ya es dinámico por defecto, pero se fijó `export const dynamic = "force-dynamic"` + `Cache-Control: no-store` en `/api/events/[slug]`, `/categories`, `/mi-inscripcion`, `/participantes` (defensa contra caché de build/CDN); la caché de la lista (15s) ya se invalida al guardar | `api/events/[slug]/*` | ✅ curl: `no-store` presente; el orden nuevo y la imagen aparecen al instante |
+
+**Hallazgos y reparaciones de datos (BD local `db/custom.db`):**
+- Una sesión perdida había escrito `hasJerseyGuide = 'yes'/'no'` como **TEXTO** (columna creada TEXT) → Prisma reventaba con "Inconsistent column data: Could not convert value "yes" to Boolean". **Reparado**: columnas `includesJersey`/`hasJerseyGuide` reconstruidas con afinidad BOOLEAN (DROP COLUMN + ADD COLUMN) y LA RUTA = 1. Se añadió **Step 2.6 de normalización en `db.ts`** (idempotente, convierte 'yes'/'true'/'si' → 1 al arrancar) para que ninguna BD vieja (local o Turso) vuelva a romperse.
+- `Category.orden` (columna huérfana TEXT de la sesión perdida) NO se usa: el orden oficial es **`sortOrder`** (INTEGER, prisma + migración automática en Turso).
+
+**PENDIENTE de esta sesión:**
+1. **Push a GitHub** — sandbox sin token; pedirlo al usuario (usarlo solo en el comando push y recomendar rotación).
+2. Tras el push, Vercel despliega y **Turso auto-crea** las columnas nuevas (`Category.sortOrder`, `Event.includesJersey/hasJerseyGuide`, `Registration.jerseySize`) al primer request (patrón ALTER TABLE probado).
+3. Si el organizador quiere su secuencia canónica aplicada de una vez en producción, basta abrir el evento y arrastrar las filas (se guarda al instante).
 
 ---
 

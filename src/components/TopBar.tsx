@@ -98,10 +98,12 @@ export function TopBar() {
             </a>
             <a
               href="tel:+584120162685"
-              className="hidden md:flex items-center gap-1 text-white/40 hover:text-white/70 transition-colors"
+              className="hidden md:flex items-center gap-1 whitespace-nowrap shrink-0 text-white/40 hover:text-white/70 transition-colors"
             >
-              <Phone className="size-3" />
-              <span className="text-[11px]">+58 412-016-2685</span>
+              <Phone className="size-3 shrink-0" />
+              <span className="text-[11px] whitespace-nowrap">
+                +58 412-016-2685
+              </span>
             </a>
             <div className="hidden lg:flex items-center gap-1 text-white/40">
               <MapPin className="size-3" />

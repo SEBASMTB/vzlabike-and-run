@@ -23,6 +23,7 @@ import { requireAuth } from "@/lib/auth";
  *     price?: number;
  *     bibStart?: number | null;  // Lote de dorsales: inicio (opcional)
  *     bibEnd?: number | null;    // Lote de dorsales: fin (opcional)
+ *     orden?: number;            // Orden manual (visual) → sortOrder
  *   }>
  * }
  */
@@ -86,6 +87,12 @@ export async function POST(
           price: cat.price ?? event.price ?? 0,
           bibStart: cleanBib(cat.bibStart),
           bibEnd: cleanBib(cat.bibEnd),
+          // Orden manual del organizador (drag & drop / ↑↓ en el panel).
+          // Índice seguro: si no viene, se mantiene al final del listado.
+          sortOrder:
+            Number.isFinite(Number(cat.orden)) && Number(cat.orden) >= 0
+              ? Math.floor(Number(cat.orden))
+              : categories.indexOf(cat) + 1000,
         };
 
         if (match) {
@@ -109,7 +116,8 @@ export async function POST(
 
       const newCategories = await tx.category.findMany({
         where: { eventId },
-        orderBy: [{ gender: "asc" }, { minAge: "asc" }],
+        // El orden manual (sortOrder) manda; el resto es un desempate estable
+        orderBy: [{ sortOrder: "asc" }, { gender: "asc" }, { minAge: "asc" }],
       });
 
       return {

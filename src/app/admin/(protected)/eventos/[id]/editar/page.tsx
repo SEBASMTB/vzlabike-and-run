@@ -13,7 +13,8 @@ export default async function EditarEventoPage({
     where: { id },
     include: {
       categoryList: {
-        orderBy: [{ gender: "asc" }, { minAge: "asc" }],
+        // Orden manual del organizador (sortOrder) primero; desempate estable
+        orderBy: [{ sortOrder: "asc" }, { gender: "asc" }, { minAge: "asc" }],
       },
     },
   });

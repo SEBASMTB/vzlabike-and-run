@@ -39,6 +39,14 @@ import {
 } from "@/lib/payment-accounts";
 import { useToast } from "@/hooks/use-toast";
 import { formatEventDateLong } from "@/lib/date-utils";
+import { JerseySizeGuide } from "@/components/JerseySizeGuide";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { OrderSummary } from "./OrderSummary";
 import {
   User,
@@ -91,6 +99,8 @@ interface RegEvent {
   shirtPrice: number | null;
   sportType: string;
   location: string;
+  /** El evento incluye maillot/jersey (Ajuste FIT) → muestra selector de talla + guía */
+  includesJersey?: boolean;
   /** JSON string de cuentas de destino de pago (Pago Móvil, Zelle, Binance…) */
   paymentAccounts?: string | PaymentAccount[];
 }
@@ -140,6 +150,7 @@ interface RegFormData {
   clubOtro: string;
   categoryId: string;
   shirtSize: string;
+  jerseySize: string; // Talla del maillot/jersey (Ajuste FIT) cuando el evento lo incluye
   paymentMethod: string;
   paymentRef: string;
   paymentProof: string; // base64
@@ -201,6 +212,7 @@ const EMPTY_FORM: RegFormData = {
   clubOtro: "",
   categoryId: "",
   shirtSize: "",
+  jerseySize: "",
   paymentMethod: "",
   paymentRef: "",
   paymentProof: "",
@@ -212,6 +224,7 @@ interface ReceiptData {
   categoryName: string;
   categoryPrice: number;
   shirtSize: string;
+  jerseySize: string;
   shirtExtraUSD: number;
   totalUSD: number;
   totalBs: number | null;
@@ -618,6 +631,8 @@ export function RegistrationWizard({
           "No se pudo asignar una categoría automáticamente — verifica tu fecha de nacimiento y género";
       if (showShirtSection && !formData.shirtSize)
         newErrors.shirtSize = "Selecciona una talla";
+      if (event.includesJersey && !formData.jerseySize)
+        newErrors.jerseySize = "Selecciona la talla de tu maillot/jersey";
     }
 
     if (step === 3) {
@@ -703,6 +718,7 @@ export function RegistrationWizard({
         gender: formData.genero,
         dateOfBirth: dobStr,
         shirtSize: showShirtSection ? formData.shirtSize : "",
+        jerseySize: event.includesJersey ? formData.jerseySize : "",
         category: selectedCategory?.name || "",
         team: finalTeam || "",
         emergencyContact: formData.emergName.trim(),
@@ -752,6 +768,7 @@ export function RegistrationWizard({
         categoryName: selectedCategory?.name || "",
         categoryPrice: selectedCategory?.price ?? event.price,
         shirtSize: showShirtSection ? formData.shirtSize : "",
+        jerseySize: event.includesJersey ? formData.jerseySize : "",
         shirtExtraUSD,
         totalUSD,
         totalBs,
@@ -941,6 +958,14 @@ export function RegistrationWizard({
                           : event.hasShirtOption === "INCLUDED"
                           ? " (incluida)"
                           : ""}
+                      </Badge>
+                    </div>
+                  )}
+                  {successData.jerseySize && (
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <span className="shrink-0 text-gray-500">Talla de maillot/jersey</span>
+                      <Badge variant="secondary" className="text-xs">
+                        <Shirt className="mr-1 size-3" /> {successData.jerseySize} (Ajuste FIT)
                       </Badge>
                     </div>
                   )}
@@ -1243,6 +1268,7 @@ export function RegistrationWizard({
               participantName={participantName}
               categoryName={selectedCategory?.name ?? null}
               shirtSize={formData.shirtSize || null}
+              jerseySize={event.includesJersey ? formData.jerseySize || null : null}
               subtotalUSD={subtotalUSD}
               shirtExtraUSD={shirtExtraUSD}
               totalUSD={totalUSD}
@@ -1957,7 +1983,79 @@ function renderStep2({
           <FieldError message={errors.shirtSize} />
         </div>
       )}
+
+      {/* Talla del Maillot / Jersey (Ajuste FIT) + guía ilustrada */}
+      {event.includesJersey && (
+        <div>
+          <div className="mb-3 flex items-center gap-2">
+            <div className="flex size-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+              <Shirt className="size-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">
+                Talla de Maillot / Jersey (Ajuste FIT)
+              </h3>
+              <p className="text-xs text-gray-500">
+                Corte deportivo ceñido. Consulta la guía de tallas antes de
+                elegir — Hombre y Mujer, XS a 3XL.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Select
+              value={formData.jerseySize || ""}
+              onValueChange={(v) => update("jerseySize", v)}
+            >
+              <SelectTrigger className="w-40">
+                <SelectValue placeholder="Seleccionar talla" />
+              </SelectTrigger>
+              <SelectContent>
+                {["XS", "S", "M", "L", "XL", "2XL", "3XL"].map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <JerseyGuideDialog />
+          </div>
+          <FieldError message={errors.jerseySize} />
+        </div>
+      )}
     </div>
+  );
+}
+
+/** Botón + modal con la guía ilustrada de tallas del Jersey (Ajuste FIT) */
+function JerseyGuideDialog() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+        onClick={() => setOpen(true)}
+      >
+        <Shirt className="size-4" />
+        Ver guía de tallas
+      </Button>
+      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Shirt className="size-5 text-red-500" />
+            Guía de Tallas — Jersey / Maillot (Ajuste FIT)
+          </DialogTitle>
+          <DialogDescription>
+            Mide tu pecho y el largo de talle y compara con las tablas para
+            Hombre y Mujer (XS a 3XL).
+          </DialogDescription>
+        </DialogHeader>
+        <JerseySizeGuide compact />
+      </DialogContent>
+    </Dialog>
   );
 }
 

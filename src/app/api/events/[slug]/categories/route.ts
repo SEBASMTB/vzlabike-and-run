@@ -2,6 +2,10 @@ import { getDb } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { getCategoriesForSport } from "@/lib/categories";
 
+// Nunca cachear: el organizador reordena/agrega categorías en el admin y el
+// wizard debe mostrar el nuevo orden al instante.
+export const dynamic = "force-dynamic";
+
 /**
  * GET /api/events/[slug]/categories
  *
@@ -40,10 +44,12 @@ export async function GET(
       );
     }
 
-    // 1) Categorías definidas por el organizador (base de datos)
+    // 1) Categorías definidas por el organizador (base de datos).
+    //    El orden manual (sortOrder, drag & drop del panel) manda; el resto
+    //    es un desempate estable para datos antiguos sin orden guardado.
     const dbCategories = await db.category.findMany({
       where: { eventId: event.id },
-      orderBy: [{ gender: "asc" }, { minAge: "asc" }],
+      orderBy: [{ sortOrder: "asc" }, { gender: "asc" }, { minAge: "asc" }],
     });
 
     let categories: Array<{
@@ -89,13 +95,16 @@ export async function GET(
       }));
     }
 
-    return NextResponse.json({
-      categories,
-      ageCalcMode: event.ageCalcMode || "calendar_year",
-      sportType: event.sportType,
-      eventDate: event.date,
-      source,
-    });
+    return NextResponse.json(
+      {
+        categories,
+        ageCalcMode: event.ageCalcMode || "calendar_year",
+        sportType: event.sportType,
+        eventDate: event.date,
+        source,
+      },
+      { headers: { "Cache-Control": "no-store, must-revalidate" } }
+    );
   } catch (err) {
     console.error("[API categories] Error:", err);
     return NextResponse.json(

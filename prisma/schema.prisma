@@ -114,6 +114,10 @@ model Event {
   // Dorsal 5 con caja 100 → "Caja 1–99"; dorsal 150 con caja 100 → "Caja 100–199"
   bibBoxSize     Int     @default(100)
 
+  // --- Maillot / Jersey (Ajuste FIT) ---
+  includesJersey Boolean @default(false) // El evento incluye maillot/jersey
+  hasJerseyGuide Boolean @default(false) // Mostrar la guía ilustrada de tallas (Hombre/Mujer)
+
   // --- Requisitos ---
   requiresFederationLicense Boolean @default(false)
 
@@ -162,6 +166,9 @@ model Category {
   bibStart Int?  // Dorsal inicial del lote (incluido)
   bibEnd   Int?  // Dorsal final del lote (incluido)
 
+  // --- Orden manual (drag & drop / ↑↓ en el panel de categorías) ---
+  sortOrder Int @default(0)
+
   // --- Relaciones ---
   registrations Registration[]
 
@@ -187,6 +194,7 @@ model Registration {
   bibNumber                Int?
   chipCode                 String?  // Código del chip RFID (IPICO/ChuckScore)
   shirtSize                String?
+  jerseySize               String?  // Talla del maillot/jersey (Ajuste FIT) si el evento lo incluye
   hasShirt                 Boolean  @default(true)
   federationLicenseNumber  String?  // Licencia federativa si requiresFederationLicense
 

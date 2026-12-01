@@ -25,6 +25,12 @@ export interface EventCardProps {
   ageCalcMode?: string;
   categories?: string;
   hasShirt?: boolean;
+  /** La lista pública (/api/events) no envía las imágenes base64 por peso,
+      pero marca hasImage=1 cuando el evento tiene imagen/banner subido en el
+      admin; la tarjeta la sirve /api/events/[slug]/image. */
+  hasImage?: boolean | number;
+  /** updatedAt del evento para invalidar la caché de la imagen al editarla */
+  imageVersion?: string;
   onRegister?: (event: EventCardProps) => void;
 }
 
@@ -69,6 +75,8 @@ export function EventCard({
   ageCalcMode,
   categories,
   hasShirt,
+  hasImage,
+  imageVersion,
   onRegister,
 }: EventCardProps) {
   const router = useRouter();
@@ -92,7 +100,18 @@ export function EventCard({
     ageCalcMode,
     categories,
     hasShirt,
+    hasImage,
+    imageVersion,
   };
+
+  // Imagen de la tarjeta: prop directa (bannerImage/imageUrl) o, si la lista
+  // solo marcó hasImage (JSON liviano sin base64), el endpoint dedicado.
+  const inlineImage = bannerImage || imageUrl;
+  const cardImageSrc = inlineImage
+    ? inlineImage
+    : hasImage
+    ? `/api/events/${slug}/image?v=${encodeURIComponent(imageVersion || "")}`
+    : null;
 
   return (
     <motion.div
@@ -103,9 +122,9 @@ export function EventCard({
     >
       {/* Image Header */}
       <div className="relative h-48 overflow-hidden">
-        {bannerImage || imageUrl ? (
+        {cardImageSrc ? (
           <img
-            src={bannerImage || imageUrl}
+            src={cardImageSrc}
             alt={title}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           />

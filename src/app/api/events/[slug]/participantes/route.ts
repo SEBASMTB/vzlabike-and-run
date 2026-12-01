@@ -5,9 +5,11 @@
  * Devuelve SOLO datos aptos para publicación: dorsal, nombre, categoría,
  * equipo, estado/provincia, ciudad y estado de la inscripción.
  * Nunca expone cédula, email, teléfono ni datos de contacto de emergencia.
- *
  * Oculta las inscripciones REJECTED (no publicables) y ordena por dorsal.
+ *
+ * Nunca cachear: los dorsales cambian al aprobar inscripciones en el admin.
  */
+export const dynamic = "force-dynamic";
 
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";

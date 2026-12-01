@@ -153,12 +153,17 @@ export function Header() {
 
             {/* Right side */}
             <div className="flex items-center gap-2 md:gap-3">
+              {/* Teléfono: siempre en UNA sola línea horizontal. El número solo se
+                  muestra cuando hay espacio real (xl+) para que nunca se parta en
+                  vertical ni se monte sobre el menú; en pantallas menores el
+                  número queda visible en la barra superior (TopBar). */}
               <a
                 href="tel:+584120162685"
-                className="hidden sm:flex items-center gap-1.5 text-sm font-medium text-white/70 hover:text-white transition-colors"
+                aria-label="Llamar al +58 412-016-2685"
+                className="hidden xl:flex items-center gap-1.5 whitespace-nowrap shrink-0 text-sm font-medium text-white/70 hover:text-white transition-colors"
               >
-                <Phone className="size-4" />
-                <span className="hidden md:inline">+58 412-016-2685</span>
+                <Phone className="size-4 shrink-0" />
+                <span className="whitespace-nowrap">+58 412-016-2685</span>
               </a>
 
               {/* ── Acceso de la comunidad ── */}

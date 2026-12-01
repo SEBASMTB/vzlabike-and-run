@@ -56,6 +56,8 @@ export default function EventEditPage({ eventData, categories }: EventEditPagePr
     sponsorsLogos: String(eventData.sponsorsLogos || "[]"),
     paymentAccounts: String(eventData.paymentAccounts || "[]"),
     bibBoxSize: String(eventData.bibBoxSize ?? 100),
+    includesJersey:
+      Boolean(eventData.includesJersey) || Boolean(eventData.hasJerseyGuide),
   };
 
   const initialCategories = categories.map((cat) => ({

@@ -151,6 +151,8 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     shirtPrice: event.shirtPrice,
     sportType: event.sportType,
     location: event.location,
+    // Maillot/Jersey (Ajuste FIT): selector de talla + guía ilustrada en el Paso 2
+    includesJersey: Boolean(event.includesJersey || event.hasJerseyGuide),
     // Cuentas de destino de pago configurables (se muestran solo en el Paso 3)
     paymentAccounts: event.paymentAccounts,
   };

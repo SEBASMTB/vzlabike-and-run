@@ -96,6 +96,8 @@ export async function PUT(
       requiresFederationLicense: "requiresFederationLicense",
       paymentAccounts: "paymentAccounts",
       bibBoxSize: "bibBoxSize",
+      includesJersey: "includesJersey",
+      hasJerseyGuide: "hasJerseyGuide",
     };
 
     for (const [key, col] of Object.entries(fieldMap)) {

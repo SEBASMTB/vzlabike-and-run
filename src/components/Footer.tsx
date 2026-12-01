@@ -149,7 +149,7 @@ export function Footer() {
               <li>
                 <a
                   href="tel:+584120162685"
-                  className="flex items-start gap-2 text-white/60 hover:text-red-400 text-sm transition-colors"
+                  className="flex items-start gap-2 whitespace-nowrap text-white/60 hover:text-red-400 text-sm transition-colors"
                 >
                   <Phone className="size-4 text-red-400 shrink-0 mt-0.5" />
                   +58 412-016-2685

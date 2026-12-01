@@ -248,6 +248,8 @@ CREATE TABLE IF NOT EXISTS "Event" (
     "ageCalcMode" TEXT NOT NULL DEFAULT 'calendar_year',
     "categoryInterval" TEXT NOT NULL DEFAULT '10',
     "hasShirt" BOOLEAN NOT NULL DEFAULT 1,
+    "includesJersey" BOOLEAN NOT NULL DEFAULT 0,
+    "hasJerseyGuide" BOOLEAN NOT NULL DEFAULT 0,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -264,6 +266,7 @@ CREATE TABLE IF NOT EXISTS "Registration" (
     "gender" TEXT NOT NULL,
     "dateOfBirth" TEXT NOT NULL,
     "shirtSize" TEXT NOT NULL DEFAULT '',
+    "jerseySize" TEXT NOT NULL DEFAULT '',
     "category" TEXT NOT NULL DEFAULT '',
     "team" TEXT NOT NULL DEFAULT '',
     "emergencyContact" TEXT NOT NULL DEFAULT '',
@@ -446,6 +449,9 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     paymentAccounts: "TEXT NOT NULL DEFAULT '[]'",
     // Tamaño del bloque de cajas físicas de entrega (100 o 150)
     bibBoxSize: 'INTEGER NOT NULL DEFAULT 100',
+    // Maillot / Jersey (Ajuste FIT) + guía ilustrada de tallas por evento
+    includesJersey: 'BOOLEAN NOT NULL DEFAULT 0',
+    hasJerseyGuide: 'BOOLEAN NOT NULL DEFAULT 0',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },
@@ -460,6 +466,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     gender: 'TEXT NOT NULL',
     dateOfBirth: 'TEXT NOT NULL',
     shirtSize: "TEXT NOT NULL DEFAULT ''",
+    // Talla del maillot/jersey (Ajuste FIT) si el evento lo incluye
+    jerseySize: "TEXT NOT NULL DEFAULT ''",
     // Nombre de categoría en texto; con DEFAULT para que ALTER TABLE pueda
     // añadirla a bases de datos antiguas (SQLite exige DEFAULT en NOT NULL)
     category: "TEXT NOT NULL DEFAULT ''",
@@ -542,6 +550,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // Lote de dorsales de la categoría (asignación al aprobar)
     bibStart: 'INTEGER',
     bibEnd: 'INTEGER',
+    // Orden manual del organizador (drag & drop / ↑↓ en el panel de categorías)
+    sortOrder: 'INTEGER NOT NULL DEFAULT 0',
   },
   Product: {
     id: 'TEXT NOT NULL PRIMARY KEY',
@@ -669,6 +679,26 @@ async function initAndSeed(prisma: PrismaClient) {
         );
       } catch (normErr) {
         console.error("[DB] Normalización de estados omitida:", normErr);
+      }
+
+      // Step 2.6: Normaliza los flags booleanos del maillot/jersey — una sesión
+      // anterior llegó a escribir 'yes'/'no' como TEXTO y Prisma Boolean falla
+      // con "Inconsistent column data". Idempotente y sin coste por arranque.
+      try {
+        await prisma.$executeRawUnsafe(
+          `UPDATE "Event" SET "hasJerseyGuide" = CASE
+             WHEN LOWER(CAST("hasJerseyGuide" AS TEXT)) IN ('yes','true','si','sí','1') THEN 1
+             ELSE 0 END
+           WHERE "hasJerseyGuide" IS NULL OR typeof("hasJerseyGuide") != 'integer'`
+        );
+        await prisma.$executeRawUnsafe(
+          `UPDATE "Event" SET "includesJersey" = CASE
+             WHEN LOWER(CAST("includesJersey" AS TEXT)) IN ('yes','true','si','sí','1') THEN 1
+             ELSE 0 END
+           WHERE "includesJersey" IS NULL OR typeof("includesJersey") != 'integer'`
+        );
+      } catch (normErr) {
+        // La tabla o las columnas pueden no existir en una BD vieja — no bloquea
       }
 
       // Step 3: Seed events ONLY if the table is completely empty

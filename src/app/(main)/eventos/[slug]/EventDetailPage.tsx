@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { formatEventDateLong } from "@/lib/date-utils";
+import { JerseySizeGuide } from "@/components/JerseySizeGuide";
 import {
   Calendar,
   MapPin,
@@ -87,6 +88,8 @@ interface EventData {
   categoryInterval: number;
   registrationCount: number;
   hasShirt: boolean;
+  includesJersey?: boolean;   // El evento incluye maillot/jersey (Ajuste FIT)
+  hasJerseyGuide?: boolean;   // Mostrar la guía ilustrada de tallas del jersey
   categories: string;
 }
 
@@ -574,6 +577,18 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       </div>
                     )}
                   </div>
+                </motion.section>
+              )}
+
+              {/* ========== GUÍA DE TALLAS DEL JERSEY / MAILLOT (AJUSTE FIT) ========== */}
+              {(event.hasJerseyGuide || event.includesJersey) && (
+                <motion.section
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.22 }}
+                  id="guia-tallas-jersey"
+                >
+                  <JerseySizeGuide className="bg-white rounded-2xl border p-6" />
                 </motion.section>
               )}
 

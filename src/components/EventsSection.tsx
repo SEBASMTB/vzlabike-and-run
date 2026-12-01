@@ -17,7 +17,22 @@ export function EventsSection() {
       const res = await fetch("/api/events");
       if (res.ok) {
         const data = await res.json();
-        setEvents(data);
+        // Mapear el flag hasImage (0/1 del SQL) y la versión de la imagen
+        // (updatedAt) para que la tarjeta sirva /api/events/[slug]/image
+        // con caché invalidable tras editar el evento en el admin.
+        setEvents(
+          data.map(
+            (e: Record<string, unknown>) =>
+              ({
+                ...e,
+                hasImage: Boolean(e.hasImage),
+                imageVersion:
+                  typeof e.updatedAt === "string"
+                    ? e.updatedAt
+                    : String(e.updatedAt ?? ""),
+              }) as unknown as EventCardProps
+          )
+        );
       }
     } catch {
       // Silently handle
