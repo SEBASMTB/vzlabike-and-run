@@ -1,8 +1,46 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-01 (noche) — SESIÓN REVISIÓN DE SEGURIDAD COMPLETA**: auditoría de auth de admin y atletas, cookies, rate-limiting, validación de entradas, exposición de datos sensibles y rutas de debug. **11 puntos débiles corregidos** (5 críticos, 6 altos) sin romper funcionalidad: exportador ChuckScore con PII ahora solo-admin, `/api/debug`/`/api/setup-db`/`/api/setup-db-migration` blindados, tokens HMAC-SHA256 (irrefabricables), `runners/search` solo-admin, `runners/lookup` con máscara de PII por sesión, sesiones obligatorias server-side en inscripciones, rate-limits dedicados, cédula/DOB fuera de la lista pública legacy y `/api/health` sin error crudo. **32/32 pruebas E2E pasaron.** Tras el deploy todos (admin y atletas) deben iniciar sesión de nuevo (formato de token cambia).
+> Última actualización: **2026-12-02 — SESIÓN SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE** (commit `ccc96f4`): la tabla de categorías del admin ahora muestra el scroll horizontal en el contenedor con barra visible y se mueve con el teclado (la tabla interna de shadcn ya no absorbe el desplazamiento lateral — aplica también a Eventos e Inscripciones), y nuevo bloque "Asignar en orden de la tabla": dorsales por categoría con opciones 10/25/50/99/100/150/200/500/1000 + "Otro" con número libre **sin límite de rango**, número inicial y bloques correlativos guardados al instante vía el endpoint de reorder (parámetro aditivo `lots`, compatible con llamadas previas). Verificado E2E en local: bloques de 50 y 80 persistidos, regresión de lotes 21/21, API con validaciones y 401 sin auth.
+> Anterior: **2026-12-01 (noche) — REVISIÓN DE SEGURIDAD COMPLETA**: 11 puntos débiles corregidos (5 críticos, 6 altos), 32/32 E2E.
 > Mantener siempre actualizado tras cada cambio funcional.
+
+---
+
+## 🆕 SESIÓN 2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE (commit `ccc96f4`)
+
+**Pedido del usuario:** "es importante colocar un scroll también para mover esta tabla horizontalmente" y "en cuanto yo tenga la tabla ordenada como yo quiera, se asignen los números automáticamente al hacer yo click en las opciones… no quiero limitar el rango… una opción de seleccionar cuántos adicionales por categoría daré".
+
+### Causa raíz del scroll horizontal (por qué no se veía la barra)
+
+El componente `<Table>` de shadcn envuelve la tabla en un contenedor interno `data-slot="table-container"` con SU PROPIO `overflow-x-auto`: el desplazamiento lateral ocurría ahí dentro (sin barra visible `.vbr-scroll`, sin esquina estilizada y sin poder moverse con el teclado) y la barra inferior del contenedor exterior enfocable nunca llegaba a aparecer — `scrollWidth` del exterior nunca superaba a su `clientWidth`.
+
+**Corrección (1 regla CSS en `globals.css`):** `.vbr-scroll [data-slot="table-container"] { overflow-x: visible !important; }` — la tabla desborda ahora hacia el contenedor `.vbr-scroll` que SÍ tiene barra inferior gruesa siempre visible + foco con Tab/clic + flechas, AvPág/RePág e Inicio/Fin. **Se aplica automáticamente a las 3 tablas del panel** (Categorías, Eventos, Inscripciones), que ya usaban `.vbr-scroll` exterior.
+
+### Nueva funcionalidad: asignación automática de dorsales por bloque
+
+En `EventFormPage.tsx` (módulo de categorías, compartido por crear/editar), bloque nuevo sobre la tabla:
+
+- **"Dorsales por categoría"**: Select con 10 / 25 / 50 / 99 / 100 / 150 / 200 / 500 / 1000 + **"Otro (número libre)…"** que muestra el campo "Cantidad exacta" — **sin límite de rango** (cualquier entero ≥ 1).
+- **"Empezar en"** (default 1) por si el evento arranca en un número distinto.
+- **Botón "Asignar en orden de la tabla"**: recorre las categorías EN EL ORDEN ACTUAL de la tabla (el que el organizador acomodó con drag & drop / ↑↓), asignando bloques correlativos sin solaparse: fila 1 → 1–N, fila 2 → N+1–2N… Toast con resumen (n.º de bloques, primer rango y último dorsal).
+- **Persistencia instantánea en modo edición** cuando todas las filas están guardadas: llama al endpoint de reorder con el nuevo parámetro **aditivo** `lots`; si algo falla, los lotes quedan en el formulario y se aplican al Guardar (mismo comportamiento que "Auto-calcular"). En creación se guarda con el evento.
+
+### Endpoint `POST /api/admin/events/[id]/categories/reorder` — cambio ADITIVO
+
+- Body acepta opcionalmente `lots: [{ id, bibStart, bibEnd }]`: en la MISMA transacción del orden actualiza SOLO `bibStart`/`bibEnd` de categorías POR SU ID (validando pertenencia al evento, enteros ≥ 1 y bibEnd ≥ bibStart; entradas inválidas se ignoran; respuesta incluye `lotsUpdated`).
+- Las llamadas previas `{ ids }` **no cambian de comportamiento** (`lotsUpdated: 0`). Garantías intactas: nunca crea/renombra/elimina categorías, jamás toca `categoryId` ni inscripciones/dorsales ya asignados.
+
+### Verificación E2E (local, dev server + navegador real + BD real)
+
+1. DOM: `scrollWidth` 1098 > `clientWidth` 844 en el contenedor `.vbr-scroll` (antes 0 overflow), interno `overflowX: visible`; scroll programático hasta el máximo exacto (254 px) y columnas "Dorsal desde/hasta" visibles tras desplazar (captura).
+2. UI preset 50: toast "Dorsales asignados y guardados — 16 bloques de 50 — Élite: 1–50 … último dorsal 800" y BD con 16 bloques consecutivos 1..800.
+3. UI custom "Otro" 80: 16 bloques 1..1280 persistidos al instante.
+4. API: `{ids, lots}` aplica; `{ids}` a secas → `lotsUpdated: 0`; lotes inválidos (rango invertido, ID ajeno, texto) ignorados; sin auth → 401.
+5. Regresión `scripts/test-bib-lots.ts`: **21/21 pass** — motor de asignación intacto (no se tocó `bib-lots.ts` ni `bib-assignment.ts`).
+6. `tsc --noEmit`: mismos 8 errores pre-existentes antes/después (ninguno introducido).
+
+**Archivos:** `src/app/globals.css` · `src/app/admin/(protected)/eventos/nuevo/EventFormPage.tsx` · `src/app/api/admin/events/[id]/categories/reorder/route.ts` · `scripts/test-lots-api.sh` (nuevo, pruebas de API).
 
 ---
 

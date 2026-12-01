@@ -32,6 +32,40 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
+== LO ÚLTIMO QUE SE HIZO (2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE, commit ccc96f4, PUSH REALIZADO) ==
+
+El usuario pidió: 1) scroll para mover la tabla de categorías HORIZONTALMENTE, y 2) que al tener la
+tabla ordenada como quiera, los dorsales se asignen automáticamente al hacer clic en opciones (ej. del
+1 al 99), SIN limitar el rango — opciones de 10, más, o menos, y poder elegir cuántos dorsales por
+categoría. Implementado y verificado E2E en local (dev server + navegador real + BD real), PUSH a main.
+
+1. SCROLL HORIZONTAL REAL (causa raíz): la <Table> de shadcn envuelve la tabla en un contenedor interno
+   (data-slot="table-container") con SU PROPIO overflow-x-auto — el desplazamiento lateral ocurría ahí
+   dentro (sin barra visible .vbr-scroll, sin teclado) y la barra inferior del contenedor exterior nunca
+   aparecía. FIX: 1 regla CSS en globals.css (`.vbr-scroll [data-slot="table-container"] { overflow-x:
+   visible !important; }`) → la tabla desborda al contenedor .vbr-scroll con barra inferior gruesa
+   SIEMPRE visible + foco Tab/clic + flechas/AvPág/RePág/Inicio/Fin. Aplica a las 3 tablas del panel
+   (Categorías, Eventos, Inscripciones) automáticamente.
+2. ASIGNACIÓN AUTOMÁTICA POR BLOQUE (EventFormPage.tsx, módulo categorías, sirve para crear y editar):
+   bloque nuevo sobre la tabla con Select "Dorsales por categoría" (10/25/50/99/100/150/200/500/1000 +
+   "Otro (número libre)…" con campo Cantidad exacta SIN límite de rango), "Empezar en" (default 1) y
+   botón "Asignar en orden de la tabla" → bloques correlativos EN EL ORDEN ACTUAL de la tabla (fila 1 =
+   números más bajos; sin solaparse). Toast con resumen. En EDICIÓN persiste AL INSTANTE; en creación
+   se guarda con el evento.
+3. ENDPOINT reorder ADITIVO: POST /api/admin/events/[id]/categories/reorder acepta opcionalmente
+   `lots: [{id, bibStart, bibEnd}]` — misma transacción del orden, SOLO bibStart/bibEnd por ID propio
+   del evento (validados: enteros ≥ 1, bibEnd ≥ bibStart, pertenecen al evento; inválidos ignorados;
+   respuesta con lotsUpdated). Llamadas {ids} previas intactas (lotsUpdated: 0). Jamás toca categoryId,
+   inscripciones ni dorsales ya asignados.
+
+VERIFICACIÓN: DOM (scrollWidth 1098 > clientWidth 844 en el contenedor con barra; interno overflowX
+visible; scroll máx exacto 254 px; columnas Dorsal desde/hasta visibles tras desplazar). UI preset 50 →
+16 bloques 1..800 en BD al instante; UI "Otro" 80 → 16 bloques 1..1280. API: {ids,lots} aplica, {ids}
+compat, lotes inválidos ignorados, 401 sin auth. Regresión scripts/test-bib-lots.ts 21/21 (motor de
+asignación intacto). tsc --noEmit: mismos 8 errores pre-existentes antes/después. Archivos: globals.css,
+EventFormPage.tsx, reorder/route.ts, scripts/test-lots-api.sh (nuevo). Capturas: download/
+fix-scroll-horizontal-tabla.png y fix-scroll-h-con-dorsales.png (sandbox).
+
 == LO ÚLTIMO QUE SE HIZO (2026-12-01 noche — REVISIÓN DE SEGURIDAD COMPLETA, commit bf41c78, E2E 32/32) ==
 
 El usuario pidió: revisión de seguridad (auth admin/atletas, cookies, rate-limiting, validación de
