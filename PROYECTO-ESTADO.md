@@ -1,12 +1,12 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-01 — SESIÓN 6 FIXES DEL USUARIO (verificados E2E en navegador)**: ① teléfono del header en una sola línea (`whitespace-nowrap`) · ② "Tamaño de caja de entrega" movido al Módulo y Generador de Categorías · ③ orden manual y persistente de la tabla de categorías (drag & drop + ↑/↓, columna `sortOrder`, API `reorder` — sin tocar categoryId ni lotes) · ④ imagen principal/banner del evento ahora SÍ se ve en las tarjetas públicas (flag `hasImage` + endpoint `/api/events/[slug]/image`) · ⑤ Maillot/Jersey (Ajuste FIT): Sí/No por evento en /admin/eventos + guía ilustrada de tallas (Hombre/Mujer, Pecho y Largo de talle, XS–3XL) en la página pública y en el wizard · ⑥ auditoría anti-caché (`force-dynamic` + `no-store`) en las APIs públicas GET. **PENDIENTE: push (pedir token al usuario).**
+> Última actualización: **2026-12-01 — SESIÓN 6 FIXES DEL USUARIO (verificados E2E en navegador)**: ① teléfono del header en una sola línea (`whitespace-nowrap`) · ② "Tamaño de caja de entrega" movido al Módulo y Generador de Categorías · ③ orden manual y persistente de la tabla de categorías (drag & drop + ↑/↓, columna `sortOrder`, API `reorder` — sin tocar categoryId ni lotes) · ④ imagen principal/banner del evento ahora SÍ se ve en las tarjetas públicas (flag `hasImage` + endpoint `/api/events/[slug]/image`) · ⑤ Maillot/Jersey (Ajuste FIT): Sí/No por evento en /admin/eventos + guía ilustrada de tallas (Hombre/Mujer, Pecho y Largo de talle, XS–3XL) en la página pública y en el wizard · ⑥ auditoría anti-caché (`force-dynamic` + `no-store`) en las APIs públicas GET. **PUSH REALIZADO el 2026-12-01 → producción desplegada por Vercel; Turso auto-crea las columnas nuevas al primer request.**
 > Mantener siempre actualizado tras cada cambio funcional.
 
 ---
 
-## 🆕 SESIÓN 2026-12-01 — SEIS FIXES DEL USUARIO (E2E verificados, commit local PENDIENTE de push)
+## 🆕 SESIÓN 2026-12-01 — SEIS FIXES DEL USUARIO (E2E verificados + PUSH REALIZADO)
 
 **Reporte del usuario:** "esto sigue saliendo mal" (teléfono), "no puedo ordenar la sección de categorías",
 "te pedí que esto lo quiero en el módulo de las categorías" (Tamaño de caja de entrega / Bloques de 100).
@@ -24,10 +24,11 @@
 - Una sesión perdida había escrito `hasJerseyGuide = 'yes'/'no'` como **TEXTO** (columna creada TEXT) → Prisma reventaba con "Inconsistent column data: Could not convert value "yes" to Boolean". **Reparado**: columnas `includesJersey`/`hasJerseyGuide` reconstruidas con afinidad BOOLEAN (DROP COLUMN + ADD COLUMN) y LA RUTA = 1. Se añadió **Step 2.6 de normalización en `db.ts`** (idempotente, convierte 'yes'/'true'/'si' → 1 al arrancar) para que ninguna BD vieja (local o Turso) vuelva a romperse.
 - `Category.orden` (columna huérfana TEXT de la sesión perdida) NO se usa: el orden oficial es **`sortOrder`** (INTEGER, prisma + migración automática en Turso).
 
-**PENDIENTE de esta sesión:**
-1. **Push a GitHub** — sandbox sin token; pedirlo al usuario (usarlo solo en el comando push y recomendar rotación).
-2. Tras el push, Vercel despliega y **Turso auto-crea** las columnas nuevas (`Category.sortOrder`, `Event.includesJersey/hasJerseyGuide`, `Registration.jerseySize`) al primer request (patrón ALTER TABLE probado).
+**COMPLETADO de esta sesión:**
+1. **Push a GitHub REALIZADO** (2026-12-01) — commits `5fdcddb` + fix TS del endpoint de imagen (regex sin flag `/s`, Buffer tipado) subidos a `main`.
+2. Vercel despliega automáticamente y **Turso auto-crea** las columnas nuevas (`Category.sortOrder`, `Event.includesJersey/hasJerseyGuide`, `Registration.jerseySize`) al primer request (patrón ALTER TABLE probado).
 3. Si el organizador quiere su secuencia canónica aplicada de una vez en producción, basta abrir el evento y arrastrar las filas (se guarda al instante).
+4. **Verificación local adicional (post-commit, pre-push):** endpoint de imagen devuelve JPEG real de LA RUTA (200, 173 KB); reorder API probada con login admin — invierte y restaura el orden con `updated:5`, lotes intactos; header renderiza `+58 412-016-2685` con `whitespace-nowrap`; LA RUTA tiene `includesJersey=1`, `bibBoxSize=100`.
 
 ---
 

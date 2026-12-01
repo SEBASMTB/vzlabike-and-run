@@ -56,16 +56,16 @@ export async function GET(
       );
     }
 
-    // data:[<mime>][;base64],<data>
-    const match = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(raw);
+    // data:[<mime>][;base64],<data>  (sin flag /s para compatibilidad ES2017)
+    const match = /^data:([^;,]+)(;base64)?,([\s\S]*)$/.exec(raw);
     if (!match) {
       return NextResponse.json({ error: "Formato de imagen inválido" }, { status: 422 });
     }
     const mime = match[1];
     const isBase64 = match[2] === ";base64";
-    const body = isBase64
+    const body: Buffer = isBase64
       ? Buffer.from(match[3], "base64")
-      : decodeURIComponent(match[3]);
+      : Buffer.from(decodeURIComponent(match[3]), "utf8");
 
     return new NextResponse(new Uint8Array(body), {
       status: 200,

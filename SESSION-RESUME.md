@@ -32,11 +32,12 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-12-01 — SEIS FIXES DEL USUARIO, E2E verificados, SIN PUSH) ==
+== LO ÚLTIMO QUE SE HIZO (2026-12-01 — SEIS FIXES DEL USUARIO, E2E verificados, PUSH REALIZADO) ==
 
 El usuario reportó: teléfono del header mal montado (captura), no poder ordenar categorías en el admin,
-y que "Tamaño de caja de entrega" (Bloques de 100) debía vivir en el módulo de categorías. Se implementó
-y verificó en navegador real (localhost, build dev) TODO lo siguiente — commits locales, push pendiente:
+y que "Tamaño de caja de entrega" (Bloques de 100) debía vivir en el módulo de categorías. Se implementó,
+verificó en navegador real (localhost) y SUBIÓ A main (commit 5fdcddb + fix TS imagen). Vercel redeploya
+y Turso auto-crea las columnas nuevas al primer request:
 
 1. TELÉFONO HEADER (whitespace-nowrap): Header.tsx muestra el número desde xl+ con whitespace-nowrap
    shrink-0 (nunca se parte en vertical); TopBar/Footer también protegidos. Verificado con screenshot.
@@ -71,8 +72,11 @@ normalización idempotente Step 2.6 en db.ts (convierte 'yes'/'true'/'si' → 1 
 también a Turso). La columna Category.orden (huérfana) NO se usa: el orden oficial es sortOrder.
 
 PENDIENTE AL CERRAR ESTA SESIÓN:
-- PUSH: pedir token al usuario (solo en el comando push; recomendar rotación). Después Vercel
-  redeploya y Turso crea las columnas nuevas al primer request.
+- ✅ PUSH REALIZADO (2026-12-01): 5fdcddb + fix TS del endpoint /image (regex sin flag /s, Buffer tipado)
+  en main. Tras el deploy de Vercel: probar en producción el orden (drag & drop), la imagen pública,
+  la guía de tallas y el teléfono; Turso crea Category.sortOrder / Event.includesJersey /
+  Event.hasJerseyGuide / Registration.jerseySize solas al primer request.
+- ROTAR el token de GitHub compartido por chat (quedó expuesto en la conversación).
 - URLS: regla de oro — dar SIEMPRE las direcciones de entrada al terminar (ver PROYECTO-ESTADO.md).
 
 == LO ÚLTIMO QUE SE HIZO (2026-11-27 — FLUJO DE COMUNIDAD DE PUNTA A PUNTA) ==
