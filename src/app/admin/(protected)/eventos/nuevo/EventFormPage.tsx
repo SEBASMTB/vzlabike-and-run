@@ -1838,7 +1838,10 @@ export default function EventFormPage({
                           </Badge>
                         </TableCell>
                         <TableCell className="text-sm text-muted-foreground">
-                          {cat.minAge}-{cat.maxAge === 99 ? "+" : cat.maxAge}
+                          {/* Edad abierta (>= 99, incl. el 999 que usa el
+                              generador/importador como "sin tope") se muestra
+                              como "+" para no leer "19-999" en la tabla */}
+                          {cat.minAge}-{cat.maxAge >= 99 ? "+" : cat.maxAge}
                         </TableCell>
                         <TableCell>
                           <Input
