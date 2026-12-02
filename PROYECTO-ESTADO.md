@@ -1,7 +1,8 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-03 (madrugada) — TASAS BCV (USD/EUR → BOLÍVARES) + ORDEN EXACTO DEL FORMULARIO**: moneda base configurable USD/EUR por evento y por pestaña de distancia con cálculo automático a tasa BCV; tabla nueva `BcvRate` (una fila por divisa) con actualización DIARIA automática (cron de Vercel 09:30 Caracas + refresh perezoso al leer + respaldo MANUAL del admin con protección de 48 h); panel admin nuevo "Tasas BCV" + tarjeta BCV en el formulario del evento; el formulario público muestra SIEMPRE el monto en Bolívares de la distancia elegida y el servidor guarda el trío exacto al inscribirse (`currency` + `bcvRate` + `totalAmountBs` recalculado SERVER-SIDE — nunca se confía en el cliente); orden exacto del wizard: **Cédula primero (sin precargar datos de sesión) → datos personales + edad → selector de Modalidad/Distancia con cupos, precio y ≈ Bs (tasa BCV) → categoría automática cruzando edad×género contra las categorías de ESA distancia**. Verificado E2E en navegador real: registro EUR 10 € × 1.012,2924 = Bs. 10.122,92 y USD 5 $ × 932,0864 = Bs. 4.660,43 guardados exactos; cruce por distancia con categorías propias ("Libre Varones 21K") y generales. **16/16 unitarios ventana + 21/21 bib-lots + build producción OK; migración idempotente verificada (BcvRate + 3 columnas currency sobre BD existente sin tocar datos).**
+> Última actualización: **2026-12-03 (continuación) — ROTACIÓN DE TOKEN + BCV ACTIVADO EN PRODUCCIÓN + FIX after() DEL REFRESH PEREZOSO**: token nuevo verificado (HTTP 200, permiso push). Repo clonado: main = origin/main = `4768603`, working tree limpio — la especificación definitiva (4 puntos + 3 acompañantes) quedó implementada en `fc50389`/`00e92a4`/`4768603`. **HALLAZGO EN PRODUCCIÓN**: `/api/bcv-rate` devolvía null — la tabla `BcvRate` de Turso estaba VACÍA porque el refresh perezoso era un fire-and-forget simple y Vercel serverless CONGELA el proceso al terminar la respuesta (el trabajo en segundo plano muere antes de persistir; local no lo sufre). **Fix** (`src/lib/bcv.ts`): el refresh en segundo plano se registra con `after()` de `next/server` para que el runtime lo espere; fuera de request scope cae al fire-and-forget clásico. Verificado local sobre build de producción con BD vacía: 1ª lectura null → 14 s después USD 932,0864 / EUR 1.012,2924 persistidos; smoke 5 rutas públicas 200 + admin 307; 16/16 + 21/21 unitarios; build OK (9 errores tsc, TODOS preexistentes — 0 en archivos tocados). **ACTIVADO EN PRODUCCIÓN**: primera carga vía `/api/cron/bcv-rates` → USD 932,0864 + EUR 1.012,2924 (fuente oficial ve.dolarapi.com) ya en Turso; `/api/bcv-rate` público ya sirve ambas divisas; el cron diario de las 09:30 Caracas toma el relevo. ⚠️ Usuario: revocar en GitHub los tokens entregados antes en el chat; opcionales en Vercel: `CRON_SECRET`, `AUTH_SECRET`, `RESEND_API_KEY`.
+> Anterior: **2026-12-03 (madrugada) — TASAS BCV (USD/EUR → BOLÍVARES) + ORDEN EXACTO DEL FORMULARIO**: moneda base configurable USD/EUR por evento y por pestaña de distancia con cálculo automático a tasa BCV; tabla nueva `BcvRate` (una fila por divisa) con actualización DIARIA automática (cron de Vercel 09:30 Caracas + refresh perezoso al leer + respaldo MANUAL del admin con protección de 48 h); panel admin nuevo "Tasas BCV" + tarjeta BCV en el formulario del evento; el formulario público muestra SIEMPRE el monto en Bolívares de la distancia elegida y el servidor guarda el trío exacto al inscribirse (`currency` + `bcvRate` + `totalAmountBs` recalculado SERVER-SIDE — nunca se confía en el cliente); orden exacto del wizard: **Cédula primero (sin precargar datos de sesión) → datos personales + edad → selector de Modalidad/Distancia con cupos, precio y ≈ Bs (tasa BCV) → categoría automática cruzando edad×género contra las categorías de ESA distancia**. Verificado E2E en navegador real: registro EUR 10 € × 1.012,2924 = Bs. 10.122,92 y USD 5 $ × 932,0864 = Bs. 4.660,43 guardados exactos; cruce por distancia con categorías propias ("Libre Varones 21K") y generales. **16/16 unitarios ventana + 21/21 bib-lots + build producción OK; migración idempotente verificada (BcvRate + 3 columnas currency sobre BD existente sin tocar datos).**
 > Anterior: **2026-12-03 (noche) — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS (1–42 km + recreativa)** (commit `00e92a4`, en producción): pestañas dinámicas por distancia con cupo y precio PROPIOS (cupos vivos y "Agotada" por pestaña), categorías independientes por pestaña (misma categoría permitida en DOS distancias; Única Masc/Fem y Recreativa sin categorías incluidas), dorsales flexibles por pestaña con Caja de 100 visible y unicidad a nivel EVENTO, formulario público con selector de distancia (aplica solo las reglas de esa pestaña), validación server-side de cupo por distancia; tabla nueva `EventDistance` + `Category.distanceId` + `Registration.distanceId/distanceLabel` creadas por auto-migración IDEMPOTENTE y no destructiva. **49/49 API E2E + 26/26 UI E2E + 23/23 regresión ventana + build producción OK.**
 > Anterior: **2026-12-03 — 3 FUNCIONES OPERATIVAS: DOC BD + COPIA AL CLIENTE POR RESEND + AUTOPROGRAMACIÓN DE INSCRIPCIÓN (America/Caracas)** (commit `fc50389`, en producción): `BD-MANAGEMENT.md` nuevo, campo `notificationEmails` por evento (correos separados por coma; sin `RESEND_API_KEY` la inscripción NO falla), ventana `registrationOpensAt/ClosesAt/ForceOpen` con aviso público y bloqueo server-side; 16/16 unitarios + 23/23 API E2E + 13/13 UI E2E. ⚠️ El usuario debe REVOCAR los tokens ANTERIORES en GitHub (siguen activos).
 > Anterior: **2026-12-02 (housekeeping) — ROTACIÓN DE TOKEN GITHUB** (sin cambios de código): token nuevo verificado (HTTP 200, permiso push), remote `origin` actualizado y refs refrescadas — `origin/main` ya era `dffd3c3`, TODO en producción, cero commits pendientes. ⚠️ El usuario debe REVOCAR el token anterior en GitHub (sigue activo).
@@ -9,6 +10,61 @@
 > Anterior: **2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE** (commit `ccc96f4`): tabla de categorías con barra lateral/inferior visibles movible con teclado, bloque "Asignar en orden de la tabla" con dorsales por categoría (10…1000 + Otro sin límite), bloques correlativos guardados al instante vía reorder (`lots` aditivo).
 > Anterior: **2026-12-01 (noche) — REVISIÓN DE SEGURIDAD COMPLETA**: 11 puntos débiles corregidos (5 críticos, 6 altos), 32/32 E2E.
 > Mantener siempre actualizado tras cada cambio funcional.
+
+---
+
+## 🆕 SESIÓN 2026-12-03 (continuación) — TOKEN NUEVO + BCV ACTIVADO EN PRODUCCIÓN + FIX after()
+
+**Pedido:** el usuario entregó un token GitHub nuevo para esta sesión. Sin cambios funcionales
+pedidos: la especificación definitiva ya estaba implementada y en `main`
+(`fc50389` doc BD + Resend + autoprogramación · `00e92a4` distancias/pestañas · `4768603`
+tasas BCV + orden del formulario).
+
+### 1) Verificación y hallazgo
+
+- Token verificado vía API: HTTP 200 con permisos push/maintain sobre `SEBASMTB/vzlabike-and-run`.
+  Clonado y confirmado: `main = origin/main = 4768603`, working tree limpio, cero commits pendientes.
+- **Hallazgo en producción** (verificación real del sitio): `GET /api/bcv-rate` devolvía
+  `rates: { USD: null, EUR: null }` — la tabla `BcvRate` de Turso estaba **vacía**.
+- **Causa raíz:** el refresh perezoso (`maybeRefreshInBackground`) lanzaba la promesa y no la
+  esperaba nadie (fire-and-forget). En un servidor Node local el proceso sigue vivo y el refresh
+  termina (por eso el E2E local fue verde); en **Vercel serverless el proceso se congela justo
+  después de responder** y el trabajo en segundo plano muere antes de persistir. Resultado: la
+  primera petición tras un deploy/frío nunca sembraba las tasas.
+- El cron de Vercel (`/api/cron/bcv-rates`) NO estaba afectado: hace el refresh SINCRONO (await).
+
+### 2) Fix (src/lib/bcv.ts — único archivo tocado)
+
+- `maybeRefreshInBackground` ahora registra la promesa con **`after()` de `next/server`** (Next 16):
+  el runtime espera el trabajo tras responder — patrón correcto para serverless.
+- `try/catch` alrededor de `after()`: fuera de request scope (scripts, unitarios, dev sin request)
+  cae al fire-and-forget clásico, que sigue funcionando en Node local.
+- Sin cambios de API, de esquema ni de comportamiento visible: solo garantiza que el refresh
+  en segundo plano TERMINE también en Vercel.
+
+### 3) Pruebas de esta sesión
+
+| Prueba | Resultado |
+|--------|-----------|
+| Token: HTTP 200 + permiso push (API GitHub) | ✅ |
+| Unitarios ventana (tests-window.ts) | ✅ 16/16 |
+| Unitarios bib-lots (scripts/test-bib-lots.ts) | ✅ 21/21 |
+| Build producción + `tsc`: 9 errores, TODOS preexistentes (0 en `bcv.ts`) | ✅ |
+| BD vacía (prod local /tmp): 1ª lectura → null; 2ª lectura tras 14 s → **USD 932,0864 + EUR 1.012,2924** persistidos | ✅ fix efectivo |
+| Log del servidor sin errores after()/invariant | ✅ |
+| Smoke local: / · /eventos · /api/events · /api/bcv-rate · /iniciar-sesion → 200; /admin y /admin/tasas-bcv → 307 protegidos | ✅ |
+| **PRODUCCIÓN**: `GET /api/cron/bcv-rates` → `updated: [USD, EUR]`, fuente `auto:ve.dolarapi.com (BCV oficial)` | ✅ tasas sembradas en Turso |
+| **PRODUCCIÓN**: `/api/bcv-rate` → USD 932,0864 / EUR 1.012,2924 | ✅ público sirviendo Bs |
+| **PRODUCCIÓN**: home 200; `/admin/tasas-bcv` 307 → login (protegido) | ✅ |
+
+### 4) Estado de producción tras esta sesión
+
+- Tasas BCV **ya cargadas en Turso**: el formulario público muestra los montos en Bolívares de
+  inmediato (sin esperar al primer cron).
+- Cron de Vercel registrado desde el deploy de `4768603` (vercel.json); primera ejecución
+  programada a las 09:30 Caracas del día siguiente al deploy.
+- Tras el push de esta sesión, Vercel redeploya con el fix `after()`: si un día el cron falla,
+  el refresh perezoso al leer SÍ completa en serverless (antes se perdía).
 
 ---
 

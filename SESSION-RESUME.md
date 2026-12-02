@@ -32,7 +32,29 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-12-03 madrugada — TASAS BCV USD/EUR + ORDEN EXACTO DEL FORMULARIO) ==
+== LO ÚLTIMO QUE SE HIZO (2026-12-03 continuación — TOKEN NUEVO + BCV ACTIVADO EN PRODUCCIÓN + FIX after()) ==
+
+El usuario pasó un token GitHub NUEVO para esta sesión (usado SOLO en comandos git, jamás en archivos).
+- Verificado: HTTP 200 con permiso push. Repo clonado: main = origin/main = 4768603, working tree
+  limpio — la especificación definitiva (distancias/pestañas, BCV, cédula primero, Resend,
+  autoprogramación, doc BD) ya estaba implementada y en producción.
+- ⚠️ HALLAZGO EN PRODUCCIÓN: /api/bcv-rate devolvía null (tabla BcvRate de Turso VACÍA). Causa raíz:
+  el refresh perezoso era fire-and-forget y Vercel serverless CONGELA el proceso al responder → el
+  trabajo en segundo plano moría antes de persistir (local no lo sufre; el cron sí es síncrono).
+- FIX (único archivo src/lib/bcv.ts): el refresh en segundo plano se registra con `after()` de
+  next/server (el runtime lo espera tras responder); try/catch cae al fire-and-forget fuera de
+  request scope. Sin cambios de API ni de esquema.
+- Verificación: unitarios 16/16 ventana + 21/21 bib-lots; build OK (9 errores tsc todos
+  preexistentes, 0 en archivos tocados); BD vacía local → 1ª lectura null, 2ª lectura (14 s)
+  USD 932,0864 + EUR 1.012,2924 persistidos; smoke 5 rutas 200 + admin 307.
+- ACTIVADO EN PRODUCCIÓN: GET /api/cron/bcv-rates sembró Turso → USD 932,0864 / EUR 1.012,2924
+  (fuente oficial ve.dolarapi.com); /api/bcv-rate público ya sirve ambas divisas. El cron diario
+  09:30 Caracas toma el relevo; el push de esta sesión redeploya con el fix after().
+- ⚠️ PENDIENTE DEL USUARIO: revocar en GitHub los tokens entregados antes en el chat; opcionales
+  en Vercel: CRON_SECRET (protege el endpoint del cron), AUTH_SECRET, RESEND_API_KEY (copias por
+  correo; sin ella la inscripción NO falla).
+
+== ANTERIOR (2026-12-03 madrugada — TASAS BCV USD/EUR + ORDEN EXACTO DEL FORMULARIO) ==
 
 Punto 4 de la especificación definitiva implementado y verificado E2E (commit en main):
 - Moneda base configurable USD/EUR por evento y por pestaña de distancia, con cálculo automático

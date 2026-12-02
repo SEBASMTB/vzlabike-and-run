@@ -22,6 +22,7 @@
  */
 
 import { db } from "@/lib/db";
+import { after as scheduleAfterResponse } from "next/server";
 
 export const BCV_CURRENCIES = ["USD", "EUR"] as const;
 export type BcvCurrency = (typeof BCV_CURRENCIES)[number];
@@ -270,7 +271,6 @@ function maybeRefreshInBackground(rows: BcvRateInfo[]): void {
     rows.some((r) => now - new Date(r.fetchedAt).getTime() > STALE_MS);
   if (!stale) return;
   globalForBcv.__vbrBcvLastAttempt = now;
-  // Best-effort, no bloquea la respuesta
   const inflight =
     globalForBcv.__vbrBcvRefreshing ||
     refreshBcvRates()
@@ -279,6 +279,16 @@ function maybeRefreshInBackground(rows: BcvRateInfo[]): void {
         globalForBcv.__vbrBcvRefreshing = null;
       });
   globalForBcv.__vbrBcvRefreshing = inflight;
+  // En serverless (Vercel) el proceso se congela justo después de responder:
+  // un fire-and-forget simple MUERE antes de terminar y el refresh se pierde.
+  // `after()` (Next 15+) registra el trabajo para que el runtime lo espere;
+  // fuera de un request (scripts, dev sin request scope) lanza → caemos al
+  // fire-and-forget clásico, que sí funciona en un servidor Node local.
+  try {
+    scheduleAfterResponse(() => inflight);
+  } catch {
+    void inflight;
+  }
 }
 
 /** Snapshot de tasas guardadas (refresca en segundo plano si están viejas) */
