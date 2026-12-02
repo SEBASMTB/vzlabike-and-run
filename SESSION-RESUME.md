@@ -32,6 +32,21 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
+== LO ÚLTIMO QUE SE HIZO (2026-12-02 continuación — VERIFICACIÓN EN PRODUCCIÓN + EDAD "19+", commits 5a96e5f y 654a721, PUSH REALIZADO) ==
+
+Tras ccc96f4 el usuario pidió "continua". Se verificó EN PRODUCCIÓN con teclado real (CDP): ArrowRight
+mueve la tabla de categorías lateralmente (scrollLeft 40), ArrowDown vertical (scrollTop 40); tablas
+Eventos/Inscripciones con el CSS aplicado — la barra solo aparece si hay desborde (con pocas filas la
+tabla cabe, correcto). Barrido de regresión VERDE: 401s de seguridad (reorder/debug/chuckscore/register
+sin sesión; setup-db 405 GET), 10 páginas públicas 200, imagen del evento 200 image/jpeg, admin
+no-store, teléfono header tel:+58, wizard /inscribirse redirige a /iniciar-sesion (gate atleta activo),
+nombre completo de categoría visible. EL ORGANIZADOR YA USÓ LA ASIGNACIÓN AUTOMÁTICA EN PRODUCCIÓN
+(lotes de LA RUTA en bloques de 99: 1, 100, 199, 298…). PULIDO: columna Edad de la tabla de categorías
+ahora muestra "19+"/"60+" para edad abierta (el generador crea maxAge=999 como sin tope y se leía
+"19-999"; primer intento dejó "19-+", formato final maxAge >= 99 → minAge+). Solo presentación: BD y
+emparejamiento por edad intactos; páginas públicas solo muestran nombres de categoría. Capturas sandbox:
+prod-teclado-tabla.png, prod-inscripciones-scroll.png, prod-bloque-asignacion.png, prod-tabla-scroll-h.png.
+
 == LO ÚLTIMO QUE SE HIZO (2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE, commit ccc96f4, PUSH REALIZADO) ==
 
 El usuario pidió: 1) scroll para mover la tabla de categorías HORIZONTALMENTE, y 2) que al tener la

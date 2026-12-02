@@ -1,9 +1,31 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-02 — SESIÓN SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE** (commit `ccc96f4`): la tabla de categorías del admin ahora muestra el scroll horizontal en el contenedor con barra visible y se mueve con el teclado (la tabla interna de shadcn ya no absorbe el desplazamiento lateral — aplica también a Eventos e Inscripciones), y nuevo bloque "Asignar en orden de la tabla": dorsales por categoría con opciones 10/25/50/99/100/150/200/500/1000 + "Otro" con número libre **sin límite de rango**, número inicial y bloques correlativos guardados al instante vía el endpoint de reorder (parámetro aditivo `lots`, compatible con llamadas previas). Verificado E2E en local: bloques de 50 y 80 persistidos, regresión de lotes 21/21, API con validaciones y 401 sin auth.
+> Última actualización: **2026-12-02 (continuación) — VERIFICACIÓN EN PRODUCCIÓN + EDAD ABIERTA "19+"** (commits `5a96e5f`/`654a721`): teclado REAL verificado en producción (flecha derecha mueve la tabla lateralmente, flecha abajo verticalmente — eventos de teclado confiables), tablas Eventos/Inscripciones verificadas (la barra aparece solo cuando hay desborde — con pocas filas la tabla cabe, correcto), barrido de regresión completo verde (401s de seguridad, 10 páginas públicas 200, imagen del evento 200 image/jpeg, anti-caché no-store, teléfono header, gate de sesión en inscribirse). El organizador **ya usó la asignación automática en producción** (bloques de 99: 1, 100, 199, 298…). Pulido: columna Edad ahora muestra "19+" para edad abierta (antes "19-999"; el generador usa 999 como "sin tope").
+> Anterior: **2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE** (commit `ccc96f4`): tabla de categorías con barra lateral/inferior visibles movible con teclado, bloque "Asignar en orden de la tabla" con dorsales por categoría (10…1000 + Otro sin límite), bloques correlativos guardados al instante vía reorder (`lots` aditivo).
 > Anterior: **2026-12-01 (noche) — REVISIÓN DE SEGURIDAD COMPLETA**: 11 puntos débiles corregidos (5 críticos, 6 altos), 32/32 E2E.
 > Mantener siempre actualizado tras cada cambio funcional.
+
+---
+
+## 🆕 SESIÓN 2026-12-02 (continuación) — VERIFICACIÓN EN PRODUCCIÓN + EDAD ABIERTA "19+" (commits `5a96e5f`, `654a721`)
+
+**Continuación tras `ccc96f4`** (el usuario pidió "continua"): verificación en producción de lo que quedaba sin probar + un pulido detectado en las capturas.
+
+### Verificación en producción (navegador real + curl)
+
+1. **Teclado real sobre la tabla de categorías** (eventos de teclado confiables vía CDP): foco en el contenedor + `ArrowRight` → `scrollLeft: 40` (movimiento lateral), `ArrowDown` → `scrollTop: 40` (vertical). `End` salta al final vertical (comportamiento nativo de contenedores enfocables). Captura: `prod-teclado-tabla.png`.
+2. **Tabla Eventos** (`/admin/eventos`): contenedor `.vbr-scroll` enfocable, CSS interno `overflow-x: visible` aplicado; con viewport 1280px la tabla CABE (scrollWidth = clientWidth) → sin barra porque no hay desborde, correcto.
+3. **Tabla Inscripciones** (`/admin/inscripciones`): ídem — con 5 filas comprime y cabe; con la tabla de 16 categorías (que sí desborda) el scroll lateral + teclado ya quedaron demostrados. La barra aparece solo cuando el contenido lo exige.
+4. **Regresión de seguridad** (herencia de `bf41c78`): reorder sin sesión → 401, `/api/debug` → 401, export ChuckScore → 401, `register` sin sesión de atleta → 401, `setup-db` → 405 en GET (POST-only y protegido).
+5. **Regresión de fixes anteriores**: 10 páginas públicas → 200 (home, eventos, detalle, inscritos, inscribirse, tienda, resultados, iniciar-sesión, registrarse, mi-perfil); imagen pública del evento → 200 `image/jpeg`; admin con `cache-control: no-store…`; teléfono del header con `tel:+58…` en una sola línea; el wizard `/inscribirse` redirige a `/iniciar-sesion?redirect=…` (gate de sesión de atleta activo); nombre completo de categoría visible en la tabla.
+6. **El organizador ya aplicó la función en producción**: los lotes de LA RUTA quedaron en bloques de 99 (Élite 1–99, siguiente 100–198…) — exactamente el caso de uso pedido ("del 1 al 99").
+
+### Pulido: edad abierta se muestra "19+" (no "19-999")
+
+El generador/importador crea categorías con `maxAge = 999` como "sin tope" (`admin/eventos/page.tsx` línea ~421); la tabla mostraba `minAge-maxAge` salvo `=== 99`. Primer intento (`5a96e5f`) dejó "19-+"; formato final (`654a721`): `maxAge >= 99 → "minAge+"` (ej. "19+", "60+"), cerradas "30-39". Solo presentación — valores en BD intactos y el emparejamiento por edad no cambia. Las páginas públicas solo muestran nombres de categoría (no rangos de edad), sin cambios ahí.
+
+**Archivo:** `src/app/admin/(protected)/eventos/nuevo/EventFormPage.tsx` (columna Edad).
 
 ---
 
