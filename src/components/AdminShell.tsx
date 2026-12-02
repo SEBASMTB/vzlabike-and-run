@@ -14,6 +14,7 @@ import {
   ShoppingCart,
   Lock,
   ShieldAlert,
+  TrendingUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,6 +41,11 @@ const sidebarLinks = [
     label: "Inscripciones",
     href: "/admin/inscripciones",
     icon: ClipboardList,
+  },
+  {
+    label: "Tasas BCV",
+    href: "/admin/tasas-bcv",
+    icon: TrendingUp,
   },
   {
     label: "Tienda",

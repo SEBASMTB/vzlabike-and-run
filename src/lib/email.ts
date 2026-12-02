@@ -15,6 +15,18 @@ interface EmailRegistrationData {
   eventDistance: string;
   category: string;
   paymentMethod: string;
+  // Montos congelados al inscribirse (tasa BCV) — opcionales: si faltan no
+  // se muestra la fila (degradación elegante)
+  distanceLabel?: string;
+  totalAmount?: number;
+  currency?: string;   // 'USD' | 'EUR'
+  bcvRate?: number;
+  totalAmountBs?: number;
+}
+
+/** Símbolo de la divisa para correos ($ default, € para EUR) */
+function currencySymbol(currency?: string): string {
+  return String(currency || "").toUpperCase() === "EUR" ? "EUR" : "USD";
 }
 
 function generatePreRegistrationHTML(data: EmailRegistrationData): string {
@@ -34,6 +46,22 @@ function generatePreRegistrationHTML(data: EmailRegistrationData): string {
   };
 
   const paymentLabel = paymentLabels[data.paymentMethod] || data.paymentMethod;
+
+  // Fila de montos (divisa + Bolívares a tasa BCV congelada) — solo si hay datos
+  const cur = currencySymbol(data.currency);
+  const fmtBs = (n: number) =>
+    n.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const amountRow =
+    typeof data.totalAmount === "number" && data.totalAmount > 0
+      ? `<tr>
+                        <td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0;">
+                          <span style="color: #888888; font-size: 13px;">MONTO DE INSCRIPCION</span><br>
+                          <span style="color: #333333; font-size: 15px; font-weight: 600;">${cur === "EUR" ? "€" : "$"}${data.totalAmount.toFixed(2)} ${cur}</span>
+                          ${typeof data.totalAmountBs === "number" && data.totalAmountBs > 0 ? `<br><span style="color: #333333; font-size: 14px; font-weight: 600;">Bs. ${fmtBs(data.totalAmountBs)}</span>` : ""}
+                          ${typeof data.bcvRate === "number" && data.bcvRate > 0 ? `<br><span style="color: #888888; font-size: 12px;">Tasa BCV aplicada: Bs. ${fmtBs(data.bcvRate)} / ${cur}</span>` : ""}
+                        </td>
+                      </tr>`
+      : "";
 
   return `
 <!DOCTYPE html>
@@ -103,6 +131,7 @@ function generatePreRegistrationHTML(data: EmailRegistrationData): string {
                           <span style="color: #333333; font-size: 15px; font-weight: 600;">${data.category}</span>
                         </td>
                       </tr>
+                      ${amountRow}
                       <tr>
                         <td style="padding: 8px 0;">
                           <span style="color: #888888; font-size: 13px;">METODO DE PAGO</span><br>
@@ -722,6 +751,9 @@ interface OrganizerNotificationData {
     paymentRef?: string;
     totalAmount?: number;
     totalAmountBs?: number;
+    // Divisa del monto + tasa BCV aplicada (congeladas al inscribirse)
+    currency?: string;
+    bcvRate?: number;
     registrationType?: string;
   }>;
 }
@@ -760,13 +792,38 @@ function generateOrganizerHTML(data: OrganizerNotificationData): string {
     .join("");
 
   const totalUsd = data.participants.reduce(
-    (acc, p) => acc + (typeof p.totalAmount === "number" ? p.totalAmount : 0),
+    (acc, p) =>
+      acc +
+      (typeof p.totalAmount === "number" && String(p.currency || "").toUpperCase() !== "EUR"
+        ? p.totalAmount
+        : 0),
+    0
+  );
+  const totalEur = data.participants.reduce(
+    (acc, p) =>
+      acc +
+      (typeof p.totalAmount === "number" && String(p.currency || "").toUpperCase() === "EUR"
+        ? p.totalAmount
+        : 0),
     0
   );
   const totalBs = data.participants.reduce(
     (acc, p) => acc + (typeof p.totalAmountBs === "number" ? p.totalAmountBs : 0),
     0
   );
+  // Nota de tasa aplicada (si todos los participantes con monto comparten tasa)
+  const rates = Array.from(
+    new Set(
+      data.participants
+        .filter((p) => typeof p.bcvRate === "number" && p.bcvRate > 0)
+        .map((p) =>
+          String(p.currency || "").toUpperCase() === "EUR"
+            ? `EUR Bs. ${p.bcvRate!.toFixed(2)}`
+            : `USD Bs. ${p.bcvRate!.toFixed(2)}`
+        )
+    )
+  );
+  const rateNote = rates.length === 1 ? `Tasa BCV aplicada: ${rates[0]}` : "";
 
   return `
 <!DOCTYPE html>
@@ -830,12 +887,13 @@ function generateOrganizerHTML(data: OrganizerNotificationData): string {
           </tr>
 
           <!-- Totales -->
-          ${totalUsd > 0 || totalBs > 0 ? `
+          ${totalUsd > 0 || totalEur > 0 || totalBs > 0 ? `
           <tr>
             <td style="padding: 0 40px 8px 40px;">
               <p style="margin:0;font-size:14px;color:#111;">
-                <strong>Total declarado:</strong> $${totalUsd.toFixed(2)}${totalBs > 0 ? ` / Bs. ${totalBs.toFixed(2)}` : ""}
+                <strong>Total declarado:</strong> ${totalUsd > 0 ? `$${totalUsd.toFixed(2)} USD` : ""}${totalUsd > 0 && totalEur > 0 ? " + " : ""}${totalEur > 0 ? `€${totalEur.toFixed(2)} EUR` : ""}${totalBs > 0 ? ` / Bs. ${totalBs.toFixed(2)}` : ""}
               </p>
+              ${rateNote ? `<p style="margin:4px 0 0 0;font-size:12px;color:#777;">${rateNote}</p>` : ""}
             </td>
           </tr>` : ""}
 

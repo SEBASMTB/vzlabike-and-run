@@ -83,6 +83,8 @@ export default async function EditarEventoPage({
         maxParticipants: d.maxParticipants,
         price: d.price,
         priceBs: d.priceBs,
+        // Moneda de la pestaña ('' = hereda la del evento)
+        currency: (d as { currency?: string }).currency || "",
         active: d.active,
         sortOrder: d.sortOrder,
         taken: takenByDistance.get(d.id) || 0,

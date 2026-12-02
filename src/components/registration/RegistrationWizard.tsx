@@ -95,6 +95,8 @@ interface RegEvent {
   slug: string;
   date: string;
   price: number;
+  /** Moneda base del evento (tasa BCV): 'USD' | 'EUR' */
+  currency?: string;
   hasShirt: boolean;
   hasShirtOption: string; // INCLUDED, OPTIONAL, NONE
   shirtPrice: number | null;
@@ -128,6 +130,8 @@ export interface RegDistance {
   maxParticipants: number;
   price: number;
   priceBs?: number;
+  /** Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR' */
+  currency?: string;
   taken?: number;
   remaining?: number | null;
   soldOut?: boolean;
@@ -252,6 +256,8 @@ interface ReceiptData {
   totalUSD: number;
   totalBs: number | null;
   bcvRate: number | null;
+  /** Divisa del monto congelado ('USD' | 'EUR') */
+  currency?: string;
   paymentMethodLabel: string;
   paymentRef: string;
   email: string;
@@ -391,7 +397,10 @@ export function RegistrationWizard({
   const lookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLookupCedula = useRef<string>("");
 
-  const [bcvRate, setBcvRate] = useState<number | null>(null);
+  const [bcvRates, setBcvRates] = useState<{ USD: number | null; EUR: number | null }>({
+    USD: null,
+    EUR: null,
+  });
   const [bcvSource, setBcvSource] = useState<string | null>(null);
   const [rateLoading, setRateLoading] = useState<boolean>(true);
 
@@ -401,23 +410,13 @@ export function RegistrationWizard({
 
   const { toast } = useToast();
 
-  // ─── Prellenado con la sesión (Mi Perfil → Runner vinculado) ───
-  // Si el usuario llegó con sesión y su cuenta tiene Runner vinculado por
-  // cédula, el formulario abre con su ficha completa y el aviso verde de
-  // "datos cargados" — la misma experiencia del lookup, pero instantánea.
-  useEffect(() => {
-    if (!sessionRunner || !sessionRunner.cedula) return;
-    setFormData((d) => ({
-      ...d,
-      ...runnerLookupToForm(sessionRunner),
-    }));
-    setLookupInfo({
-      nombre: `${sessionRunner.nombres} ${sessionRunner.apellidos}`.trim(),
-    });
-    lastLookupCedula.current = sessionRunner.cedula.toUpperCase();
-    // Intencional: solo al montar el wizard
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // ─── ORDEN EXACTO (sin precargar datos de sesión) ───
+  // El formulario SIEMPRE arranca limpio pidiendo primero la CÉDULA —
+  // aunque haya sesión iniciada. Al escribirla, el lookup por cédula carga
+  // los datos guardados (los del atleta vinculado a esa cuenta) y SOLO
+  // ENTONCES se despliegan los datos personales y se calcula la edad.
+  // Nada se rellena antes: cero datos precargados en pantalla.
+  void sessionRunner; // la sesión solo habilita el acceso (gate de la página)
 
   // Cuentas de destino de pago configuradas por el organizador (Paso 3)
   const paymentAccounts = useMemo<PaymentAccount[]>(
@@ -425,8 +424,10 @@ export function RegistrationWizard({
     [event.paymentAccounts]
   );
 
-  // Fetch BCV rate on mount — se obtiene UNA sola vez: el monto y la tasa
-  // quedan congelados para toda la inscripción (Paso 3 los muestra fijos).
+  // Fetch tasas BCV (USD y EUR) al montar — se obtienen UNA sola vez: el
+  // monto y la tasa quedan congelados para toda la inscripción (Paso 3 los
+  // muestra fijos). La tasa aplicada es la de la DIVISA de la pestaña elegida
+  // (o la del evento si la pestaña hereda).
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -435,16 +436,19 @@ export function RegistrationWizard({
         if (!res.ok) throw new Error("rate fetch failed");
         const data = await res.json();
         if (cancelled) return;
-        if (typeof data.rate === "number" && !isNaN(data.rate)) {
-          setBcvRate(data.rate);
-          setBcvSource(data.source || null);
-        } else {
-          setBcvRate(null);
-          setBcvSource("No disponible");
-        }
+        const usd =
+          typeof data?.rates?.USD === "number"
+            ? data.rates.USD
+            : typeof data?.rate === "number" && !isNaN(data.rate)
+              ? data.rate
+              : null;
+        const eur =
+          typeof data?.rates?.EUR === "number" ? data.rates.EUR : null;
+        setBcvRates({ USD: usd, EUR: eur });
+        setBcvSource(data.source || null);
       } catch {
         if (cancelled) return;
-        setBcvRate(null);
+        setBcvRates({ USD: null, EUR: null });
         setBcvSource("No disponible");
       } finally {
         if (!cancelled) setRateLoading(false);
@@ -605,6 +609,14 @@ export function RegistrationWizard({
 
   const subtotalUSD = selectedCategory?.price ?? event.price;
   const totalUSD = subtotalUSD + shirtExtraUSD;
+  // ── Moneda efectiva (tasa BCV) ──
+  // La pestaña elegida puede fijar su propia divisa ('' = hereda el evento).
+  const effectiveCurrency: "USD" | "EUR" =
+    (selectedDistance?.currency || event.currency || "USD").toUpperCase() === "EUR"
+      ? "EUR"
+      : "USD";
+  const currencySymbol = effectiveCurrency === "EUR" ? "€" : "$";
+  const bcvRate = bcvRates[effectiveCurrency]; // tasa de ESA divisa (null si no hay)
   const totalBs = bcvRate !== null ? totalUSD * bcvRate : null;
 
   const selectedPaymentMethod: MetodoPago | null =
@@ -817,6 +829,8 @@ export function RegistrationWizard({
         totalAmount: totalUSD,
         bcvRate: bcvRate ?? undefined,
         totalBs: totalBs ?? undefined,
+        // Divisa del monto (el servidor la recalcula con la tasa guardada)
+        currency: effectiveCurrency,
         registrationType: formData.registrationType,
       };
 
@@ -847,6 +861,20 @@ export function RegistrationWizard({
           (result as Record<string, unknown>).registrationId
         )) || undefined;
 
+      // Preferimos los montos CONGELADOS POR EL SERVIDOR (tasa BCV guardada
+      // en BD al momento de inscribirse); si no vienen, los del cliente.
+      const serverTotal = typeof (result as Record<string, unknown>)?.totalAmount === "number"
+        ? ((result as Record<string, unknown>).totalAmount as number)
+        : null;
+      const serverBs = typeof (result as Record<string, unknown>)?.totalAmountBs === "number"
+        ? ((result as Record<string, unknown>).totalAmountBs as number)
+        : null;
+      const serverRate = typeof (result as Record<string, unknown>)?.bcvRate === "number"
+        ? ((result as Record<string, unknown>).bcvRate as number)
+        : null;
+      const serverCurrency = String(
+        (result as Record<string, unknown>)?.currency || ""
+      ).toUpperCase();
       setSuccessData({
         registrationId: regId ? String(regId) : undefined,
         categoryName: selectedCategory?.name || "",
@@ -855,9 +883,13 @@ export function RegistrationWizard({
         shirtSize: showShirtSection ? formData.shirtSize : "",
         jerseySize: event.includesJersey ? formData.jerseySize : "",
         shirtExtraUSD,
-        totalUSD,
-        totalBs,
-        bcvRate,
+        totalUSD: serverTotal != null ? serverTotal : totalUSD,
+        totalBs: serverBs != null ? serverBs : totalBs,
+        bcvRate: serverRate != null ? serverRate : bcvRate,
+        currency:
+          serverCurrency === "EUR" || serverCurrency === "USD"
+            ? serverCurrency
+            : effectiveCurrency,
         paymentMethodLabel: selectedPaymentMethod?.label || formData.paymentMethod,
         paymentRef: formData.paymentRef.trim(),
         email: formData.email.trim(),
@@ -1047,7 +1079,7 @@ export function RegistrationWizard({
                         <Shirt className="mr-1 size-3" /> {successData.shirtSize}
                         {event.hasShirtOption === "OPTIONAL" &&
                         successData.shirtExtraUSD > 0
-                          ? ` (+$${successData.shirtExtraUSD.toFixed(2)})`
+                          ? ` (+${successData.currency === "EUR" ? "€" : "$"}${successData.shirtExtraUSD.toFixed(2)})`
                           : event.hasShirtOption === "INCLUDED"
                           ? " (incluida)"
                           : ""}
@@ -1086,7 +1118,8 @@ export function RegistrationWizard({
                       {successData.categoryName || "categoría"})
                     </span>
                     <span className="font-semibold text-gray-900">
-                      ${successData.categoryPrice.toFixed(2)}
+                      {successData.currency === "EUR" ? "€" : "$"}
+                      {successData.categoryPrice.toFixed(2)}
                     </span>
                   </div>
                   {successData.shirtSize && successData.shirtExtraUSD > 0 && (
@@ -1095,15 +1128,19 @@ export function RegistrationWizard({
                         Franela ({successData.shirtSize})
                       </span>
                       <span className="font-semibold text-gray-900">
-                        ${successData.shirtExtraUSD.toFixed(2)}
+                        {successData.currency === "EUR" ? "€" : "$"}
+                        {successData.shirtExtraUSD.toFixed(2)}
                       </span>
                     </div>
                   )}
                   <Separator className="bg-gray-200" />
                   <div className="flex justify-between text-sm">
-                    <span className="font-semibold text-gray-700">Total USD</span>
+                    <span className="font-semibold text-gray-700">
+                      Total {successData.currency === "EUR" ? "EUR" : "USD"}
+                    </span>
                     <span className="font-bold text-red-600">
-                      ${successData.totalUSD.toFixed(2)}
+                      {successData.currency === "EUR" ? "€" : "$"}
+                      {successData.totalUSD.toFixed(2)}
                     </span>
                   </div>
                   {successData.totalBs !== null && (
@@ -1122,7 +1159,8 @@ export function RegistrationWizard({
                     <div className="flex justify-between text-xs">
                       <span className="text-gray-400">Tasa BCV aplicada</span>
                       <span className="text-gray-500">
-                        Bs. {successData.bcvRate.toLocaleString("es-VE", { maximumFractionDigits: 2 })} / USD
+                        Bs. {successData.bcvRate.toLocaleString("es-VE", { maximumFractionDigits: 2 })} /{" "}
+                        {successData.currency === "EUR" ? "EUR" : "USD"}
                       </span>
                     </div>
                   )}
@@ -1278,6 +1316,8 @@ export function RegistrationWizard({
                         calculatedAge,
                         showShirtSection,
                         event,
+                        currency: effectiveCurrency,
+                        bcvRates,
                       })}
                     {currentStep === 3 &&
                       renderStep3({
@@ -1290,6 +1330,7 @@ export function RegistrationWizard({
                         rateLoading,
                         totalUSD,
                         totalBs,
+                        currency: effectiveCurrency,
                         selectedPaymentMethod,
                         visibleAccounts,
                         waiverAccepted,
@@ -1366,6 +1407,7 @@ export function RegistrationWizard({
               subtotalUSD={subtotalUSD}
               shirtExtraUSD={shirtExtraUSD}
               totalUSD={totalUSD}
+              currency={effectiveCurrency}
               bcvRate={bcvRate}
               bcvRateSource={bcvSource}
               totalBs={totalBs}
@@ -1488,6 +1530,13 @@ function renderStep1({
 }: Step1Props) {
   const selfMode = formData.registrationType === "self";
 
+  // ── Inicio limpio: primero la CÉDULA ──
+  // El formulario NO despliega los datos personales hasta que hay una cédula
+  // escrita (≥ 4 dígitos) o el perfil ya vino cargado (sesión / lookup).
+  // Así el atleta ve un formulario limpio que pide primero su documento.
+  const cedulaDigits = formData.cedula.replace(/\D/g, "").length;
+  const datosVisibles = cedulaDigits >= 4 || !!lookupInfo;
+
   return (
     <div className="space-y-6">
       {/* Registration type */}
@@ -1560,24 +1609,32 @@ function renderStep1({
 
       <Separator />
 
-      {/* Personal fields */}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <Label htmlFor="cedula" className="mb-1.5 block">
-            <Hash className="size-3.5" /> Cédula de identidad
-            <RequiredMark />
-          </Label>
-          <Input
-            id="cedula"
-            value={formData.cedula}
-            onChange={(e) => handleCedulaChange(e.target.value)}
-            placeholder="V-12345678"
-            autoComplete="off"
-            aria-invalid={!!errors.cedula}
-          />
-          <FieldError message={errors.cedula} />
-        </div>
+      {/* ── PRIMERO la cédula (inicio limpio del formulario) ── */}
+      <div>
+        <Label htmlFor="cedula" className="mb-1.5 block">
+          <Hash className="size-3.5" /> Cédula de identidad
+          <RequiredMark />
+        </Label>
+        <Input
+          id="cedula"
+          value={formData.cedula}
+          onChange={(e) => handleCedulaChange(e.target.value)}
+          placeholder="V-12345678"
+          autoComplete="off"
+          aria-invalid={!!errors.cedula}
+        />
+        <FieldError message={errors.cedula} />
+        {!datosVisibles && (
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-2">
+            <KeyRound className="size-3.5 shrink-0" />
+            Escribe la cédula para comenzar — si ya participaste con nosotros,
+            tus datos se cargan automáticamente.
+          </p>
+        )}
+      </div>
 
+      {/* Personal fields — se despliegan DESPUÉS de la cédula */}
+      <div className={datosVisibles ? "grid gap-4 sm:grid-cols-2" : "hidden"}>
         <div>
           <Label htmlFor="genero" className="mb-1.5 block">
             <User className="size-3.5" /> Género
@@ -1844,6 +1901,10 @@ interface Step2Props {
   calculatedAge: number | null;
   showShirtSection: boolean;
   event: RegEvent;
+  /** Divisa efectiva (pestaña elegida o evento) para mostrar precios */
+  currency: "USD" | "EUR";
+  /** Tasas BCV vigentes para mostrar el monto en Bolívares por distancia */
+  bcvRates: { USD: number | null; EUR: number | null };
 }
 
 function renderStep2({
@@ -1854,6 +1915,8 @@ function renderStep2({
   calculatedAge,
   showShirtSection,
   event,
+  currency,
+  bcvRates,
 }: Step2Props) {
   const showClubOtro = formData.club === CLUB_OPCIONES_ESPECIALES[0];
   const dists = event.distances || [];
@@ -1937,12 +2000,39 @@ function renderStep2({
                           : "Cupo disponible"}
                     </p>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-base font-bold text-red-600">
-                      ${(d.price ?? 0).toFixed(2)}
-                    </p>
-                    <p className="text-[10px] uppercase text-gray-400">USD</p>
-                  </div>
+                  {(() => {
+                    const distCur =
+                      (d.currency || event.currency || "USD").toUpperCase() === "EUR"
+                        ? "EUR"
+                        : "USD";
+                    const rate =
+                      distCur === "EUR" ? bcvRates.EUR : bcvRates.USD;
+                    const price = d.price ?? 0;
+                    const bs =
+                      rate && rate > 0 && price > 0
+                        ? Math.round(price * rate * 100) / 100
+                        : null;
+                    return (
+                      <div className="shrink-0 text-right">
+                        <p className="text-base font-bold text-red-600">
+                          {distCur === "EUR" ? "€" : "$"}
+                          {price.toFixed(2)}
+                        </p>
+                        <p className="text-[10px] uppercase text-gray-400">
+                          {distCur}
+                        </p>
+                        {bs !== null && (
+                          <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                            ≈ Bs.{" "}
+                            {bs.toLocaleString("es-VE", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </button>
               );
             })}
@@ -2103,9 +2193,12 @@ function renderStep2({
               </div>
               <div className="shrink-0 text-right">
                 <p className="text-lg font-bold text-red-600">
-                  ${selectedCategory.price.toFixed(2)}
+                  {currency === "EUR" ? "€" : "$"}
+                  {selectedCategory.price.toFixed(2)}
                 </p>
-                <p className="text-[10px] uppercase text-gray-400">USD</p>
+                <p className="text-[10px] uppercase text-gray-400">
+                  {currency}
+                </p>
               </div>
             </div>
           </div>
@@ -2130,7 +2223,7 @@ function renderStep2({
                 {event.hasShirtOption === "INCLUDED"
                   ? "Incluida en el kit del evento."
                   : event.hasShirtOption === "OPTIONAL"
-                  ? `Opcional — costo adicional $${(event.shirtPrice ?? 0).toFixed(2)} USD.`
+                  ? `Opcional — costo adicional ${currency === "EUR" ? "€" : "$"}${(event.shirtPrice ?? 0).toFixed(2)} ${currency}.`
                   : "Selecciona tu talla."}
               </p>
             </div>
@@ -2261,6 +2354,8 @@ interface Step3Props {
   rateLoading: boolean;
   totalUSD: number;
   totalBs: number | null;
+  /** Divisa del monto ('USD' | 'EUR') */
+  currency: "USD" | "EUR";
   selectedPaymentMethod: MetodoPago | null;
   visibleAccounts: PaymentAccount[];
   waiverAccepted: boolean;
@@ -2277,6 +2372,7 @@ function renderStep3({
   rateLoading,
   totalUSD,
   totalBs,
+  currency,
   selectedPaymentMethod,
   visibleAccounts,
   waiverAccepted,
@@ -2292,7 +2388,8 @@ function renderStep3({
               Monto total a pagar
             </p>
             <p className="text-2xl font-bold text-gray-900">
-              ${totalUSD.toFixed(2)}
+              {currency === "EUR" ? "€" : "$"}
+              {totalUSD.toFixed(2)}
               {totalBs !== null && (
                 <span className="ml-2 text-base font-semibold text-gray-600">
                   / Bs.{" "}
@@ -2315,7 +2412,8 @@ function renderStep3({
                   <Lock className="size-3" /> Tasa BCV bloqueada
                 </p>
                 <p className="text-sm font-bold text-gray-900">
-                  Bs. {bcvRate.toLocaleString("es-VE", { maximumFractionDigits: 2 })} / USD
+                  Bs. {bcvRate.toLocaleString("es-VE", { maximumFractionDigits: 2 })} /{" "}
+                  {currency === "EUR" ? "EUR" : "USD"}
                 </p>
               </>
             ) : (

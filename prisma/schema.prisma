@@ -105,6 +105,11 @@ model Event {
   priceBs        Float   @default(0)
   maxParticipants Int    @default(500)
 
+  // --- Moneda base del evento (tasa BCV) ---
+  // Los precios del evento (y de sus categorías generales) se fijan en esta
+  // divisa; el monto en Bolívares se calcula con la tasa BCV correspondiente.
+  currency       String  @default("USD") // 'USD' | 'EUR'
+
   // --- Datos de destino de pago (Paso 3 del wizard, configurables por evento) ---
   // JSON array: [{ method: 'movil'|'transferencia'|'zelle'|'binance'|'divisas'|'otro',
   //               label, banco, telefono, cedula, correo, wallet, notas }]
@@ -175,6 +180,10 @@ model EventDistance {
   maxParticipants Int   @default(0) // 0 = sin límite propio (solo aplica el global)
   price           Float @default(0) // Precio por defecto de la distancia
   priceBs         Float @default(0) // Referencia Bs de la distancia
+
+  // --- Moneda de ESTA pestaña (tasa BCV) ---
+  // '' = hereda la moneda del evento; 'USD' o 'EUR' la fija por distancia.
+  currency        String @default("")
 
   // --- Orden de las pestañas y estado ---
   sortOrder Int     @default(0)
@@ -267,9 +276,10 @@ model Registration {
   club             String  @default("")
 
   // --- Pago & Estado ---
-  totalAmount     Float   @default(0)    // Total en USD
-  totalAmountBs   Float   @default(0)    // Total en Bolívares
-  bcvRate         Float   @default(0)    // Tasa BCV al momento del pago
+  totalAmount     Float   @default(0)    // Total en la divisa del evento/distancia
+  totalAmountBs   Float   @default(0)    // Total en Bolívares (monto exacto al inscribirse)
+  bcvRate         Float   @default(0)    // Tasa BCV aplicada al momento del pago
+  currency        String  @default("")   // Divisa del monto al inscribirse: 'USD' | 'EUR'
   paymentMethod   String  @default("")   // transferencia | movil | divisas | zelle | binance
   paymentRef      String  @default("")
   paymentProofUrl String? // URL del comprobante de pago (imagen)
@@ -299,6 +309,19 @@ model Registration {
   @@index([runnerId])
   @@index([categoryId])
   @@index([status])
+}
+
+/// Tasa oficial del BCV (Banco Central de Venezuela) por divisa.
+/// Una fila por moneda (USD / EUR): se actualiza automáticamente a diario
+/// (cron + refresh perezoso al leer) y el admin puede fijarla a mano como
+/// respaldo (source = 'manual'). La inscripción congela la tasa aplicada.
+model BcvRate {
+  id        String   @id @default(cuid())
+  currency  String   @unique // 'USD' | 'EUR'
+  rate      Float // Bolívares por 1 unidad de la divisa
+  source    String   @default("auto") // 'auto:ve.dolarapi.com' | 'manual' | ...
+  fetchedAt DateTime @default(now()) // Momento de la última consulta/fijación
+  updatedAt DateTime @updatedAt
 }
 
 /// Pago sin Ficha — Transferencia/Pago Móvil detectado en el banco que aún no

@@ -31,6 +31,9 @@ import {
   Mail,
   Route as RouteIcon,
   MapPin,
+  TrendingUp,
+  RefreshCw,
+  Calculator,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -115,8 +118,9 @@ interface DistanceTab {
   km: string;               // 1–42 (vacío permitido solo en recreativa)
   isRecreativa: boolean;    // Recreativa / caminata
   maxParticipants: string;  // Cupo propio (0 = sin límite propio)
-  price: string;            // Precio USD de la distancia
-  priceBs: string;          // Precio Bs de la distancia
+  price: string;            // Precio de la distancia (en su moneda)
+  priceBs: string;          // Precio Bs de la distancia (referencia)
+  currency: string;         // Moneda de la pestaña: '' = hereda del evento
   active: boolean;          // Visible al público
   taken: number;            // Inscripciones vivas (edición)
   categoryCount?: number;   // Categorías de la pestaña
@@ -141,6 +145,7 @@ interface EventFormData {
   kitInfoDetails: string;      // detailed kit contents
   price: string;
   priceBs: string;
+  currency: string;             // Moneda base del evento (tasa BCV): USD | EUR
   maxParticipants: string;
   requiresFederationLicense: boolean;
   ageCalcMode: string;
@@ -197,6 +202,7 @@ const defaultFormData: EventFormData = {
   kitInfoDetails: "",
   price: "0",
   priceBs: "0",
+  currency: "USD",              // Moneda base a tasa BCV (USD | EUR)
   maxParticipants: "500",
   requiresFederationLicense: false,
   ageCalcMode: "calendar_year",
@@ -462,6 +468,98 @@ export default function EventFormPage({
     bibEnd: "",
   });
 
+  // ── Tasas BCV (moneda USD/EUR → Bolívares) ──
+  // Se leen del servidor (tabla BcvRate: actualización diaria automática +
+  // respaldo manual del admin). priceBs puede calcularse con un clic.
+  const [bcvRates, setBcvRates] = useState<{
+    USD: { rate: number; source: string; fetchedAt: string } | null;
+    EUR: { rate: number; source: string; fetchedAt: string } | null;
+  }>({ USD: null, EUR: null });
+  const [bcvLoading, setBcvLoading] = useState(true);
+  const [bcvRefreshing, setBcvRefreshing] = useState(false);
+  const [manualUsd, setManualUsd] = useState("");
+  const [manualEur, setManualEur] = useState("");
+
+  const loadBcvRates = async () => {
+    try {
+      const res = await fetch("/api/admin/bcv-rates", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setBcvRates({ USD: data?.rates?.USD || null, EUR: data?.rates?.EUR || null });
+      }
+    } catch {
+      // silencioso: la tarjeta muestra "no disponible"
+    } finally {
+      setBcvLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadBcvRates();
+  }, []);
+
+  /** Tasa BCV efectiva para una moneda ('' = la del evento) */
+  const rateForCurrency = (cur: string): number | null => {
+    const c = (cur || "").toUpperCase();
+    if (c === "EUR") return bcvRates.EUR?.rate ?? null;
+    if (c === "USD") return bcvRates.USD?.rate ?? null;
+    // hereda: moneda efectiva del evento
+    return formData.currency === "EUR"
+      ? bcvRates.EUR?.rate ?? null
+      : bcvRates.USD?.rate ?? null;
+  };
+
+  /** Fija la tasa a mano (respaldo) o refuerza desde las fuentes externas */
+  const saveManualRate = async (currency: "USD" | "EUR", rate: string) => {
+    const value = parseFloat(rate);
+    if (!Number.isFinite(value) || value <= 0) {
+      toast({ title: "Tasa inválida", description: "Escribe un número mayor que 0", variant: "destructive" });
+      return;
+    }
+    try {
+      const res = await fetch("/api/admin/bcv-rates", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currency, rate: value }),
+      });
+      if (!res.ok) throw new Error();
+      toast({ title: `Tasa ${currency} guardada`, description: `Bs. ${value} por ${currency} (respaldo manual)` });
+      await loadBcvRates();
+    } catch {
+      toast({ title: "No se pudo guardar la tasa", variant: "destructive" });
+    }
+  };
+
+  const refreshRatesNow = async () => {
+    setBcvRefreshing(true);
+    try {
+      const res = await fetch("/api/admin/bcv-rates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "refresh", force: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error();
+      toast({
+        title: "Tasas actualizadas",
+        description: `Fuentes oficiales consultadas: ${((data.updated || []) as string[]).join(", ") || "sin cambios"}`,
+      });
+      await loadBcvRates();
+    } catch {
+      toast({ title: "No se pudieron actualizar las tasas", description: "Se conservan las guardadas.", variant: "destructive" });
+    } finally {
+      setBcvRefreshing(false);
+    }
+  };
+
+  /** Precio × tasa BCV → Bs (2 decimales); null si no hay tasa */
+  const calcBs = (amount: string | number, currency: string): number | null => {
+    const a = parseFloat(String(amount));
+    const rate = rateForCurrency(currency);
+    if (!Number.isFinite(a) || a <= 0 || rate == null || rate <= 0) return null;
+    return Math.round(a * rate * 100) / 100;
+  };
+
   // ── Helpers de pestañas (distancias) ──
 
   /** Filas de categorías visibles para la pestaña activa ("" = general) */
@@ -505,6 +603,7 @@ export default function EventFormPage({
         maxParticipants: "0",
         price: formData.price || "0",
         priceBs: formData.priceBs || "0",
+        currency: "", // hereda la moneda del evento
         active: true,
         taken: 0,
       },
@@ -963,6 +1062,7 @@ export default function EventFormPage({
         maxParticipants: parseInt(d.maxParticipants, 10) || 0,
         price: parseFloat(d.price) || 0,
         priceBs: parseFloat(d.priceBs) || 0,
+        currency: d.currency || "", // '' = hereda la moneda del evento
         active: d.active,
       }));
 
@@ -985,6 +1085,8 @@ export default function EventFormPage({
         kitInfoDetails: formData.kitInfoDetails,
         price: parseFloat(formData.price) || 0,
         priceBs: parseFloat(formData.priceBs) || 0,
+        // Moneda base de los precios (tasa BCV): USD | EUR
+        currency: formData.currency === "EUR" ? "EUR" : "USD",
         maxParticipants: parseInt(formData.maxParticipants) || 500,
         requiresFederationLicense: formData.requiresFederationLicense,
         ageCalcMode: formData.ageCalcMode,
@@ -1278,9 +1380,11 @@ export default function EventFormPage({
               />
             </div>
 
-            {/* Price USD */}
+            {/* Precio (moneda base configurable USD/EUR a tasa BCV) */}
             <div className="space-y-2">
-              <Label htmlFor="price">Precio USD</Label>
+              <Label htmlFor="price">
+                Precio base ({formData.currency === "EUR" ? "EUR €" : "USD $"})
+              </Label>
               <Input
                 id="price"
                 type="number"
@@ -1292,9 +1396,29 @@ export default function EventFormPage({
               />
             </div>
 
-            {/* Price Bs */}
+            {/* Moneda base del evento (tasa BCV) */}
             <div className="space-y-2">
-              <Label htmlFor="priceBs">Precio Bs</Label>
+              <Label htmlFor="eventCurrency">Moneda base (tasa BCV)</Label>
+              <Select
+                value={formData.currency}
+                onValueChange={(v) => updateField("currency", v)}
+              >
+                <SelectTrigger id="eventCurrency">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="USD">$ Dólares (USD)</SelectItem>
+                  <SelectItem value="EUR">€ Euros (EUR)</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                El monto en Bs se calcula con la tasa BCV de esta divisa.
+              </p>
+            </div>
+
+            {/* Precio Bs (referencia / calculable con la tasa BCV) */}
+            <div className="space-y-2">
+              <Label htmlFor="priceBs">Precio Bs (referencia)</Label>
               <Input
                 id="priceBs"
                 type="number"
@@ -1304,6 +1428,20 @@ export default function EventFormPage({
                 onChange={(e) => updateField("priceBs", e.target.value)}
                 placeholder="0"
               />
+              {(() => {
+                const bs = calcBs(formData.price, formData.currency);
+                return bs != null ? (
+                  <button
+                    type="button"
+                    onClick={() => updateField("priceBs", String(bs))}
+                    className="text-[11px] font-medium text-emerald-700 hover:underline inline-flex items-center gap-1"
+                  >
+                    <Calculator className="size-3" /> ≈ Bs. {bs.toLocaleString("es-VE", { maximumFractionDigits: 2 })} — usar tasa BCV
+                  </button>
+                ) : (
+                  <p className="text-[11px] text-amber-600">Tasa BCV no disponible — fija una tasa manual abajo</p>
+                );
+              })()}
             </div>
 
             {/* Max Participants */}
@@ -1335,6 +1473,120 @@ export default function EventFormPage({
                   <SelectItem value="cancelled">Cancelado</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+          </div>
+
+          {/* ── Tasas BCV (USD/EUR → Bolívares) ── */}
+          <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50/50 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                  <TrendingUp className="size-4 text-amber-600" />
+                  Tasas BCV (Dólar / Euro → Bolívares)
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Se actualizan automáticamente cada día. Un monto en la moneda
+                  elegida × tasa BCV = monto exacto en Bolívares que ve el
+                  participante.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={refreshRatesNow}
+                disabled={bcvRefreshing}
+                className="border-amber-300 text-amber-700 hover:bg-amber-100"
+              >
+                {bcvRefreshing ? (
+                  <Loader2 className="size-3.5 mr-1 animate-spin" />
+                ) : (
+                  <RefreshCw className="size-3.5 mr-1" />
+                )}
+                Actualizar ahora
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* USD */}
+              <div className="rounded-lg border border-amber-200 bg-white p-3 space-y-2">
+                <p className="text-xs font-semibold text-gray-700">
+                  Dólar (USD){bcvRates.USD ? (
+                    <span className="ml-2 font-normal text-emerald-700">
+                      Bs. {bcvRates.USD.rate.toLocaleString("es-VE", { maximumFractionDigits: 4 })}
+                    </span>
+                  ) : (
+                    <span className="ml-2 font-normal text-amber-600">sin tasa</span>
+                  )}
+                </p>
+                <p className="text-[10px] text-gray-400 break-words">
+                  {bcvRates.USD
+                    ? `${bcvRates.USD.source} · ${new Date(bcvRates.USD.fetchedAt).toLocaleString("es-VE")}`
+                    : bcvLoading
+                      ? "Cargando tasa…"
+                      : "No disponible — fija una tasa manual"}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Respaldo manual"
+                    value={manualUsd}
+                    onChange={(e) => setManualUsd(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs shrink-0"
+                    onClick={() => saveManualRate("USD", manualUsd)}
+                  >
+                    Guardar
+                  </Button>
+                </div>
+              </div>
+
+              {/* EUR */}
+              <div className="rounded-lg border border-amber-200 bg-white p-3 space-y-2">
+                <p className="text-xs font-semibold text-gray-700">
+                  Euro (EUR){bcvRates.EUR ? (
+                    <span className="ml-2 font-normal text-emerald-700">
+                      Bs. {bcvRates.EUR.rate.toLocaleString("es-VE", { maximumFractionDigits: 4 })}
+                    </span>
+                  ) : (
+                    <span className="ml-2 font-normal text-amber-600">sin tasa</span>
+                  )}
+                </p>
+                <p className="text-[10px] text-gray-400 break-words">
+                  {bcvRates.EUR
+                    ? `${bcvRates.EUR.source} · ${new Date(bcvRates.EUR.fetchedAt).toLocaleString("es-VE")}`
+                    : bcvLoading
+                      ? "Cargando tasa…"
+                      : "No disponible — fija una tasa manual"}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Respaldo manual"
+                    value={manualEur}
+                    onChange={(e) => setManualEur(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs shrink-0"
+                    onClick={() => saveManualRate("EUR", manualEur)}
+                  >
+                    Guardar
+                  </Button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1727,10 +1979,10 @@ export default function EventFormPage({
                     </p>
                   </div>
 
-                  {/* Precio USD */}
+                  {/* Precio de la pestaña (moneda propia o heredada) */}
                   <div className="space-y-2">
                     <Label htmlFor={`dist-price-${activeTab.key}`}>
-                      Precio USD
+                      Precio {activeTab.currency === "EUR" ? "(EUR €)" : activeTab.currency === "USD" ? "(USD $)" : "(hereda del evento)"}
                     </Label>
                     <Input
                       id={`dist-price-${activeTab.key}`}
@@ -1748,10 +2000,38 @@ export default function EventFormPage({
                     />
                   </div>
 
-                  {/* Precio Bs */}
+                  {/* Moneda de ESTA pestaña (tasa BCV) */}
+                  <div className="space-y-2">
+                    <Label htmlFor={`dist-currency-${activeTab.key}`}>
+                      Moneda de la pestaña
+                    </Label>
+                    <Select
+                      value={activeTab.currency || "inherit"}
+                      onValueChange={(v) =>
+                        handleUpdateDistance(
+                          activeTab.key,
+                          "currency",
+                          v === "inherit" ? "" : v
+                        )
+                      }
+                    >
+                      <SelectTrigger id={`dist-currency-${activeTab.key}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="inherit">
+                          Heredar ({formData.currency === "EUR" ? "EUR" : "USD"})
+                        </SelectItem>
+                        <SelectItem value="USD">$ Dólares (USD)</SelectItem>
+                        <SelectItem value="EUR">€ Euros (EUR)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Precio Bs de la pestaña (calculable con la tasa BCV) */}
                   <div className="space-y-2">
                     <Label htmlFor={`dist-priceBs-${activeTab.key}`}>
-                      Precio Bs
+                      Precio Bs (referencia)
                     </Label>
                     <Input
                       id={`dist-priceBs-${activeTab.key}`}
@@ -1767,6 +2047,28 @@ export default function EventFormPage({
                         )
                       }
                     />
+                    {(() => {
+                      const bs = calcBs(activeTab.price, activeTab.currency);
+                      return bs != null ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateDistance(
+                              activeTab.key,
+                              "priceBs",
+                              String(bs)
+                            )
+                          }
+                          className="text-[11px] font-medium text-emerald-700 hover:underline inline-flex items-center gap-1"
+                        >
+                          <Calculator className="size-3" /> ≈ Bs. {bs.toLocaleString("es-VE", { maximumFractionDigits: 2 })} — usar tasa BCV
+                        </button>
+                      ) : (
+                        <p className="text-[11px] text-amber-600">
+                          Tasa BCV no disponible — configúrala arriba o escribe el Bs a mano
+                        </p>
+                      );
+                    })()}
                   </div>
                 </div>
 

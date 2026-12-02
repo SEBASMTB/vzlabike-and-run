@@ -126,6 +126,7 @@ interface Registration {
   totalAmount: number;
   totalAmountBs?: number;
   bcvRate?: number;
+  currency?: string; // Divisa del monto (tasa BCV): 'USD' | 'EUR'
   paymentMethod: string;
   paymentRef: string;
   paymentProofUrl: string | null;
@@ -2274,7 +2275,15 @@ export default function AdminInscripcionesPage() {
                     label="Monto Total"
                     value={
                       selectedReg.totalAmount
-                        ? `$${selectedReg.totalAmount.toFixed(2)}`
+                        ? `${String(selectedReg.currency || "").toUpperCase() === "EUR" ? "€" : "$"}${selectedReg.totalAmount.toFixed(2)} ${String(selectedReg.currency || "").toUpperCase() === "EUR" ? "EUR" : "USD"}${
+                            typeof selectedReg.totalAmountBs === "number" && selectedReg.totalAmountBs > 0
+                              ? ` · Bs. ${selectedReg.totalAmountBs.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              : ""
+                          }${
+                            typeof selectedReg.bcvRate === "number" && selectedReg.bcvRate > 0
+                              ? ` (tasa BCV ${String(selectedReg.currency || "").toUpperCase() === "EUR" ? "EUR" : "USD"}: ${selectedReg.bcvRate.toLocaleString("es-VE", { maximumFractionDigits: 2 })})`
+                              : ""
+                          }`
                         : ""
                     }
                   />

@@ -2,7 +2,8 @@
 
 > Guía operativa del flujo de datos (Turso/libSQL en producción, SQLite local en desarrollo),
 > migraciones automáticas, importaciones/actualizaciones y respaldos.
-> Última revisión: 2026-12-03.
+> Última revisión: 2026-12-03 (madrugada) — añade tabla `BcvRate` y columnas `currency`
+> (Event, EventDistance, Registration) del módulo de tasas BCV.
 
 ---
 
@@ -70,6 +71,34 @@ propio de **auto-migración al arranque** en `src/lib/db.ts` (`ensureSchema`, de
 4. **UI admin**: campo en `EventFormPage.tsx` (interfaz + `defaultFormData` + payload) y
    mapeo en `EventEditPage.tsx` para precargar.
 5. Si es sensible (correos, teléfonos), **excluirlo de la API pública** (`/api/events/[slug]`).
+
+## 2.bis Tabla `BcvRate` — tasas oficiales del BCV (USD/EUR → Bolívares)
+
+Una fila por divisa (índice único `currency`: 'USD' | 'EUR'). Se crea sola por auto-migración.
+
+| Columna | Tipo | Significado |
+|---|---|---|
+| `currency` | TEXT único | 'USD' o 'EUR' |
+| `rate` | REAL | Bolívares por 1 unidad de la divisa |
+| `source` | TEXT | `auto:ve.dolarapi.com (BCV oficial)` (automática) o `manual` (respaldo del admin) |
+| `fetchedAt` | DATETIME | Momento de la última consulta/fijación |
+
+Actualización:
+- **Diaria automática**: cron de Vercel (`vercel.json` → `GET /api/cron/bcv-rates`, 13:30 UTC =
+  09:30 Caracas) + refresh perezoso al leer si la fila tiene más de 20 h (`src/lib/bcv.ts`).
+  Si defines `CRON_SECRET` en Vercel, el cron exige `Authorization: Bearer` (Vercel lo envía solo).
+- **Respaldo manual**: `PUT /api/admin/bcv-rates {currency, rate}` (source='manual') — no lo pisa
+  la actualización automática durante 48 h; el botón "Actualizar ahora" (force) sí lo reemplaza.
+- Nunca se borra ni se pone a cero: si todas las fuentes externas fallan, se conserva la última tasa.
+
+Columnas nuevas relacionadas (con DEFAULT, compatibles con datos existentes):
+- `Event.currency` DEFAULT 'USD' — moneda base de los precios del evento.
+- `EventDistance.currency` DEFAULT '' — moneda de la pestaña ('' = hereda del evento).
+- `Registration.currency` DEFAULT '' — divisa del monto congelado al inscribirse.
+
+Cada inscripción guarda el trío exacto: `totalAmount` (divisa), `bcvRate` (tasa aplicada) y
+`totalAmountBs` (monto exacto en Bolívares recalculado SERVER-SIDE con la tasa de BD).
+
 
 ## 3. Importaciones y actualizaciones de datos (sin borrar vigentes)
 

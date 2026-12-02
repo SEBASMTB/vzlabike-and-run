@@ -25,6 +25,7 @@ interface EventEditPageProps {
     maxParticipants: number;
     price: number;
     priceBs: number;
+    currency?: string; // Moneda de la pestaña ('' = hereda del evento)
     active: boolean;
     sortOrder?: number;
     taken?: number; // Inscripciones vivas de esta distancia
@@ -58,6 +59,8 @@ export default function EventEditPage({
     kitInfoDetails: String(eventData.kitInfoDetails || ""),
     price: String(eventData.price ?? 0),
     priceBs: String(eventData.priceBs ?? 0),
+    // Moneda base del evento (tasa BCV): 'USD' | 'EUR'
+    currency: String(eventData.currency || "USD").toUpperCase() === "EUR" ? "EUR" : "USD",
     maxParticipants: String(eventData.maxParticipants ?? 500),
     requiresFederationLicense: Boolean(eventData.requiresFederationLicense),
     ageCalcMode: String(eventData.ageCalcMode || "calendar_year"),
@@ -101,6 +104,7 @@ export default function EventEditPage({
     maxParticipants: String(d.maxParticipants ?? 0),
     price: String(d.price ?? 0),
     priceBs: String(d.priceBs ?? 0),
+    currency: String(d.currency || "").toUpperCase() === "EUR" ? "EUR" : String(d.currency || "").toUpperCase() === "USD" ? "USD" : "",
     active: d.active !== false,
     taken: Number(d.taken || 0),
     categoryCount: (distances || []).length

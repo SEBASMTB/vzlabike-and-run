@@ -26,6 +26,8 @@ export interface DistanceLike {
   priceBs?: number | null;
   active?: boolean;
   sortOrder?: number | null;
+  /** Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR' */
+  currency?: string | null;
 }
 
 /**
@@ -48,6 +50,12 @@ export function distanceLabelFromKm(km: number): string {
   return `${clean}K`;
 }
 
+/** Normaliza la moneda de una pestaña: 'USD' | 'EUR' | '' (hereda del evento) */
+export function normalizeDistanceCurrency(v: unknown): string {
+  const s = String(v ?? "").trim().toUpperCase();
+  return s === "USD" || s === "EUR" ? s : "";
+}
+
 export interface DistanceValidationResult {
   ok: boolean;
   error?: string;
@@ -60,6 +68,7 @@ export interface DistanceValidationResult {
     price: number;
     priceBs: number;
     active: boolean;
+    currency: string;
   }>;
 }
 
@@ -112,6 +121,7 @@ export function validateDistancesPayload(
       price: Math.max(0, Number(raw?.price) || 0),
       priceBs: Math.max(0, Number(raw?.priceBs) || 0),
       active: raw?.active !== false && raw?.active !== 0,
+      currency: normalizeDistanceCurrency(raw?.currency),
     });
   }
 

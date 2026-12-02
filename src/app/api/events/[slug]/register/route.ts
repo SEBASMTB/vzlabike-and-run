@@ -7,6 +7,7 @@ import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { computeTakenByDistance } from "@/lib/distances";
+import { computeRegistrationAmounts } from "@/lib/bcv";
 
 /**
  * POST /api/events/[slug]/register
@@ -190,12 +191,21 @@ export async function POST(
       label: string;
       maxParticipants: number;
       active: boolean;
+      price: number;
+      currency: string; // '' = hereda la moneda del evento
     }
     let distRows: DistRow[] = [];
     try {
       distRows = await db.eventDistance.findMany({
         where: { eventId: event.id },
-        select: { id: true, label: true, maxParticipants: true, active: true },
+        select: {
+          id: true,
+          label: true,
+          maxParticipants: true,
+          active: true,
+          price: true,
+          currency: true,
+        },
       });
     } catch {
       distRows = [];
@@ -238,7 +248,12 @@ export async function POST(
       return null;
     };
 
-    let chosenDistance: { id: string; label: string } | null = null;
+    let chosenDistance: {
+      id: string;
+      label: string;
+      price: number;
+      currency: string;
+    } | null = null;
     const wantedDistanceId = typeof distanceId === "string" ? distanceId : "";
     if (wantedDistanceId) {
       const match = distRows.find((d) => d.id === wantedDistanceId);
@@ -254,7 +269,12 @@ export async function POST(
           { status: 400 }
         );
       }
-      chosenDistance = { id: match.id, label: match.label };
+      chosenDistance = {
+        id: match.id,
+        label: match.label,
+        price: match.price,
+        currency: match.currency,
+      };
       const blocked = await assertDistanceHasSlots(match);
       if (blocked) return blocked;
     }
@@ -352,7 +372,12 @@ export async function POST(
       if (!chosenDistance && match?.distanceId) {
         const d = distRows.find((x) => x.id === match.distanceId);
         if (d && d.active) {
-          chosenDistance = { id: d.id, label: d.label };
+          chosenDistance = {
+            id: d.id,
+            label: d.label,
+            price: d.price,
+            currency: d.currency,
+          };
           const blocked = await assertDistanceHasSlots(d);
           if (blocked) return blocked;
         }
@@ -451,6 +476,49 @@ export async function POST(
     // ── Dorsal: NO se asigna aquí (se asigna al APROBAR, dentro del lote
     // bibStart–bibEnd de la categoría). Pendiente/Rechazado no queman números.
 
+    // ── Montos SERVER-SIDE (tasa BCV congelada) ──
+    // El monto NO se confía al cliente: se recalcula con la tasa guardada en
+    // BD para la divisa de la pestaña elegida (o la del evento). Así la
+    // inscripción guarda el monto EXACTO en Bolívares del momento.
+    let categoryPrice: number | null = null;
+    let hasCategoryPrice = false;
+    if (categoryId) {
+      try {
+        const catRow = await db.category.findUnique({
+          where: { id: categoryId },
+          select: { price: true },
+        });
+        if (catRow) {
+          categoryPrice = catRow.price; // gana la categoría real (incluso 0)
+          hasCategoryPrice = true;
+        }
+      } catch {
+        categoryPrice = null;
+      }
+    }
+    // Misma precedencia que el wizard: categoría real → precio de la
+    // pestaña elegida → precio del evento (modo clásico).
+    const basePrice = hasCategoryPrice
+      ? categoryPrice || 0
+      : chosenDistance
+        ? chosenDistance.price
+        : event.price || 0;
+    // Extra de franela (mismo criterio que el wizard):
+    // OPTIONAL con talla elegida → suma shirtPrice; INCLUDED/NONE → 0.
+    const shirtExtraServer =
+      event.hasShirtOption === "OPTIONAL" &&
+      shirtSize &&
+      typeof event.shirtPrice === "number" &&
+      event.shirtPrice > 0
+        ? event.shirtPrice
+        : 0;
+    const amounts = await computeRegistrationAmounts({
+      eventCurrency: (event as { currency?: string }).currency,
+      distanceCurrency: chosenDistance?.currency,
+      baseTotal: basePrice + shirtExtraServer,
+      clientRate: typeof bcvRate === "number" ? bcvRate : null,
+    });
+
     const registration = await db.registration.create({
       data: {
         eventId: event.id,
@@ -475,10 +543,12 @@ export async function POST(
         emergRelation: emergRelation || "",
         emergencyContact: emergencyContact || "",
         emergencyPhone: emergencyPhone || "",
-        // Montos y tasa del momento del pago (congelados)
-        totalAmount: typeof totalAmount === "number" ? totalAmount : 0,
-        totalAmountBs: typeof totalBs === "number" ? totalBs : 0,
-        bcvRate: typeof bcvRate === "number" ? bcvRate : 0,
+        // Montos y tasa del momento del pago (congelados, calculados SERVER-SIDE
+        // con la tasa BCV guardada en BD para la divisa del evento/distancia)
+        totalAmount: amounts.total,
+        totalAmountBs: amounts.totalBs,
+        bcvRate: amounts.rate,
+        currency: amounts.currency,
         paymentMethod: paymentMethod || "",
         paymentRef: paymentRef || "",
         paymentProofUrl: paymentProof || null,
@@ -529,9 +599,15 @@ export async function POST(
       eventTitle: event.title,
       eventDate: event.date.toISOString(),
       eventLocation: event.location,
-      eventDistance: event.distance,
+      eventDistance: registration.distanceLabel || event.distance,
       category: registration.category,
       paymentMethod: registration.paymentMethod,
+      // Montos congelados al inscribirse (tasa BCV)
+      distanceLabel: registration.distanceLabel || undefined,
+      totalAmount: registration.totalAmount || undefined,
+      currency: registration.currency || undefined,
+      bcvRate: registration.bcvRate || undefined,
+      totalAmountBs: registration.totalAmountBs || undefined,
     }).catch(() => {});
 
     // ── Copia al cliente/organizador (tipo Gravity Forms) ──
@@ -552,8 +628,8 @@ export async function POST(
           phone: registration.phone,
           gender: registration.gender,
           dateOfBirth: registration.dateOfBirth,
-          shirtSize: registration.shirtSize,
-          jerseySize: registration.jerseySize,
+          shirtSize: registration.shirtSize ?? undefined,
+          jerseySize: registration.jerseySize ?? undefined,
           category: registration.category,
           team: registration.team,
           estado: registration.estado,
@@ -562,6 +638,8 @@ export async function POST(
           paymentRef: registration.paymentRef,
           totalAmount: registration.totalAmount ?? 0,
           totalAmountBs: registration.totalAmountBs ?? 0,
+          currency: registration.currency || undefined,
+          bcvRate: registration.bcvRate || undefined,
           registrationType: registration.registrationType,
         },
       ],

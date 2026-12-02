@@ -73,6 +73,8 @@ interface EventData {
   bannerImage: string;
   price: number;
   priceBs: number;
+  /** Moneda base del evento (tasa BCV): 'USD' | 'EUR' */
+  currency?: string;
   status: string;
   maxParticipants: number;
   eventTime: string;
@@ -109,6 +111,8 @@ interface EventData {
     maxParticipants: number;
     price: number;
     priceBs?: number;
+    /** Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR' */
+    currency?: string;
     taken?: number;
     remaining?: number | null;
     soldOut?: boolean;
@@ -614,9 +618,9 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                             ) : (
                               <p className="shrink-0 text-right">
                                 <span className="text-base font-bold text-red-600">
-                                  ${(d.price ?? 0).toFixed(2)}
+                                  {(d.currency || event.currency || "USD") === "EUR" ? "€" : "$"}{(d.price ?? 0).toFixed(2)}
                                 </span>
-                                <span className="block text-[10px] uppercase text-gray-400">USD</span>
+                                <span className="block text-[10px] uppercase text-gray-400">{(d.currency || event.currency || "USD") === "EUR" ? "EUR" : "USD"}</span>
                               </p>
                             )}
                           </div>
@@ -1101,8 +1105,8 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     <p className="text-sm opacity-90 mb-1">Inversión</p>
                     <div className="flex items-center justify-center gap-3">
                       <div>
-                        <span className="text-4xl font-bold">${event.price.toFixed(0)}</span>
-                        <span className="text-sm opacity-80 ml-1">USD</span>
+                        <span className="text-4xl font-bold">{event.currency === "EUR" ? "€" : "$"}{event.price.toFixed(0)}</span>
+                        <span className="text-sm opacity-80 ml-1">{event.currency === "EUR" ? "EUR" : "USD"}</span>
                       </div>
                     </div>
                     {event.priceBs > 0 && (

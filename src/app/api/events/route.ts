@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
       const db = await getDb();
       const events = await db.$queryRawUnsafe(
         `SELECT id, title, slug, sportType, date, location, distance,
-                description, price, priceBs, status, featured, hasShirt,
+                description, price, priceBs, currency, status, featured, hasShirt,
                 hasShirtOption, shirtPrice, categoryInterval, ageCalcMode,
                 organizer, maxParticipants, requiresFederationLicense,
                 (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
     // This reduces response from 2.3MB to ~50KB
     const events = await db.$queryRawUnsafe(
       `SELECT id, title, slug, sportType, date, location, distance,
-              description, price, priceBs, status, featured, hasShirt,
+              description, price, priceBs, currency, status, featured, hasShirt,
               hasShirtOption, shirtPrice, categoryInterval, ageCalcMode,
               organizer, maxParticipants, requiresFederationLicense,
               (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const {
       title, slug, description, date, location, distance, category,
-      sportType, imageUrl, bannerImage, price, priceBs,
+      sportType, imageUrl, bannerImage, price, priceBs, currency,
       maxParticipants, featured, status,
       organizer, prizes, rules, kitInfo, sponsors, categories,
       ageCalcMode, categoryInterval, hasShirt, hasShirtOption, shirtPrice,
@@ -163,6 +163,8 @@ export async function POST(request: NextRequest) {
         kitInfoDetails: kitInfoDetails || "",
         price: price || 0,
         priceBs: priceBs || 0,
+        // Moneda base de los precios (tasa BCV): 'USD' | 'EUR' (default USD)
+        currency: currency === "EUR" ? "EUR" : "USD",
         maxParticipants: maxParticipants || 500,
         featured: featured || false,
         status: status || "upcoming",

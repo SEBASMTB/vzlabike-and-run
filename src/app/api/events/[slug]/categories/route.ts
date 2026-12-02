@@ -86,6 +86,8 @@ export async function GET(
         maxParticipants: d.maxParticipants,
         price: d.price,
         priceBs: d.priceBs,
+        // Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR'
+        currency: (d as { currency?: string }).currency || "",
         taken: slots.taken,
         remaining: slots.remaining,
         soldOut: slots.soldOut,

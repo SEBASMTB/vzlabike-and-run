@@ -32,6 +32,8 @@ export interface OrderSummaryProps {
   subtotalUSD: number;
   shirtExtraUSD: number;
   totalUSD: number;
+  /** Divisa del monto (tasa BCV): 'USD' | 'EUR' */
+  currency?: "USD" | "EUR";
   bcvRate: number | null;
   bcvRateSource: string | null;
   totalBs: number | null;
@@ -87,6 +89,7 @@ export function OrderSummary({
   subtotalUSD,
   shirtExtraUSD,
   totalUSD,
+  currency = "USD",
   bcvRate,
   bcvRateSource,
   totalBs,
@@ -108,17 +111,20 @@ export function OrderSummary({
     }
   }, [eventDate]);
 
+  const isEur = currency === "EUR";
+  const curLabel = isEur ? "EUR" : "USD";
+  const curSymbol = isEur ? "€" : "$";
   const formattedSubtotal = useMemo(
-    () => `$${subtotalUSD.toFixed(2)} USD`,
-    [subtotalUSD]
+    () => `${curSymbol}${subtotalUSD.toFixed(2)} ${curLabel}`,
+    [subtotalUSD, curSymbol, curLabel]
   );
   const formattedShirt = useMemo(
-    () => (shirtExtraUSD > 0 ? `+$${shirtExtraUSD.toFixed(2)} USD` : "—"),
-    [shirtExtraUSD]
+    () => (shirtExtraUSD > 0 ? `+${curSymbol}${shirtExtraUSD.toFixed(2)} ${curLabel}` : "—"),
+    [shirtExtraUSD, curSymbol, curLabel]
   );
   const formattedTotalUSD = useMemo(
-    () => `$${totalUSD.toFixed(2)} USD`,
-    [totalUSD]
+    () => `${curSymbol}${totalUSD.toFixed(2)} ${curLabel}`,
+    [totalUSD, curSymbol, curLabel]
   );
   const formattedTotalBs = useMemo(() => {
     if (totalBs === null || totalBs === undefined) return null;
@@ -130,11 +136,11 @@ export function OrderSummary({
 
   const formattedRate = useMemo(() => {
     if (bcvRate === null || bcvRate === undefined) return null;
-    return `1 USD = Bs. ${bcvRate.toLocaleString("es-VE", {
+    return `1 ${curLabel} = Bs. ${bcvRate.toLocaleString("es-VE", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
-  }, [bcvRate]);
+  }, [bcvRate, curLabel]);
 
   return (
     <div className="lg:sticky lg:top-6">
@@ -251,10 +257,10 @@ export function OrderSummary({
 
           <Separator className="my-2 bg-gray-200" />
 
-          {/* Total USD */}
+          {/* Total en la divisa del evento/distancia */}
           <div className="flex items-end justify-between">
             <span className="text-sm font-semibold text-gray-600">
-              Total USD
+              Total {curLabel}
             </span>
             <span className="text-lg font-extrabold text-red-600">
               {formattedTotalUSD}

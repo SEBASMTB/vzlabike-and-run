@@ -423,6 +423,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS "Registration_bib_event_unique"
 -- Unicidad de referencia de pago por evento (solo cuando hay referencia).
 CREATE UNIQUE INDEX IF NOT EXISTS "Registration_ref_event_unique"
     ON "Registration"("eventId", "paymentRef") WHERE "paymentRef" != '';
+
+-- Tasa oficial del BCV por divisa (USD / EUR): una fila por moneda.
+-- Se actualiza a diario (cron + refresh perezoso) y el admin puede fijarla
+-- a mano como respaldo. La inscripción congela la tasa aplicada.
+CREATE TABLE IF NOT EXISTS "BcvRate" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "currency" TEXT NOT NULL,
+    "rate" REAL NOT NULL DEFAULT 0,
+    "source" TEXT NOT NULL DEFAULT 'auto',
+    "fetchedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "BcvRate_currency_key" ON "BcvRate"("currency");
 `;
 
 // ── Expected schema per table (column name → SQLite type for ALTER TABLE) ──
@@ -478,6 +491,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     registrationOpensAt: 'DATETIME',
     registrationClosesAt: 'DATETIME',
     registrationForceOpen: 'BOOLEAN NOT NULL DEFAULT 0',
+    // Moneda base de los precios del evento (tasa BCV): 'USD' | 'EUR'
+    currency: "TEXT NOT NULL DEFAULT 'USD'",
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },
@@ -491,6 +506,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     maxParticipants: 'INTEGER NOT NULL DEFAULT 0',
     price: 'REAL NOT NULL DEFAULT 0',
     priceBs: 'REAL NOT NULL DEFAULT 0',
+    // Moneda de ESTA pestaña ('' = hereda la del evento): 'USD' | 'EUR'
+    currency: "TEXT NOT NULL DEFAULT ''",
     sortOrder: 'INTEGER NOT NULL DEFAULT 0',
     active: 'BOOLEAN NOT NULL DEFAULT 1',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
@@ -546,6 +563,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // Distancia elegida (módulo de distancias, snapshot al inscribirse)
     distanceId: 'TEXT',
     distanceLabel: "TEXT NOT NULL DEFAULT ''",
+    // Divisa del monto al inscribirse (tasa BCV): 'USD' | 'EUR'
+    currency: "TEXT NOT NULL DEFAULT ''",
     updatedAt: 'DATETIME',
   },
   Runner: {
@@ -581,6 +600,15 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     runnerId: 'TEXT',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
+  },
+  // Tasa oficial del BCV por divisa (una fila por 'USD' / 'EUR')
+  BcvRate: {
+    id: 'TEXT NOT NULL PRIMARY KEY',
+    currency: 'TEXT NOT NULL',
+    rate: 'REAL NOT NULL DEFAULT 0',
+    source: "TEXT NOT NULL DEFAULT 'auto'",
+    fetchedAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
+    updatedAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
   },
   Category: {
     id: 'TEXT NOT NULL PRIMARY KEY',

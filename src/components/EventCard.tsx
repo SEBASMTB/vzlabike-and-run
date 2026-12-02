@@ -19,6 +19,8 @@ export interface EventCardProps {
   category: string;
   imageUrl: string;
   price: number;
+  /** Moneda base del evento (tasa BCV): 'USD' | 'EUR' */
+  currency?: string;
   featured?: boolean;
   sportType?: string;
   bannerImage?: string;
@@ -69,6 +71,7 @@ export function EventCard({
   category,
   imageUrl,
   price,
+  currency,
   featured,
   sportType,
   bannerImage,
@@ -94,6 +97,7 @@ export function EventCard({
     category,
     imageUrl,
     price,
+    currency,
     featured,
     sportType,
     bannerImage,
@@ -181,8 +185,8 @@ export function EventCard({
           <div>
             <span className="text-sm text-muted-foreground">Desde</span>
             <div className="text-2xl font-bold text-foreground">
-              ${price.toFixed(0)}
-              <span className="text-sm font-normal text-muted-foreground ml-1">USD</span>
+              {currency === "EUR" ? "€" : "$"}{price.toFixed(0)}
+              <span className="text-sm font-normal text-muted-foreground ml-1">{currency === "EUR" ? "EUR" : "USD"}</span>
             </div>
           </div>
           <Button

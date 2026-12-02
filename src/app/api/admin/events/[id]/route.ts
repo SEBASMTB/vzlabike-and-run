@@ -115,6 +115,8 @@ export async function PUT(
       kitInfoDetails: "kitInfoDetails",
       price: "price",
       priceBs: "priceBs",
+      // Moneda base de los precios (tasa BCV): 'USD' | 'EUR'
+      currency: "currency",
       status: "status",
       maxParticipants: "maxParticipants",
       featured: "featured",

@@ -6,6 +6,7 @@ import { calculateAge, parseEventCategories, validateMTBCategory, validateGeneri
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/user-auth";
 import { computeTakenByDistance } from "@/lib/distances";
+import { computeRegistrationAmounts } from "@/lib/bcv";
 
 interface GroupParticipant {
   firstName: string;
@@ -150,12 +151,21 @@ export async function POST(
       label: string;
       maxParticipants: number;
       active: boolean;
+      price: number;
+      currency: string; // '' = hereda la moneda del evento
     }
     let distRows: DistRow[] = [];
     try {
       distRows = await db.eventDistance.findMany({
         where: { eventId: event.id },
-        select: { id: true, label: true, maxParticipants: true, active: true },
+        select: {
+          id: true,
+          label: true,
+          maxParticipants: true,
+          active: true,
+          price: true,
+          currency: true,
+        },
       });
     } catch {
       distRows = [];
@@ -319,6 +329,12 @@ export async function POST(
       firstName: string;
       lastName: string;
       category: string;
+      idNumber?: string;
+      shirtSize?: string;
+      totalAmount?: number;
+      totalAmountBs?: number;
+      currency?: string;
+      bcvRate?: number;
     }> = [];
 
     for (let i = 0; i < participants.length; i++) {
@@ -333,8 +349,43 @@ export async function POST(
         const w = wantedFor(p);
         if (!w) return null;
         const d = distRows.find((x) => x.id === w);
-        return d && d.active ? { id: d.id, label: d.label } : null;
+        return d && d.active
+          ? { id: d.id, label: d.label, price: d.price, currency: d.currency }
+          : null;
       })();
+
+      // ── Montos SERVER-SIDE (tasa BCV congelada por participante) ──
+      // Categoría real del participante → precio de la pestaña → precio del evento
+      let pCategoryId: string | null = null;
+      let pCategoryPrice: number | null = null;
+      let pHasCategoryPrice = false;
+      try {
+        const catMatch = await db.category.findFirst({
+          where: {
+            eventId: event.id,
+            name: p.category,
+            ...(pDist ? { distanceId: pDist.id } : {}),
+          },
+          select: { id: true, price: true },
+        });
+        if (catMatch) {
+          pCategoryId = catMatch.id;
+          pCategoryPrice = catMatch.price;
+          pHasCategoryPrice = true;
+        }
+      } catch {
+        pCategoryId = null;
+      }
+      const pBase = pHasCategoryPrice
+        ? pCategoryPrice || 0
+        : pDist
+          ? pDist.price
+          : event.price || 0;
+      const pAmounts = await computeRegistrationAmounts({
+        eventCurrency: (event as { currency?: string }).currency,
+        distanceCurrency: pDist?.currency,
+        baseTotal: pBase,
+      });
 
       const registration = await db.registration.create({
         data: {
@@ -356,6 +407,12 @@ export async function POST(
           waiverAccepted: waiverAccepted || false,
           status: "pending",
           bibNumber,
+          // Montos congelados server-side (tasa BCV de la divisa del evento/distancia)
+          totalAmount: pAmounts.total,
+          totalAmountBs: pAmounts.totalBs,
+          bcvRate: pAmounts.rate,
+          currency: pAmounts.currency,
+          categoryId: pCategoryId,
           distanceId: pDist?.id ?? null,
           distanceLabel: pDist?.label ?? "",
         },
@@ -367,6 +424,12 @@ export async function POST(
         firstName: registration.firstName,
         lastName: registration.lastName,
         category: registration.category,
+        idNumber: registration.idNumber,
+        shirtSize: registration.shirtSize ?? undefined,
+        totalAmount: registration.totalAmount,
+        totalAmountBs: registration.totalAmountBs,
+        currency: registration.currency,
+        bcvRate: registration.bcvRate,
       });
     }
 
@@ -387,6 +450,7 @@ export async function POST(
 
     // ── Copia al cliente/organizador (tipo Gravity Forms) ──
     // Un solo correo con TODOS los participantes del grupo; nunca bloquea.
+    // Montos por participante: se leen de las inscripciones creadas (server-side)
     sendOrganizerNotificationEmail({
       eventTitle: event.title,
       eventDate: event.date.toISOString(),
@@ -394,14 +458,18 @@ export async function POST(
       eventDistance: event.distance,
       notificationEmails: (event as any).notificationEmails || "",
       isGroup: true,
-      participants: participants.map((p) => ({
-        firstName: p.firstName,
-        lastName: p.lastName,
-        idNumber: p.idNumber,
-        category: p.category,
-        shirtSize: p.shirtSize,
+      participants: createdRegistrations.map((r) => ({
+        firstName: r.firstName,
+        lastName: r.lastName,
+        idNumber: r.idNumber,
+        category: r.category,
+        shirtSize: r.shirtSize,
         paymentMethod: paymentMethod,
         paymentRef: paymentRef,
+        totalAmount: r.totalAmount ?? 0,
+        totalAmountBs: r.totalAmountBs ?? 0,
+        currency: r.currency || undefined,
+        bcvRate: r.bcvRate || undefined,
       })),
     }).catch(() => {});
 

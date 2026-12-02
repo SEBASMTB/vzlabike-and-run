@@ -209,6 +209,8 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     slug: event.slug,
     date: event.date,
     price: event.price,
+    // Moneda base del evento (tasa BCV): 'USD' | 'EUR'
+    currency: event.currency,
     hasShirt: event.hasShirt,
     hasShirtOption: event.hasShirtOption,
     shirtPrice: event.shirtPrice,

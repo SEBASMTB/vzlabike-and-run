@@ -114,6 +114,7 @@ export async function POST(
           price: row.price,
           priceBs: row.priceBs,
           active: row.active,
+          currency: row.currency, // '' = hereda la moneda del evento
           sortOrder: i,
         };
         const rawId = typeof raw.id === "string" ? raw.id : null;
@@ -175,6 +176,7 @@ function serializeDistance(d: {
   priceBs: number;
   active: boolean;
   sortOrder: number;
+  currency?: string | null;
 }) {
   return {
     id: d.id,
@@ -186,5 +188,6 @@ function serializeDistance(d: {
     priceBs: d.priceBs,
     active: d.active,
     sortOrder: d.sortOrder,
+    currency: d.currency || "", // '' = hereda la moneda del evento
   };
 }

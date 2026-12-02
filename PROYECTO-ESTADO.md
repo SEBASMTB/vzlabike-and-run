@@ -1,7 +1,8 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-03 (noche) — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS (1–42 km + recreativa)**: pestañas dinámicas por distancia con cupo y precio PROPIOS (cupos vivos y "Agotada" por pestaña), categorías independientes por pestaña (misma categoría permitida en DOS distancias; Única Masc/Fem y Recreativa sin categorías incluidas), dorsales flexibles por pestaña con Caja de 100 visible y unicidad a nivel EVENTO, formulario público con selector de distancia (aplica solo las reglas de esa pestaña), validación server-side de cupo por distancia; tabla nueva `EventDistance` + `Category.distanceId` + `Registration.distanceId/distanceLabel` creadas por auto-migración IDEMPOTENTE y no destructiva (verificada sobre BD vacía y sobre la BD local con datos). **49/49 API E2E + 26/26 UI E2E + 23/23 regresión ventana + build producción OK.**
+> Última actualización: **2026-12-03 (madrugada) — TASAS BCV (USD/EUR → BOLÍVARES) + ORDEN EXACTO DEL FORMULARIO**: moneda base configurable USD/EUR por evento y por pestaña de distancia con cálculo automático a tasa BCV; tabla nueva `BcvRate` (una fila por divisa) con actualización DIARIA automática (cron de Vercel 09:30 Caracas + refresh perezoso al leer + respaldo MANUAL del admin con protección de 48 h); panel admin nuevo "Tasas BCV" + tarjeta BCV en el formulario del evento; el formulario público muestra SIEMPRE el monto en Bolívares de la distancia elegida y el servidor guarda el trío exacto al inscribirse (`currency` + `bcvRate` + `totalAmountBs` recalculado SERVER-SIDE — nunca se confía en el cliente); orden exacto del wizard: **Cédula primero (sin precargar datos de sesión) → datos personales + edad → selector de Modalidad/Distancia con cupos, precio y ≈ Bs (tasa BCV) → categoría automática cruzando edad×género contra las categorías de ESA distancia**. Verificado E2E en navegador real: registro EUR 10 € × 1.012,2924 = Bs. 10.122,92 y USD 5 $ × 932,0864 = Bs. 4.660,43 guardados exactos; cruce por distancia con categorías propias ("Libre Varones 21K") y generales. **16/16 unitarios ventana + 21/21 bib-lots + build producción OK; migración idempotente verificada (BcvRate + 3 columnas currency sobre BD existente sin tocar datos).**
+> Anterior: **2026-12-03 (noche) — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS (1–42 km + recreativa)** (commit `00e92a4`, en producción): pestañas dinámicas por distancia con cupo y precio PROPIOS (cupos vivos y "Agotada" por pestaña), categorías independientes por pestaña (misma categoría permitida en DOS distancias; Única Masc/Fem y Recreativa sin categorías incluidas), dorsales flexibles por pestaña con Caja de 100 visible y unicidad a nivel EVENTO, formulario público con selector de distancia (aplica solo las reglas de esa pestaña), validación server-side de cupo por distancia; tabla nueva `EventDistance` + `Category.distanceId` + `Registration.distanceId/distanceLabel` creadas por auto-migración IDEMPOTENTE y no destructiva. **49/49 API E2E + 26/26 UI E2E + 23/23 regresión ventana + build producción OK.**
 > Anterior: **2026-12-03 — 3 FUNCIONES OPERATIVAS: DOC BD + COPIA AL CLIENTE POR RESEND + AUTOPROGRAMACIÓN DE INSCRIPCIÓN (America/Caracas)** (commit `fc50389`, en producción): `BD-MANAGEMENT.md` nuevo, campo `notificationEmails` por evento (correos separados por coma; sin `RESEND_API_KEY` la inscripción NO falla), ventana `registrationOpensAt/ClosesAt/ForceOpen` con aviso público y bloqueo server-side; 16/16 unitarios + 23/23 API E2E + 13/13 UI E2E. ⚠️ El usuario debe REVOCAR los tokens ANTERIORES en GitHub (siguen activos).
 > Anterior: **2026-12-02 (housekeeping) — ROTACIÓN DE TOKEN GITHUB** (sin cambios de código): token nuevo verificado (HTTP 200, permiso push), remote `origin` actualizado y refs refrescadas — `origin/main` ya era `dffd3c3`, TODO en producción, cero commits pendientes. ⚠️ El usuario debe REVOCAR el token anterior en GitHub (sigue activo).
 > Anterior: **2026-12-02 (continuación) — VERIFICACIÓN EN PRODUCCIÓN + EDAD ABIERTA "19+"** (commits `5a96e5f`/`654a721`): teclado REAL verificado en producción (flecha derecha mueve la tabla lateralmente, flecha abajo verticalmente — eventos de teclado confiables), tablas Eventos/Inscripciones verificadas (la barra aparece solo cuando hay desborde — con pocas filas la tabla cabe, correcto), barrido de regresión completo verde (401s de seguridad, 10 páginas públicas 200, imagen del evento 200 image/jpeg, anti-caché no-store, teléfono header, gate de sesión en inscribirse). El organizador **ya usó la asignación automática en producción** (bloques de 99: 1, 100, 199, 298…). Pulido: columna Edad ahora muestra "19+" para edad abierta (antes "19-999"; el generador usa 999 como "sin tope").
@@ -10,6 +11,115 @@
 > Mantener siempre actualizado tras cada cambio funcional.
 
 ---
+
+## 🆕 SESIÓN 2026-12-03 (madrugada) — TASAS BCV + ORDEN EXACTO DEL FORMULARIO (punto 4 de la especificación + ajuste fino)
+
+**Pedido:** (4) moneda base configurable USD/EUR a tasa BCV por evento y por distancia, fórmula
+automática con tasas oficiales del BCV actualizadas a diario + campo editable en el panel admin
+como respaldo manual, monto exacto en Bolívares en el formulario público y guardado en Turso del
+monto en divisa + tasa aplicada + monto exacto en Bs al inscribirse. Ajuste fino: orden exacto del
+formulario público — **Cédula primero SIN precargar datos de sesión** → datos personales + edad →
+selector de Modalidad/Distancia con cupos y monto en Bolívares → categoría automática cruzando
+edad×género contra las categorías de ESA distancia. Admin: pestaña independiente por distancia con
+sus categorías, cupo, precio USD/EUR a tasa BCV y dorsales por cajas de 100 sin duplicados.
+
+### 1) Modelo de datos (aditivo, idempotente, sin pérdida)
+
+- **Tabla nueva `BcvRate`**: una fila por divisa (`currency` ÚNICO: 'USD' | 'EUR'), `rate`,
+  `source` ('auto:ve.dolarapi.com (BCV oficial)' | 'manual'), `fetchedAt`, `updatedAt`.
+  Creada por el auto-init (`CREATE TABLE IF NOT EXISTS` + índice único + `EXPECTED_COLUMNS`).
+- **Columnas nuevas** (ALTER TABLE con DEFAULT, sin tocar datos): `Event.currency`
+  (DEFAULT 'USD' — eventos existentes siguen en dólares), `EventDistance.currency`
+  (DEFAULT '' = hereda la moneda del evento), `Registration.currency` (divisa del monto congelado).
+  `Registration` ya tenía `totalAmount`, `bcvRate` y `totalAmountBs`.
+- Migración verificada sobre la BD local de producción (/tmp, 8 eventos) y sobre BD con datos:
+  0 filas perdidas, eventos existentes quedan USD y siguen funcionando igual.
+
+### 2) Servicio de tasas (`src/lib/bcv.ts`)
+
+- **Fuentes en orden**: `ve.dolarapi.com/v1/dolares|euros/oficial` (primaria, USD y EUR oficiales)
+  → `bcv-api.deno.dev` (USD) → `pydolarve.org` (USD+EUR). Timeout 6,5 s por fuente.
+- **Actualización diaria automática** por tres vías: (a) cron de Vercel `vercel.json`
+  → `GET /api/cron/bcv-rates` a las **13:30 UTC = 09:30 Caracas** (justo tras la publicación del BCV),
+  protegido con `CRON_SECRET` si está definido (Vercel manda `Authorization: Bearer` solo);
+  (b) **refresh perezoso**: al leer las tasas, si la fila tiene más de 20 h se refresca best-effort
+  en segundo plano (throttle 1 intento/hora por instancia); (c) botón "Actualizar ahora" del admin
+  (force: pisa incluso el respaldo manual).
+- **Respaldo manual del admin** (`source='manual'`): protegido de sobreescritura automática durante
+  **48 h** — el cron/poll no lo pisa; solo el botón force lo reemplaza.
+- **Degradación elegante**: si todas las fuentes fallan se conservan las tasas guardadas (nunca
+  se borran ni se ponen a cero) y la inscripción NUNCA falla por la tasa.
+- `computeRegistrationAmounts()`: redondeo Bs a 2 decimales; si no hay tasa guardada usa la del
+  cliente como último recurso; moneda efectiva = pestaña elegida ('' = hereda evento) → evento → USD.
+
+### 3) APIs
+
+- `GET /api/bcv-rate` — reescrito: sirve AMBAS divisas desde BD (`rates.USD`, `rates.EUR`,
+  `usd`, `eur` con fuente y fecha) manteniendo campos legacy (`rate` = USD) para compatibilidad.
+- `GET /api/cron/bcv-rates` — refresh diario (ver arriba).
+- `GET/PUT/POST /api/admin/bcv-rates` (solo admin) — leer tasas; fijar respaldo manual
+  (`{currency, rate}`); actualizar ahora (`{action:'refresh', force?}`).
+- `POST /api/events` (crear) y `PUT /api/admin/events/[id]` aceptan `currency` del evento;
+  `POST /api/admin/events/[id]/distances` persiste la moneda de cada pestaña.
+- **Montos SERVER-SIDE en register y register-group**: el total NO se confía al cliente — se
+  recalcula (categoría real → precio de la pestaña → precio del evento + franela) y se multiplica
+  por la tasa BCV GUARDADA EN BD para la divisa de la pestaña elegida; se guardan `totalAmount`,
+  `currency`, `bcvRate` y `totalAmountBs` exactos del momento. Comprobado: cliente mandó tasa 932
+  (USD) para una distancia EUR y el servidor guardó 1.012,2924 → Bs. 10.122,92 exactos.
+
+### 4) Panel admin
+
+- **Formulario de evento**: selector "Moneda base (tasa BCV)" (USD/EUR) con etiqueta de precio
+  dinámica ("Precio base (EUR €)"); **tarjeta BCV** con tasas vigentes (fuente + fecha), botón
+  "Actualizar ahora" y campos de respaldo manual por divisa; botón "≈ Bs. X — usar tasa BCV" bajo
+  cada campo "Precio Bs (referencia)".
+- **Pestañas de distancia**: cada pestaña tiene su selector "Moneda de la pestaña"
+  (Heredar (USD|EUR) / USD / EUR) + precio en su moneda + cálculo de Bs con un clic.
+- **Página nueva `/admin/tasas-bcv`** en el menú lateral: tasa actual por divisa (fuente, fecha,
+  si es manual), "Actualizar ahora", respaldo manual por divisa y notas operativas.
+- Dorsales (ya existente, verificado): bloques por categoría dentro de la pestaña, Caja de 100
+  ("Caja 1–99", "Cajas 1–99 y 100–199…"), validación anti-solape a nivel evento + **índice único
+  parcial `(eventId, bibNumber)` en BD** con reintento ante carreras simultáneas — sin duplicados.
+
+### 5) Formulario público (orden exacto, verificado en navegador real)
+
+1. **Cédula PRIMERO y sin precarga de sesión**: con sesión activa el wizard abre limpio — solo el
+   toggle "Para mí / Para otra persona" + el campo Cédula + aviso "Escribe la cédula para comenzar".
+   La sesión SOLO habilita el acceso (gate); NADA se rellena de antemano.
+2. Al escribir la cédula: el lookup carga el perfil (del atleta vinculado a la cuenta = ficha
+   completa; de un tercero = solo datos de publicación por privacidad) y SE DESPLIEGAN los datos
+   personales con la **edad calculada en vivo**.
+3. Paso 2 — **selector de Modalidad/Distancia** con cupos en vivo ("48 cupos disponibles"),
+   "Agotada" deshabilitada, precio en la divisa de la pestaña (€/$) y **≈ Bs. (tasa BCV)** en cada
+   tarjeta ("21K · 48 cupos · €10.00 EUR · ≈ Bs. 10.122,92").
+4. Al elegir la distancia se **cruza edad×género contra las categorías DE ESA pestaña** y se asigna
+   la categoría automáticamente (verificado: con categorías propias de 21K → "Libre Varones 21K";
+   recreativa sin categorías → categoría general de la pestaña "Caminata 5K"; al cambiar de
+   pestaña se recalcula).
+5. Paso 3 — "MONTO TOTAL A PAGAR €10.00 / Bs. 10.122,92" con **"Tasa BCV bloqueada
+   Bs. 1.012,29 / EUR"** y fuente; recibo final con Total EUR + Total Bolívares + tasa aplicada.
+- Correos (Resend): pre-registro y copia al organizador incluyen monto en divisa, Bs y tasa
+  (opcionales — sin datos no se muestra la fila; sin `RESEND_API_KEY` nada falla).
+
+### 6) Pruebas de esta sesión
+
+| Prueba | Resultado |
+|--------|-----------|
+| Build producción (tsc solo errores preexistentes — 0 nuevos) | ✅ |
+| Migración idempotente: BcvRate + 3 columnas currency sobre BD existente | ✅ 0 filas tocadas |
+| `GET /api/cron/bcv-rates` → USD 932,0864 + EUR 1.012,2924 (fuente oficial) | ✅ |
+| Respaldo manual USD/EUR vía admin + protección 48 h (cron NO pisa manual) | ✅ |
+| "Actualizar ahora" force pisa el manual y restaura auto | ✅ |
+| Registro EUR (21K hereda): 10 EUR × 1.012,29243472 = **Bs. 10.122,92** en BD | ✅ exacto |
+| Registro USD (Caminata): 5 USD × 932,0864 = **Bs. 4.660,43** en BD | ✅ exacto |
+| Wizard con sesión: abre LIMPIO (solo cédula), sin precarga ni banner | ✅ |
+| Cédula propia → ficha completa + edad; tercero → solo datos públicos | ✅ |
+| Selector de distancia: cupos + €10 EUR ≈ Bs. 10.122,92 / $5 USD ≈ Bs. 4.660,43 | ✅ |
+| Categoría automática por pestaña: 21K → "Libre Varones 21K"; Caminata → "Caminata 5K" | ✅ |
+| Paso 3: €10.00 / Bs. 10.122,92 + "Tasa BCV bloqueada / EUR" | ✅ |
+| Registro UI completo → recibo Total EUR + Bs + tasa; admin lo muestra con divisa | ✅ |
+| 16/16 unitarios ventana + 21/21 bib-lots (regresión) | ✅ |
+| Panel /admin/tasas-bcv + tarjeta BCV + selector moneda evento/pestaña (UI) | ✅ |
 
 ## 🆕 SESIÓN 2026-12-03 (noche) — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS (especificación cerrada del organizador)
 

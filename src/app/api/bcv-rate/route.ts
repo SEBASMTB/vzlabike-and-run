@@ -1,59 +1,55 @@
 /**
  * API: /api/bcv-rate
  *
- * Retorna la tasa oficial del BCV (Banco Central de Venezuela) del día.
- * Intenta obtener la tasa en tiempo real; si falla, usa una tasa de respaldo.
+ * Tasas oficiales del BCV (Banco Central de Venezuela) para calcular
+ * Bolívares. Sirve AMBAS divisas (USD y EUR) desde la tabla BcvRate:
+ *
+ *  - Se actualiza sola a diario (cron + refresh perezoso al leer).
+ *  - El admin puede fijar una tasa a mano como respaldo (source = 'manual').
+ *  - Si la fuente externa falla, se conserva la última tasa guardada.
  *
  * GET /api/bcv-rate
- * Response: { rate: number, date: string, source: string }
+ * Response: {
+ *   rate: number,          // ← legacy: tasa USD (compatibilidad wizard actual)
+ *   date: string,          // ← legacy
+ *   source: string,        // ← legacy
+ *   rates: { USD: number, EUR: number },   // montos por divisa
+ *   usd:  { rate, source, fetchedAt },
+ *   eur:  { rate, source, fetchedAt },
+ * }
  */
 
 import { NextResponse } from "next/server";
+import { getBcvRates } from "@/lib/bcv";
 
-// Tasa de respaldo (actualizar manualmente si la API falla)
-const FALLBACK_RATE = 145.50;
-
-// Cache simple (1 hora)
-let cachedRate: { rate: number; date: string; source: string; timestamp: number } | null = null;
-const CACHE_DURATION = 60 * 60 * 1000; // 1 hora
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  // Return cached if still valid
-  if (cachedRate && Date.now() - cachedRate.timestamp < CACHE_DURATION) {
-    return NextResponse.json(cachedRate);
-  }
+  const snap = await getBcvRates();
+  const usd = snap.USD;
+  const eur = snap.EUR;
 
-  try {
-    // Intentar obtener la tasa del BCV via API pública
-    const response = await fetch("https://bcv-api.deno.dev/", {
-      signal: AbortSignal.timeout(5000),
-    });
+  // Campos legacy (el wizard histórico leía data.rate = USD)
+  const legacyRate = usd && usd.rate > 0 ? usd.rate : 0;
+  const legacySource =
+    usd?.source ||
+    (eur?.source ? `${eur.source} (USD no disponible)` : "No disponible");
 
-    if (response.ok) {
-      const data = await response.json();
-      const rate = data?.usd?.rate || data?.rate || data?.dolar?.referencial_rate;
-      if (rate && !isNaN(rate)) {
-        const result = {
-          rate: rate,
-          date: data?.date || data?.usd?.date || new Date().toISOString(),
-          source: "BCV (tiempo real)",
-          timestamp: Date.now(),
-        };
-        cachedRate = result;
-        return NextResponse.json(result);
-      }
-    }
-  } catch {
-    // Falló la API, usar fallback
-  }
-
-  // Usar tasa de respaldo
-  const result = {
-    rate: FALLBACK_RATE,
-    date: new Date().toISOString(),
-    source: "Tasa de respaldo (manual)",
-    timestamp: Date.now(),
-  };
-  cachedRate = result;
-  return NextResponse.json(result);
+  return NextResponse.json(
+    {
+      // legacy
+      rate: legacyRate,
+      date: usd?.fetchedAt || eur?.fetchedAt || new Date().toISOString(),
+      source: legacySource,
+      // nuevas: ambas divisas
+      rates: {
+        USD: usd && usd.rate > 0 ? usd.rate : null,
+        EUR: eur && eur.rate > 0 ? eur.rate : null,
+      },
+      usd: usd,
+      eur: eur,
+      timestamp: Date.now(),
+    },
+    { headers: { "Cache-Control": "no-store, must-revalidate" } }
+  );
 }

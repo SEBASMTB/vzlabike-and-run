@@ -32,7 +32,35 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-12-02 housekeeping — ROTACIÓN DE TOKEN GITHUB, sin cambios de código) ==
+== LO ÚLTIMO QUE SE HIZO (2026-12-03 madrugada — TASAS BCV USD/EUR + ORDEN EXACTO DEL FORMULARIO) ==
+
+Punto 4 de la especificación definitiva implementado y verificado E2E (commit en main):
+- Moneda base configurable USD/EUR por evento y por pestaña de distancia, con cálculo automático
+  a tasa BCV. Tabla nueva `BcvRate` (una fila por divisa) + columnas `currency` en
+  Event/EventDistance/Registration — auto-migración idempotente, sin pérdida de datos.
+- Actualización DIARIA automática: cron de Vercel (`vercel.json` → /api/cron/bcv-rates, 13:30 UTC
+  = 09:30 Caracas; usa CRON_SECRET si está definido) + refresh perezoso al leer (tasa >20 h) +
+  botón "Actualizar ahora" del admin. Respaldo MANUAL del admin protegido 48 h.
+- Fuentes: ve.dolarapi.com (USD+EUR oficiales) → bcv-api.deno.dev → pydolarve.org; si todas
+  fallan se conserva la última tasa y la inscripción NUNCA falla.
+- Panel admin: página nueva /admin/tasas-bcv (menú lateral) + tarjeta BCV en el formulario del
+  evento + selector de moneda por evento y por pestaña + "≈ Bs. X — usar tasa BCV".
+- Formulario público con ORDEN EXACTO: Cédula PRIMERO (sin precargar datos de sesión) → datos
+  personales + edad calculada → selector de Modalidad/Distancia con cupos, precio €/$ y ≈ Bs →
+  categoría automática cruzando edad×género contra las categorías de ESA distancia.
+- Montos SERVER-SIDE al inscribir: el servidor recalcula el total y multiplica por la tasa BCV
+  GUARDADA EN BD de la divisa de la pestaña; guarda totalAmount + currency + bcvRate +
+  totalAmountBs exactos (verificado: 10 EUR × 1.012,2924 = Bs. 10.122,92; 5 USD × 932,0864 =
+  Bs. 4.660,43). El monto del cliente nunca se confía.
+- Correos Resend (pre-registro + copia organizador) con monto, Bs y tasa; sin RESEND_API_KEY
+  no falla (degradación elegante).
+- Pruebas: migración sobre BD existente sin tocar filas; cron + manual + lock 48 h verificados;
+  E2E navegador real del flujo completo; 16/16 unitarios ventana + 21/21 bib-lots + build OK.
+- ⚠️ Para activar el cron en Vercel: hacer push ya crea el schedule desde vercel.json
+  (opcional definir CRON_SECRET). El admin fija tasas a mano en /admin/tasas-bcv si la API
+  externa falla un día.
+
+== ANTERIOR (2026-12-02 housekeeping — ROTACIÓN DE TOKEN GITHUB, sin cambios de código) ==
 
 El usuario pasó un token de GitHub NUEVO tras el aviso de exposición en el chat. Verificado vía API:
 HTTP 200 con permiso push sobre SEBASMTB/vzlabike-and-run (repo público, rama main). Remote origin
