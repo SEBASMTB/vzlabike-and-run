@@ -32,7 +32,31 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-12-03 continuación — TOKEN NUEVO + BCV ACTIVADO EN PRODUCCIÓN + FIX after()) ==
+== LO ÚLTIMO QUE SE HIZO (2026-12-03 tarde — FIX: FOTO DE EVENTOS NO CARGABA EN /eventos) ==
+
+El usuario reportó "NO CARGA LA FOTO DEL EVENTO" con captura de /eventos (cards en degradado,
+badge de categoría vacío). Diagnóstico sobre producción real:
+- La foto SÍ está en BD (imageUrl 243KB base64; /api/events/[slug]/image → 200 image/jpeg).
+- La lista /api/events es liviana a propósito (2.3MB → ~50KB) y NO envía base64: marca hasImage=1
+  para que las tarjetas pidan /api/events/[slug]/image?v=updatedAt — mecanismo que SOLO la portada
+  (EventCard + EventsSection) había implementado. La página /eventos usa su PROPIO EventListCard,
+  que solo pintaba base64 inline → degradado SIEMPRE.
+- Además el badge de categoría salía VACÍO (el modelo Event no tiene columna `category`, solo
+  sportType) y hasImage contaba cualquier valor no vacío (imageUrl históricos basura → <img> rota).
+
+FIX (commit a04527c, 4 archivos, sin cambios de esquema ni API):
+- /eventos EventListCard ahora usa el mismo mecanismo de la portada (inline → endpoint dedicado
+  con versión para invalidar caché → degradado).
+- Helper compartido sportTypeToCategory() (running/trail→Carrera, mtb/cycling→MTB,
+  triathlon→Triatlón, virtual→Virtual) en EventCard.tsx, usado por /eventos y la portada.
+- hasImage exige LIKE 'data:%' (coherente con el endpoint; evita <img> rotas).
+- Verificado en navegador real (build producción local + imagen inyectada): /eventos pinta la
+  foto (2560×1440), badges Carrera/MTB correctos, sin imagen → degradado limpio, portada sin
+  regresión. tsc 9 errores TODOS preexistentes. Push a main → redeploy Vercel.
+- ⚠️ PENDIENTE DEL USUARIO: revocar los tokens anteriores en GitHub; opcionales en Vercel:
+  CRON_SECRET, AUTH_SECRET, RESEND_API_KEY.
+
+== ANTERIOR (2026-12-03 continuación — TOKEN NUEVO + BCV ACTIVADO EN PRODUCCIÓN + FIX after()) ==
 
 El usuario pasó un token GitHub NUEVO para esta sesión (usado SOLO en comandos git, jamás en archivos).
 - Verificado: HTTP 200 con permiso push. Repo clonado: main = origin/main = 4768603, working tree

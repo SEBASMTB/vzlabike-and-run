@@ -1,7 +1,8 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-03 (continuación) — ROTACIÓN DE TOKEN + BCV ACTIVADO EN PRODUCCIÓN + FIX after() DEL REFRESH PEREZOSO**: token nuevo verificado (HTTP 200, permiso push). Repo clonado: main = origin/main = `4768603`, working tree limpio — la especificación definitiva (4 puntos + 3 acompañantes) quedó implementada en `fc50389`/`00e92a4`/`4768603`. **HALLAZGO EN PRODUCCIÓN**: `/api/bcv-rate` devolvía null — la tabla `BcvRate` de Turso estaba VACÍA porque el refresh perezoso era un fire-and-forget simple y Vercel serverless CONGELA el proceso al terminar la respuesta (el trabajo en segundo plano muere antes de persistir; local no lo sufre). **Fix** (`src/lib/bcv.ts`): el refresh en segundo plano se registra con `after()` de `next/server` para que el runtime lo espere; fuera de request scope cae al fire-and-forget clásico. Verificado local sobre build de producción con BD vacía: 1ª lectura null → 14 s después USD 932,0864 / EUR 1.012,2924 persistidos; smoke 5 rutas públicas 200 + admin 307; 16/16 + 21/21 unitarios; build OK (9 errores tsc, TODOS preexistentes — 0 en archivos tocados). **ACTIVADO EN PRODUCCIÓN**: primera carga vía `/api/cron/bcv-rates` → USD 932,0864 + EUR 1.012,2924 (fuente oficial ve.dolarapi.com) ya en Turso; `/api/bcv-rate` público ya sirve ambas divisas; el cron diario de las 09:30 Caracas toma el relevo. ⚠️ Usuario: revocar en GitHub los tokens entregados antes en el chat; opcionales en Vercel: `CRON_SECRET`, `AUTH_SECRET`, `RESEND_API_KEY`.
+> Última actualización: **2026-12-03 (tarde) — FIX: LA FOTO DE LOS EVENTOS NO CARGABA EN /eventos** (commit `a04527c`): reporte del usuario con captura (cards de MEDIA MARATÓN y LA RUTA en degradado, badge de categoría VACÍO). **Causa raíz triple**: (1) la página `/eventos` usa su propio componente `EventListCard` que SOLO pintaba imagen inline base64 — pero la lista `/api/events` es liviana (~50KB) y NO envía base64: la foto existe en BD (endpoint `/api/events/[slug]/image` devuelve 200 image/jpeg) y la tarjeta nunca la pedía; (2) el Badge de categoría salía VACÍO porque el modelo Event no tiene columna `category` (solo `sportType`) y la lista tampoco la manda — la portada ya lo sufría también; (3) `hasImage` contaba CUALQUIER valor no vacío, y hay imageUrl históricos basura de ~20 caracteres → habría `<img>` rota. **Fix**: `EventListCard` ahora usa el MISMO mecanismo de la portada (`hasImage` → `/api/events/[slug]/image?v=updatedAt`, caché invalidable al editar); nuevo helper compartido `sportTypeToCategory()` (running/trail→Carrera, mtb/cycling→MTB, triathlon→Triatlón, virtual→Virtual) derivado en las mapeos de `/eventos`, portada (`EventsSection`) y `EventCard`; `hasImage` ahora exige `LIKE 'data:%'` (coherente con el endpoint, que 404 para lo demás). **Verificado en navegador real**: build de producción local con imagen inyectada → `/eventos` pinta la foto (2560×1440, img complete) + badges "Carrera"/"MTB" correctos, portada sin regresión; 9 errores tsc TODOS preexistentes (0 nuevos); build OK. ⚠️ Usuario: revocar en GitHub los tokens entregados antes en el chat; opcionales en Vercel: `CRON_SECRET`, `AUTH_SECRET`, `RESEND_API_KEY`.
+> Anterior: **2026-12-03 (continuación) — ROTACIÓN DE TOKEN + BCV ACTIVADO EN PRODUCCIÓN + FIX after() DEL REFRESH PEREZOSO**: token nuevo verificado (HTTP 200, permiso push). Repo clonado: main = origin/main = `4768603`, working tree limpio — la especificación definitiva (4 puntos + 3 acompañantes) quedó implementada en `fc50389`/`00e92a4`/`4768603`. **HALLAZGO EN PRODUCCIÓN**: `/api/bcv-rate` devolvía null — la tabla `BcvRate` de Turso estaba VACÍA porque el refresh perezoso era un fire-and-forget simple y Vercel serverless CONGELA el proceso al terminar la respuesta (el trabajo en segundo plano muere antes de persistir; local no lo sufre). **Fix** (`src/lib/bcv.ts`): el refresh en segundo plano se registra con `after()` de `next/server` para que el runtime lo espere; fuera de request scope cae al fire-and-forget clásico. Verificado local sobre build de producción con BD vacía: 1ª lectura null → 14 s después USD 932,0864 / EUR 1.012,2924 persistidos; smoke 5 rutas públicas 200 + admin 307; 16/16 + 21/21 unitarios; build OK (9 errores tsc, TODOS preexistentes — 0 en archivos tocados). **ACTIVADO EN PRODUCCIÓN**: primera carga vía `/api/cron/bcv-rates` → USD 932,0864 + EUR 1.012,2924 (fuente oficial ve.dolarapi.com) ya en Turso; `/api/bcv-rate` público ya sirve ambas divisas; el cron diario de las 09:30 Caracas toma el relevo.
 > Anterior: **2026-12-03 (madrugada) — TASAS BCV (USD/EUR → BOLÍVARES) + ORDEN EXACTO DEL FORMULARIO**: moneda base configurable USD/EUR por evento y por pestaña de distancia con cálculo automático a tasa BCV; tabla nueva `BcvRate` (una fila por divisa) con actualización DIARIA automática (cron de Vercel 09:30 Caracas + refresh perezoso al leer + respaldo MANUAL del admin con protección de 48 h); panel admin nuevo "Tasas BCV" + tarjeta BCV en el formulario del evento; el formulario público muestra SIEMPRE el monto en Bolívares de la distancia elegida y el servidor guarda el trío exacto al inscribirse (`currency` + `bcvRate` + `totalAmountBs` recalculado SERVER-SIDE — nunca se confía en el cliente); orden exacto del wizard: **Cédula primero (sin precargar datos de sesión) → datos personales + edad → selector de Modalidad/Distancia con cupos, precio y ≈ Bs (tasa BCV) → categoría automática cruzando edad×género contra las categorías de ESA distancia**. Verificado E2E en navegador real: registro EUR 10 € × 1.012,2924 = Bs. 10.122,92 y USD 5 $ × 932,0864 = Bs. 4.660,43 guardados exactos; cruce por distancia con categorías propias ("Libre Varones 21K") y generales. **16/16 unitarios ventana + 21/21 bib-lots + build producción OK; migración idempotente verificada (BcvRate + 3 columnas currency sobre BD existente sin tocar datos).**
 > Anterior: **2026-12-03 (noche) — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS (1–42 km + recreativa)** (commit `00e92a4`, en producción): pestañas dinámicas por distancia con cupo y precio PROPIOS (cupos vivos y "Agotada" por pestaña), categorías independientes por pestaña (misma categoría permitida en DOS distancias; Única Masc/Fem y Recreativa sin categorías incluidas), dorsales flexibles por pestaña con Caja de 100 visible y unicidad a nivel EVENTO, formulario público con selector de distancia (aplica solo las reglas de esa pestaña), validación server-side de cupo por distancia; tabla nueva `EventDistance` + `Category.distanceId` + `Registration.distanceId/distanceLabel` creadas por auto-migración IDEMPOTENTE y no destructiva. **49/49 API E2E + 26/26 UI E2E + 23/23 regresión ventana + build producción OK.**
 > Anterior: **2026-12-03 — 3 FUNCIONES OPERATIVAS: DOC BD + COPIA AL CLIENTE POR RESEND + AUTOPROGRAMACIÓN DE INSCRIPCIÓN (America/Caracas)** (commit `fc50389`, en producción): `BD-MANAGEMENT.md` nuevo, campo `notificationEmails` por evento (correos separados por coma; sin `RESEND_API_KEY` la inscripción NO falla), ventana `registrationOpensAt/ClosesAt/ForceOpen` con aviso público y bloqueo server-side; 16/16 unitarios + 23/23 API E2E + 13/13 UI E2E. ⚠️ El usuario debe REVOCAR los tokens ANTERIORES en GitHub (siguen activos).
@@ -10,6 +11,54 @@
 > Anterior: **2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE** (commit `ccc96f4`): tabla de categorías con barra lateral/inferior visibles movible con teclado, bloque "Asignar en orden de la tabla" con dorsales por categoría (10…1000 + Otro sin límite), bloques correlativos guardados al instante vía reorder (`lots` aditivo).
 > Anterior: **2026-12-01 (noche) — REVISIÓN DE SEGURIDAD COMPLETA**: 11 puntos débiles corregidos (5 críticos, 6 altos), 32/32 E2E.
 > Mantener siempre actualizado tras cada cambio funcional.
+
+---
+
+## 🆕 SESIÓN 2026-12-03 (tarde) — FIX: LA FOTO DE LOS EVENTOS NO CARGABA EN /eventos
+
+**Pedido:** el usuario reportó "NO CARGA LA FOTO DEL EVENTO" con captura de `/eventos`:
+MEDIA MARATÓN INTERNACIONAL y LA RUTA en DEGRADADO rojo, badge de categoría VACÍO.
+
+### 1) Diagnóstico (producción real, datos comprobados)
+
+- **La foto SÍ está en la BD**: `GET /api/events/media-maraton-…` → `imageUrl` 243 KB base64 +
+  `bannerVerticalUrl` 383 KB; `GET /api/events/[slug]/image` → **200 image/jpeg** para AMBOS eventos.
+- La lista `/api/events` es LIVIANA a propósito (2.3MB → ~50KB, comentario en el código): NO envía
+  base64. Para eso marca `hasImage=1` + `updatedAt`, y la tarjeta de la PORTADA (`EventCard` +
+  `EventsSection`) pide `/api/events/[slug]/image?v=updatedAt` — ese mecanismo ya existía.
+- **Causa raíz 1**: la página `/eventos` usa SU PROPIO componente `EventListCard` que solo pintaba
+  `event.bannerImage || event.imageUrl` (base64 inline, que la lista no trae) y NUNCA implementó
+  el mecanismo `hasImage` → degradado SIEMPRE, para todos los eventos.
+- **Causa raíz 2** (visible en la misma captura): el badge de categoría salía VACÍO — el modelo
+  Event NO tiene columna `category` (solo `sportType`) y la lista tampoco la envía.
+- **Causa raíz 3** (latente): `hasImage` contaba cualquier valor no vacío; hay imageUrl históricos
+  basura (~20 caracteres) en la BD local → con la causa 1 arreglada habrían aparecido `<img>` ROTAS
+  (el endpoint 404 para valores que no son `data:`).
+
+### 2) Fix (commit `a04527c` — 4 archivos, sin cambios de esquema ni API)
+
+- `src/app/(main)/eventos/page.tsx`: `EventListCard` usa el mecanismo de la portada (inline →
+  `/api/events/[slug]/image?v=` → degradado); el mapeo del fetch deriva `hasImage` (Boolean),
+  `imageVersion` (updatedAt) y `category` (`sportTypeToCategory`).
+- `src/components/EventCard.tsx`: helper compartido y exportado `sportTypeToCategory()`
+  (running/trail → Carrera, mtb/cycling → MTB, triathlon → Triatlón, virtual → Virtual,
+  fallback Carrera).
+- `src/components/EventsSection.tsx`: añade `category` derivada (arregla el badge vacío de la
+  portada).
+- `src/app/api/events/route.ts`: `hasImage` ahora exige `LIKE 'data:%'` en las 2 rutas de SELECT
+  (caché y fresh) — coherente con el endpoint de imagen (404 para lo demás), evita `<img>` rotas.
+
+### 3) Verificación
+
+| Prueba | Resultado |
+|--------|-----------|
+| Producción ANTES del fix: imagen en BD (200 image/jpeg), tarjeta en degradado | 🔍 diagnosticado |
+| Build producción + tsc: 9 errores TODOS preexistentes (0 nuevos) | ✅ |
+| Local con imagen inyectada (BD semilla): `/eventos` pinta la FOTO real (img complete, 2560×1440) | ✅ navegador real |
+| Badges: "Carrera" (running) y "MTB" (sportType mtb) en vez de cápsula vacía | ✅ navegador real |
+| Evento SIN imagen → degradado de su categoría (sin `<img>` rota; basura histórica → hasImage 0) | ✅ |
+| Portada `/` con el mismo helper: foto + badge correctos, sin regresión | ✅ navegador real |
+| Push `a04527c` a main → redeploy Vercel | ✅ |
 
 ---
 
