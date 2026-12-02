@@ -6,6 +6,7 @@ import {
   caracasWallClockToUtc,
   normalizeNotificationEmails,
 } from "@/lib/registration-window";
+import { validateDistancesPayload } from "@/lib/distances";
 import {
   getEventsCache,
   setEventsCache,
@@ -119,6 +120,8 @@ export async function POST(request: NextRequest) {
       notificationEmails,
       // Ventana de inscripción autoprogramada (hora America/Caracas)
       registrationOpensAt, registrationClosesAt, registrationForceOpen,
+      // Pestañas de distancia (módulo de distancias 1–42 km / recreativa)
+      distances,
     } = body;
 
     if (!title || !slug || !date || !location || !distance || !category) {
@@ -129,11 +132,22 @@ export async function POST(request: NextRequest) {
     }
 
     const db = await getDb();
-    const event = await db.event.create({
-      data: {
-        title,
-        slug,
-        description: description || "",
+
+    // Validar las distancias ANTES de crear el evento (evita eventos a medias)
+    const distValidation = validateDistancesPayload(distances);
+    if (!distValidation.ok) {
+      return NextResponse.json(
+        { error: distValidation.error },
+        { status: 400 }
+      );
+    }
+
+    const event = await db.$transaction(async (tx) => {
+      const created = await tx.event.create({
+        data: {
+          title,
+          slug,
+          description: description || "",
         // date-only ("2027-02-14") → mediodía UTC (evita desfase de un día)
         date: normalizeEventDate(date),
         location,
@@ -181,7 +195,19 @@ export async function POST(request: NextRequest) {
         registrationOpensAt: caracasWallClockToUtc(String(registrationOpensAt || "")),
         registrationClosesAt: caracasWallClockToUtc(String(registrationClosesAt || "")),
         registrationForceOpen: registrationForceOpen === true || registrationForceOpen === 1,
-      },
+        },
+      });
+
+      // Pestañas de distancia del evento (módulo de distancias)
+      if (distValidation.rows && distValidation.rows.length > 0) {
+        for (let i = 0; i < distValidation.rows.length; i++) {
+          await tx.eventDistance.create({
+            data: { eventId: created.id, ...distValidation.rows[i], sortOrder: i },
+          });
+        }
+      }
+
+      return created;
     });
 
     // Invalidate cache when new event is created

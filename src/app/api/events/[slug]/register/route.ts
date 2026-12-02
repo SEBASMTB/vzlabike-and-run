@@ -6,6 +6,7 @@ import { calculateAge, parseEventCategories, validateMTBCategory, validateGeneri
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
+import { computeTakenByDistance } from "@/lib/distances";
 
 /**
  * POST /api/events/[slug]/register
@@ -87,6 +88,7 @@ export async function POST(
       bcvRate,
       totalBs,
       registrationType,
+      distanceId,
     } = body;
 
     if (!firstName || !lastName || !email || !phone || !idNumber || !gender || !dateOfBirth || !category) {
@@ -178,6 +180,85 @@ export async function POST(
       );
     }
 
+    // ── Distancia elegida (módulo de distancias, pestañas 1–42 km / recreativa) ──
+    // Si el evento tiene pestañas configuradas, la inscripción apunta a UNA:
+    // se valida que exista y esté ACTIVA, y se verifica el cupo PROPIO de esa
+    // distancia (además del cupo global del evento). Sin pestañas → modo
+    // clásico, todo sigue igual (compatibilidad total).
+    interface DistRow {
+      id: string;
+      label: string;
+      maxParticipants: number;
+      active: boolean;
+    }
+    let distRows: DistRow[] = [];
+    try {
+      distRows = await db.eventDistance.findMany({
+        where: { eventId: event.id },
+        select: { id: true, label: true, maxParticipants: true, active: true },
+      });
+    } catch {
+      distRows = [];
+    }
+
+    /** Verifica el cupo propio de una distancia (fail-fast, mensaje claro) */
+    const assertDistanceHasSlots = async (
+      d: { id: string; label: string; maxParticipants: number },
+      spotsNeeded = 1
+    ): Promise<NextResponse | null> => {
+      if (!d.maxParticipants || d.maxParticipants <= 0) return null; // sin límite propio
+      try {
+        const [catRows, regs] = await Promise.all([
+          db.category.findMany({
+            where: { eventId: event.id },
+            select: { id: true, distanceId: true },
+          }),
+          db.registration.findMany({
+            where: { eventId: event.id },
+            select: { distanceId: true, categoryId: true },
+          }),
+        ]);
+        const taken =
+          computeTakenByDistance(
+            regs,
+            catRows,
+            distRows.map((x) => x.id)
+          ).get(d.id) || 0;
+        if (taken + spotsNeeded > d.maxParticipants) {
+          return NextResponse.json(
+            {
+              error: `La distancia "${d.label}" está AGOTADA (cupo completo: ${d.maxParticipants}). Elige otra distancia disponible.`,
+            },
+            { status: 400 }
+          );
+        }
+      } catch {
+        // Si el conteo falla no bloqueamos: el cupo global sigue aplicando
+      }
+      return null;
+    };
+
+    let chosenDistance: { id: string; label: string } | null = null;
+    const wantedDistanceId = typeof distanceId === "string" ? distanceId : "";
+    if (wantedDistanceId) {
+      const match = distRows.find((d) => d.id === wantedDistanceId);
+      if (!match) {
+        return NextResponse.json(
+          { error: "La distancia seleccionada no existe para este evento" },
+          { status: 400 }
+        );
+      }
+      if (!match.active) {
+        return NextResponse.json(
+          { error: `La distancia "${match.label}" no está disponible` },
+          { status: 400 }
+        );
+      }
+      chosenDistance = { id: match.id, label: match.label };
+      const blocked = await assertDistanceHasSlots(match);
+      if (blocked) return blocked;
+    }
+
     // Check duplicate idNumber (cédula) for the same event
     const existingReg = await db.registration.findFirst({
       where: { eventId: event.id, idNumber: (idNumber || "").toUpperCase() },
@@ -212,7 +293,20 @@ export async function POST(
     // MTB category validation (always validate for MTB events)
     // - Categorías legacy JSON → reglas MTB (Élite, 100 Kilos, Recreativo)
     // - Categorías en BD o estándar del deporte → validación genérica edad/género
-    if (event.sportType === "mtb") {
+    // EXCEPCIÓN: si la distancia elegida NO tiene categorías propias
+    // (recreativa sin categorías), el nombre no se valida contra el catálogo.
+    let skipCategoryValidation = false;
+    if (chosenDistance) {
+      try {
+        const ownCats = await db.category.count({
+          where: { eventId: event.id, distanceId: chosenDistance.id },
+        });
+        if (ownCats === 0) skipCategoryValidation = true;
+      } catch {
+        skipCategoryValidation = false;
+      }
+    }
+    if (event.sportType === "mtb" && !skipCategoryValidation) {
       const age = calculateAge(dateOfBirth, event.date.toISOString(), event.ageCalcMode || "calendar_year");
       const legacyCats: CategoryOption[] = parseEventCategories(event.categories, "mtb");
 
@@ -245,15 +339,46 @@ export async function POST(
       }
     }
 
-    // Resolver categoryId real en BD por nombre de categoría (si existe)
+    // Resolver categoryId real en BD por nombre de categoría (si existe).
+    // Con pestañas de distancia: si se eligió una, la categoría debe ser de
+    // ESA pestaña (permite la misma categoría en dos distancias distintas);
+    // si no se eligió y la categoría pertenece a una, esa es la distancia.
     let categoryId: string | null = null;
     try {
-      const match = await db.category.findFirst({
-        where: { eventId: event.id, name: category },
-      });
+      const base = { eventId: event.id, name: category };
+      const match = chosenDistance
+        ? await db.category.findFirst({ where: { ...base, distanceId: chosenDistance.id } })
+        : await db.category.findFirst({ where: base });
+      if (!chosenDistance && match?.distanceId) {
+        const d = distRows.find((x) => x.id === match.distanceId);
+        if (d && d.active) {
+          chosenDistance = { id: d.id, label: d.label };
+          const blocked = await assertDistanceHasSlots(d);
+          if (blocked) return blocked;
+        }
+      }
       categoryId = match?.id ?? null;
     } catch {
       categoryId = null;
+    }
+
+    // Evento con pestañas activas donde TODAS las categorías pertenecen a
+    // distancias y no se eligió ninguna → se exige la elección (evita
+    // inscripciones huérfanas sin distancia).
+    if (!chosenDistance && distRows.some((d) => d.active)) {
+      try {
+        const generalCount = await db.category.count({
+          where: { eventId: event.id, distanceId: null },
+        });
+        if (generalCount === 0) {
+          return NextResponse.json(
+            { error: "Selecciona una distancia para inscribirte" },
+            { status: 400 }
+          );
+        }
+      } catch {
+        // Si la verificación falla, continúa (no bloquea el flujo clásico)
+      }
     }
 
     // ── Upsert del Runner por cédula (BD real de atletas) ──
@@ -363,6 +488,9 @@ export async function POST(
         status: "PENDING",
         bibNumber: null,
         categoryId,
+        // Distancia elegida (snapshot congelado al inscribirse)
+        distanceId: chosenDistance?.id ?? null,
+        distanceLabel: chosenDistance?.label ?? "",
       },
     });
 

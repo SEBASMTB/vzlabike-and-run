@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Save,
@@ -29,6 +29,8 @@ import {
   ArrowDown,
   Clock,
   Mail,
+  Route as RouteIcon,
+  MapPin,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -71,6 +73,11 @@ import {
   computeOrderedLotRanges,
   RESERVA_PRESENCIAL,
 } from "@/lib/bib-lots";
+import {
+  MIN_DISTANCE_KM,
+  MAX_DISTANCE_KM,
+  distanceLabelFromKm,
+} from "@/lib/distances";
 
 // ============================================================
 // Types
@@ -86,6 +93,33 @@ interface CategoryRow {
   price: string;
   bibStart: string; // Lote de dorsales: inicio (vacío = sin lote)
   bibEnd: string;   // Lote de dorsales: fin
+  /**
+   * Pestaña de distancia a la que pertenece (módulo de distancias).
+   * "" = categoría general del evento (modo clásico sin distancias).
+   * En modo edición usa el ID REAL de la distancia; al crear usa la key
+   * temporal de la pestaña y se resuelve al guardar el evento.
+   */
+  distanceKey?: string;
+}
+
+/**
+ * Pestaña de distancia (módulo definitivo de creación/edición de eventos).
+ * Cada distancia (1–42 km o recreativa/caminata) es una pestaña con cupo,
+ * precio y categorías PROPIOS. `key` es estable dentro del formulario
+ * (en edición = ID real de BD; al crear = key temporal "d1", "d2"…).
+ */
+interface DistanceTab {
+  key: string;
+  id?: string;              // ID real en BD (edición / tras guardar)
+  label: string;            // "21K", "5K", "Caminata 3K"…
+  km: string;               // 1–42 (vacío permitido solo en recreativa)
+  isRecreativa: boolean;    // Recreativa / caminata
+  maxParticipants: string;  // Cupo propio (0 = sin límite propio)
+  price: string;            // Precio USD de la distancia
+  priceBs: string;          // Precio Bs de la distancia
+  active: boolean;          // Visible al público
+  taken: number;            // Inscripciones vivas (edición)
+  categoryCount?: number;   // Categorías de la pestaña
 }
 
 interface EventFormData {
@@ -135,6 +169,7 @@ interface EventFormPageProps {
   eventId?: string;
   initialData?: Partial<EventFormData>;
   initialCategories?: CategoryRow[];
+  initialDistances?: Array<DistanceTab & { sortOrder?: number }>;
 }
 
 const fadeUp = {
@@ -208,6 +243,71 @@ function bibOverlapError(categories: CategoryRow[]): string | null {
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i].s <= sorted[i - 1].e) {
       return `Lotes superpuestos: ${sorted[i - 1].name} (${sorted[i - 1].s}–${sorted[i - 1].e}) y ${sorted[i].name} (${sorted[i].s}–${sorted[i].e})`;
+    }
+  }
+  return null;
+}
+
+/**
+ * CAJA DE 100 NÚMEROS (entrega de kits): a qué caja física pertenece un
+ * dorsal. Mismo criterio que el servidor (bibBoxLabel en payment-accounts):
+ * bloques de `boxSize` — con 100 → 1–99, 100–199, 200–299…
+ * Para el LOTE completo de una categoría (bibStart–bibEnd) muestra la caja
+ * inicial, o ambas si el lote cruza de una caja a la siguiente.
+ */
+function bibBoxesLabel(
+  startNum: number,
+  endNum: number,
+  boxSize: number
+): string | null {
+  const size = boxSize > 0 ? boxSize : 100;
+  if (!Number.isFinite(startNum) || !Number.isFinite(endNum)) return null;
+  if (startNum < 1 || endNum < startNum) return null;
+  const boxOf = (n: number): [number, number] => {
+    const s = n < size ? 1 : Math.floor(n / size) * size;
+    const e = s === 1 ? size - 1 : s + size - 1;
+    return [s, e];
+  };
+  const [bs, be] = boxOf(startNum);
+  const [es, ee] = boxOf(endNum);
+  if (bs === es) return `Caja ${bs}–${be}`;
+  return `Cajas ${bs}–${be} y ${es}–${ee}`;
+}
+
+/**
+ * Valida las pestañas de distancia del formulario (cliente, pre-guardado):
+ * etiqueta requerida y única; km obligatorio 1–42 en competitivas (opcional
+ * en recreativas). Devuelve null si todo bien, o el mensaje de error.
+ */
+function distancesFormError(rows: DistanceTab[]): string | null {
+  const seen = new Set<string>();
+  for (let i = 0; i < rows.length; i++) {
+    const d = rows[i];
+    const label = (d.label || "").trim();
+    if (!label) {
+      return `La distancia #${i + 1} necesita un nombre (ej. "21K")`;
+    }
+    const key = label.toUpperCase();
+    if (seen.has(key)) {
+      return `Hay distancias con nombre repetido: "${label}"`;
+    }
+    seen.add(key);
+    const kmRaw = (d.km || "").trim();
+    if (kmRaw !== "") {
+      const km = parseFloat(kmRaw);
+      if (
+        !Number.isFinite(km) ||
+        km < MIN_DISTANCE_KM ||
+        km > MAX_DISTANCE_KM
+      ) {
+        return `"${label}": la distancia debe estar entre ${MIN_DISTANCE_KM} y ${MAX_DISTANCE_KM} km`;
+      }
+    } else if (!d.isRecreativa) {
+      return `"${label}": indica los kilómetros (${MIN_DISTANCE_KM}–${MAX_DISTANCE_KM}) o márcala como Recreativa/Caminata`;
+    }
+    const cupo = parseInt(d.maxParticipants, 10);
+    if (Number.isNaN(cupo) || cupo < 0) {
+      return `"${label}": el cupo debe ser 0 (sin límite propio) o un número mayor a 0`;
     }
   }
   return null;
@@ -304,6 +404,7 @@ export default function EventFormPage({
   eventId,
   initialData,
   initialCategories,
+  initialDistances,
 }: EventFormPageProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -315,6 +416,25 @@ export default function EventFormPage({
   const [categories, setCategories] = useState<CategoryRow[]>(
     initialCategories || []
   );
+
+  // ── Pestañas de distancia (módulo definitivo) ──
+  // En edición la key de cada pestaña es su ID real de BD; al crear se usan
+  // keys temporales (d1, d2…) que se resuelven a IDs al guardar.
+  const [distances, setDistances] = useState<DistanceTab[]>(
+    (initialDistances || []).map(({ sortOrder: _so, ...d }) => d)
+  );
+  const [activeDistanceKey, setActiveDistanceKey] = useState<string>(
+    (initialDistances && initialDistances[0]?.key) || ""
+  );
+  // Pestaña activa del módulo de categorías ("" = General/sin distancia)
+  const [activeCatKey, setActiveCatKey] = useState<string>(
+    (initialDistances && initialDistances[0]?.key) || ""
+  );
+  // Distancias eliminadas con ID real (se envían en deleteIds al guardar;
+  // el servidor se niega a borrar las que tengan inscripciones)
+  const [deletedDistanceIds, setDeletedDistanceIds] = useState<string[]>([]);
+  const distCounter = useRef(0);
+
   const [saving, setSaving] = useState(false);
 
   // Category system state
@@ -342,6 +462,116 @@ export default function EventFormPage({
     bibEnd: "",
   });
 
+  // ── Helpers de pestañas (distancias) ──
+
+  /** Filas de categorías visibles para la pestaña activa ("" = general) */
+  const visibleCategories = useMemo(
+    () => categories.filter((c) => (c.distanceKey || "") === activeCatKey),
+    [categories, activeCatKey]
+  );
+
+  /** Mapa índice-visible → índice en el array completo (para editar/mover) */
+  const visibleToFullIndex = useMemo(() => {
+    const map: number[] = [];
+    categories.forEach((c, i) => {
+      if ((c.distanceKey || "") === activeCatKey) map.push(i);
+    });
+    return map;
+  }, [categories, activeCatKey]);
+
+  const fullIndexOfVisible = (vIdx: number): number => {
+    const full = visibleToFullIndex[vIdx];
+    return full == null ? -1 : full;
+  };
+
+  /** Cupo restante en vivo de una pestaña (solo datos cargados en el form) */
+  const distanceRemaining = (d: DistanceTab): number | null => {
+    const max = parseInt(d.maxParticipants, 10);
+    if (!Number.isFinite(max) || max <= 0) return null; // sin límite propio
+    return Math.max(0, max - (d.taken || 0));
+  };
+
+  /** Agrega una pestaña de distancia nueva (key temporal estable) */
+  const handleAddDistance = () => {
+    distCounter.current += 1;
+    const key = `d${Date.now()}_${distCounter.current}`;
+    setDistances((prev) => [
+      ...prev,
+      {
+        key,
+        label: "",
+        km: "",
+        isRecreativa: false,
+        maxParticipants: "0",
+        price: formData.price || "0",
+        priceBs: formData.priceBs || "0",
+        active: true,
+        taken: 0,
+      },
+    ]);
+    setActiveDistanceKey(key);
+    setActiveCatKey(key);
+  };
+
+  const handleUpdateDistance = (
+    key: string,
+    field: keyof DistanceTab,
+    value: string | boolean | number
+  ) => {
+    setDistances((prev) =>
+      prev.map((d) => (d.key === key ? { ...d, [field]: value } : d))
+    );
+  };
+
+  /**
+   * Elimina una pestaña del formulario. Las categorías de esa pestaña
+   * vuelven a GENERAL (""), igual que hace el servidor al borrar la
+   * distancia (nunca se pierden). Si la pestaña existe en BD, su ID se
+   * encola en deleteIds; el servidor SE NIEGA a borrar distancias con
+   * inscripciones y las conserva (reporte keptWithRegistrations).
+   */
+  const handleRemoveDistance = (key: string) => {
+    const tab = distances.find((d) => d.key === key);
+    if (!tab) return;
+    // Categorías de la pestaña → general
+    setCategories((prev) =>
+      prev.map((c) =>
+        (c.distanceKey || "") === key ? { ...c, distanceKey: "" } : c
+      )
+    );
+    if (tab.id) {
+      setDeletedDistanceIds((prev) =>
+        prev.includes(tab.id as string) ? prev : [...prev, tab.id as string]
+      );
+    }
+    setDistances((prev) => prev.filter((d) => d.key !== key));
+    if (activeDistanceKey === key) {
+      const rest = distances.filter((d) => d.key !== key);
+      setActiveDistanceKey(rest[0]?.key || "");
+    }
+    if (activeCatKey === key) {
+      const rest = distances.filter((d) => d.key !== key);
+      setActiveCatKey(rest[0]?.key || "");
+    }
+    toast({
+      title: "Distancia quitada",
+      description: tab.taken > 0
+        ? `"${tab.label}" tiene ${tab.taken} inscripción(es): el servidor la CONSERVARÁ (no se pierden registros). Sus categorías pasan a generales.`
+        : `Sus categorías pasan a generales (sin pestaña).`,
+    });
+  };
+
+  /** Reemplaza las filas de la pestaña activa (preserva las demás) */
+  const replaceActiveCatRows = (rows: CategoryRow[]) => {
+    setCategories((prev) => [
+      ...prev.filter((c) => (c.distanceKey || "") !== activeCatKey),
+      ...rows.map((r) => ({
+        ...r,
+        distanceKey: activeCatKey,
+      })),
+    ]);
+  };
+
   // Available presets based on selected sport type
   const availablePresets: CategoryPreset[] = useMemo(
     () => getCategoryPresets(formData.sportType),
@@ -355,7 +585,7 @@ export default function EventFormPage({
     return preset?.categories || [];
   }, [selectedPresetId, availablePresets]);
 
-  // Load a preset's categories into the active list
+  // Load a preset's categories into the ACTIVE distance tab (o general)
   const handleLoadPreset = (presetId: string) => {
     const preset = availablePresets.find((p) => p.id === presetId);
     if (!preset) return;
@@ -369,11 +599,18 @@ export default function EventFormPage({
       price: String(basePrice),
       bibStart: "",
       bibEnd: "",
+      distanceKey: activeCatKey,
     }));
-    setCategories(rows);
+    replaceActiveCatRows(rows);
     toast({
       title: "Plantilla cargada",
-      description: `${preset.label}: ${rows.length} categorías`,
+      description: `${preset.label}: ${rows.length} categorías${
+        distances.length > 0
+          ? activeCatKey
+            ? " en la pestaña " + (distances.find((d) => d.key === activeCatKey)?.label || "")
+            : " (generales)"
+          : ""
+      }`,
     });
   };
 
@@ -399,7 +636,9 @@ export default function EventFormPage({
   const handleGenerateCategories = (interval: 5 | 10) => {
     const basePrice = parseFloat(formData.price) || 0;
     const generated = generateCategories(interval, basePrice);
-    setCategories(generated);
+    // Reemplaza SOLO las filas de la pestaña activa (las demás distancias
+    // conservan sus categorías intactas)
+    replaceActiveCatRows(generated);
     setFormData((prev) => ({
       ...prev,
       categoryInterval: String(interval),
@@ -418,7 +657,10 @@ export default function EventFormPage({
    * cupos y 16 categorías: bloques de 41 (31 + 10) — Élite M 1–41, Juvenil 42–82…
    */
   const handleAutoCalcBibs = () => {
-    if (categories.length === 0) {
+    // Lotes DENTRO de la pestaña activa: cada distancia reparte sus propios
+    // bloques (el cupo base es el de la distancia si tiene, o el del evento)
+    const subset = visibleCategories;
+    if (subset.length === 0) {
       toast({
         title: "Sin categorías",
         description: "Agrega categorías antes de calcular los lotes",
@@ -426,13 +668,15 @@ export default function EventFormPage({
       });
       return;
     }
-    const total = parseInt(formData.maxParticipants) || 500;
+    const activeTab = distances.find((d) => d.key === activeCatKey);
+    const distCupo = activeTab ? parseInt(activeTab.maxParticipants, 10) || 0 : 0;
+    const total = distCupo > 0 ? distCupo : parseInt(formData.maxParticipants) || 500;
 
     // Lotes ordenados con margen de reserva (mismo código que usa el motor
     // de asignación en el servidor → lo que ves aquí es lo que se aplica)
-    const lots = computeOrderedLotRanges(categories, total, RESERVA_PRESENCIAL);
+    const lots = computeOrderedLotRanges(subset, total, RESERVA_PRESENCIAL);
 
-    // Mapear por referencia a los índices originales del estado
+    // Mapear por referencia a los índices ORIGINALES del estado completo
     const indexByRef = new Map(categories.map((cat, idx) => [cat, idx]));
     const next = [...categories];
     for (const { cat, start, end } of lots) {
@@ -446,7 +690,7 @@ export default function EventFormPage({
     const block = lots[0] ? lots[0].end - lots[0].start + 1 : 0;
     toast({
       title: "Lotes calculados",
-      description: `${categories.length} bloques correlativos de ${block} dorsales (${block - RESERVA_PRESENCIAL} + ${RESERVA_PRESENCIAL} de reserva del sábado) — Élite primero, luego de menor a mayor edad`,
+      description: `${subset.length} bloques correlativos de ${block} dorsales (${block - RESERVA_PRESENCIAL} + ${RESERVA_PRESENCIAL} de reserva del sábado) — Élite primero, luego de menor a mayor edad`,
     });
   };
 
@@ -467,7 +711,11 @@ export default function EventFormPage({
    *   aplican al guardar el evento (mismo comportamiento que Auto-calcular).
    */
   const handleAssignBibBlocks = async () => {
-    if (categories.length === 0) {
+    // Bloques DENTRO de la pestaña activa: el organizador puede empezar los
+    // dorsales de 21K donde quiera y seguir desde ahí en otra distancia —
+    // sin rangos rígidos (la validación anti-solape es a nivel EVENTO).
+    const subset = visibleCategories;
+    if (subset.length === 0) {
       toast({
         title: "Sin categorías",
         description: "Agrega categorías antes de asignar dorsales",
@@ -490,22 +738,27 @@ export default function EventFormPage({
     }
     const start = Math.max(1, parseInt(bibStartFrom, 10) || 1);
 
-    // Bloques correlativos en el orden visible de la tabla
+    // Bloques correlativos en el orden visible de la pestaña activa
     let cursor = start;
-    const next = categories.map((cat) => {
+    const subsetNext = subset.map((cat) => {
       const s = cursor;
       const e = cursor + n - 1;
       cursor = e + 1;
       return { ...cat, bibStart: String(s), bibEnd: String(e) };
     });
+
+    // Aplicar al array completo (por referencia de objeto) sin tocar las
+    // filas de otras pestañas
+    const refMap = new Map(subset.map((orig, i) => [orig, subsetNext[i]]));
+    const next = categories.map((c) => refMap.get(c) || c);
     setCategories(next);
 
-    const first = next[0];
+    const first = subsetNext[0];
     const lastBib = cursor - 1;
 
     // Persistencia instantánea solo si el evento existe y TODAS las filas
-    // tienen id (una fila nueva sin guardar aún no existe en BD)
-    if (eventId && next.every((c) => c.id)) {
+    // de la pestaña tienen id (una fila nueva sin guardar aún no existe en BD)
+    if (eventId && subsetNext.every((c) => c.id)) {
       setOrderSaving(true);
       try {
         const res = await fetch(
@@ -514,8 +767,11 @@ export default function EventFormPage({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
+              // Orden global completo (todas las pestañas) para que el
+              // sortOrder global se mantenga coherente; los LOTES solo
+              // aplican a las filas de la pestaña activa.
               ids: next.map((c) => c.id as string),
-              lots: next.map((c) => ({
+              lots: subsetNext.map((c) => ({
                 id: c.id as string,
                 bibStart: parseInt(c.bibStart, 10),
                 bibEnd: parseInt(c.bibEnd, 10),
@@ -526,7 +782,7 @@ export default function EventFormPage({
         if (!res.ok) throw new Error("lots");
         toast({
           title: "Dorsales asignados y guardados",
-          description: `${next.length} bloques de ${n} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guardado al instante.`,
+          description: `${subsetNext.length} bloques de ${n} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guardado al instante.`,
         });
         return;
       } catch {
@@ -543,7 +799,7 @@ export default function EventFormPage({
 
     toast({
       title: "Dorsales asignados",
-      description: `${next.length} bloques de ${n} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guarda el evento para aplicarlos.`,
+      description: `${subsetNext.length} bloques de ${n} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guarda el evento para aplicarlos.`,
     });
   };
 
@@ -559,23 +815,28 @@ export default function EventFormPage({
         price: formData.price || "0",
         bibStart: "",
         bibEnd: "",
+        distanceKey: activeCatKey,
       },
     ]);
   };
 
-  const handleDeleteCategory = (index: number) => {
-    setCategories((prev) => prev.filter((_, i) => i !== index));
+  /** Elimina una fila VISIBLE de la pestaña activa (índice dentro de la vista) */
+  const handleDeleteCategory = (visibleIdx: number) => {
+    const fullIdx = fullIndexOfVisible(visibleIdx);
+    if (fullIdx < 0) return;
+    setCategories((prev) => prev.filter((_, i) => i !== fullIdx));
   };
 
+  /** Actualiza un campo de una fila VISIBLE (índice dentro de la vista) */
   const handleUpdateCategory = (
-    index: number,
+    visibleIdx: number,
     field: keyof CategoryRow,
     value: string
   ) => {
+    const fullIdx = fullIndexOfVisible(visibleIdx);
+    if (fullIdx < 0) return;
     setCategories((prev) =>
-      prev.map((cat, i) =>
-        i === index ? { ...cat, [field]: value } : cat
-      )
+      prev.map((cat, i) => (i === fullIdx ? { ...cat, [field]: value } : cat))
     );
   };
 
@@ -610,11 +871,35 @@ export default function EventFormPage({
     }
   };
 
-  const moveCategory = (from: number, to: number) => {
-    if (to < 0 || to >= categories.length || from === to) return;
+  /**
+   * Orden manual (drag & drop y botones ↑/↓) DENTRO de la pestaña activa:
+   * mueve la fila visible `from` a `to` sin tocar las demás pestañas, y
+   * persiste el nuevo orden al instante cuando el evento ya existe (modo
+   * edición). El endpoint de reorder SOLO actualiza la columna sortOrder
+   * de cada categoría por su ID — nunca toca categoryId, lotes ni dorsales
+   * ya asignados.
+   */
+  const moveCategory = (fromVisible: number, toVisible: number) => {
+    const subsetLen = visibleToFullIndex.length;
+    if (
+      fromVisible === toVisible ||
+      fromVisible < 0 ||
+      toVisible < 0 ||
+      fromVisible >= subsetLen ||
+      toVisible >= subsetLen
+    )
+      return;
+    // Índices completos de las filas de la pestaña activa (en orden actual)
+    const fullIdxs = [...visibleToFullIndex];
+    const [movedFull] = fullIdxs.splice(fromVisible, 1);
+    fullIdxs.splice(toVisible, 0, movedFull);
+    // Reescribe las POSICIONES del subconjunto en el array completo:
+    // las filas de otras pestañas conservan su lugar exacto
     const next = [...categories];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
+    const orderedRows = fullIdxs.map((fi) => next[fi]);
+    fullIdxs.forEach((fi, j) => {
+      next[fi] = orderedRows[j];
+    });
     setCategories(next);
     // Persistencia inmediata del nuevo orden (modo edición)
     void persistCategoryOrder(next);
@@ -641,6 +926,8 @@ export default function EventFormPage({
     }
 
     // Validación de lotes de dorsales: sin solapamientos ni rangos inválidos
+    // (la unicidad es a nivel EVENTO: ningún dorsal puede repetirse entre
+    // distancias ni categorías)
     const bibErr = bibOverlapError(categories);
     if (bibErr) {
       toast({
@@ -651,9 +938,34 @@ export default function EventFormPage({
       return;
     }
 
+    // Validación de las pestañas de distancia (nombres únicos, km 1–42)
+    const distErr = distancesFormError(distances);
+    if (distErr) {
+      toast({
+        title: "Distancias inválidas",
+        description: distErr,
+        variant: "destructive",
+      });
+      return;
+    }
+
     setSaving(true);
 
     try {
+      // Payload de pestañas de distancia (para crear Y para editar)
+      const distancesPayload = distances.map((d) => ({
+        id: d.id,
+        tempKey: d.key,
+        label: (d.label || "").trim(),
+        distanceKm:
+          (d.km || "").trim() === "" ? null : parseFloat(d.km),
+        isRecreativa: d.isRecreativa,
+        maxParticipants: parseInt(d.maxParticipants, 10) || 0,
+        price: parseFloat(d.price) || 0,
+        priceBs: parseFloat(d.priceBs) || 0,
+        active: d.active,
+      }));
+
       const payload = {
         title: formData.title,
         slug: formData.slug,
@@ -705,11 +1017,15 @@ export default function EventFormPage({
       let savedEventId = eventId;
 
       if (mode === "create") {
-        // Create event
+        // Create event (las pestañas de distancia viajan en el payload y se
+        // crean en la MISMA transacción que el evento — sin estados a medias)
         const res = await fetch("/api/events", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            ...payload,
+            distances: distancesPayload,
+          }),
         });
 
         if (!res.ok) {
@@ -719,8 +1035,73 @@ export default function EventFormPage({
 
         const event = await res.json();
         savedEventId = event.id;
-      } else {
-        // Update event
+      }
+
+      // ── Resolver key temporal → ID real de cada pestaña de distancia ──
+      // Necesario ANTES de guardar categorías (cada fila lleva distanceId).
+      const distKeyToId = new Map<string, string>();
+      const needsDistanceSave =
+        (savedEventId && distancesPayload.length > 0) ||
+        deletedDistanceIds.length > 0;
+      if (needsDistanceSave) {
+        if (mode === "edit" && savedEventId) {
+          // Edición: upsert con borrado protegido (nunca toca inscripciones;
+          // las distancias con inscripciones se CONSERVAN y se reportan)
+          const dres = await fetch(`/api/admin/events/${savedEventId}/distances`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              distances: distancesPayload,
+              deleteIds: deletedDistanceIds,
+            }),
+          });
+          if (!dres.ok) {
+            const err = await dres.json().catch(() => ({}));
+            throw new Error(
+              (err as { error?: string }).error || "Error al guardar las distancias"
+            );
+          }
+          const djson = await dres.json();
+          for (const rd of (djson.distances || []) as Array<{
+            id: string;
+            tempKey?: string | null;
+          }>) {
+            if (rd.tempKey) distKeyToId.set(String(rd.tempKey), String(rd.id));
+            distKeyToId.set(String(rd.id), String(rd.id));
+          }
+          const kept = (djson.keptWithRegistrations || []) as string[];
+          if (kept.length > 0) {
+            toast({
+              title: "Distancias conservadas",
+              description:
+                "Algunas distancias no se eliminaron porque ya tienen inscripciones — sus registros están a salvo.",
+              variant: "destructive",
+            });
+          }
+        } else if (mode === "create" && savedEventId && distancesPayload.length > 0) {
+          // Creación: las pestañas ya se crearon con el evento (sortOrder =
+          // orden del payload). Se leen sus IDs reales para enlazar categorías.
+          const gres = await fetch(`/api/admin/events/${savedEventId}`);
+          if (gres.ok) {
+            const gjson = await gres.json();
+            const rows = (gjson.distances || []) as Array<{
+              id: string;
+              label: string;
+            }>;
+            distancesPayload.forEach((p, i) => {
+              const byLabel = rows.find(
+                (r) => r.label?.toUpperCase() === p.label?.toUpperCase()
+              );
+              const row = byLabel || rows[i];
+              if (row?.id) distKeyToId.set(p.tempKey as string, row.id);
+            });
+          }
+        }
+      }
+
+      if (mode === "edit" && eventId) {
+        // Update event (campos del evento; las distancias ya se guardaron
+        // arriba con su endpoint dedicado de upsert/borrado protegido)
         const res = await fetch(`/api/admin/events/${eventId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -733,7 +1114,8 @@ export default function EventFormPage({
         }
       }
 
-      // Save categories if any
+      // Save categories if any (de TODAS las pestañas en una sola llamada;
+      // el endpoint elimina del evento las que ya no vengan en el payload)
       if (categories.length > 0 && savedEventId) {
         const catRes = await fetch(
           `/api/admin/events/${savedEventId}/categories/bulk`,
@@ -751,6 +1133,9 @@ export default function EventFormPage({
                 bibStart: cat.bibStart ? parseInt(cat.bibStart) : null,
                 bibEnd: cat.bibEnd ? parseInt(cat.bibEnd) : null,
                 orden: idx, // orden manual (visual) persistido en sortOrder
+                // Pestaña de distancia ya resuelta a ID real ("" → null =
+                // categoría general del evento, modo clásico)
+                distanceId: distKeyToId.get(cat.distanceKey || "") || null,
               })),
             }),
           }
@@ -1107,6 +1492,317 @@ export default function EventFormPage({
         </Card>
       </motion.div>
 
+      {/* ─── Distancias del Evento (Pestañas dinámicas) ─────── */}
+      <motion.div {...fadeUp} transition={{ delay: 0.03 }}>
+        <Card className="p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-1 flex items-center gap-2">
+            <RouteIcon className="size-5 text-red-500" />
+            Distancias del Evento (Pestañas)
+          </h2>
+          <p className="text-xs text-muted-foreground mb-4">
+            Cualquier distancia entre {MIN_DISTANCE_KM} y {MAX_DISTANCE_KM} km
+            (o Recreativa/Caminata). Cada pestaña tiene{" "}
+            <strong>cupo y precio propios</strong>, sus{" "}
+            <strong>categorías independientes</strong> y sus{" "}
+            <strong>dorsales</strong>. Sin pestañas el evento usa el modo
+            clásico (categorías generales) — todo sigue funcionando igual.
+          </p>
+
+          {/* Barra de pestañas dinámicas */}
+          {distances.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              {distances.map((d) => {
+                const remaining = distanceRemaining(d);
+                const soldOut = remaining != null && remaining <= 0;
+                const isActive = activeDistanceKey === d.key;
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveDistanceKey(d.key);
+                      setActiveCatKey(d.key);
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
+                      isActive
+                        ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                    )}
+                  >
+                    <span>{d.label || "(sin nombre)"}</span>
+                    {d.isRecreativa && (
+                      <span className="text-[10px] uppercase text-purple-600 font-semibold">
+                        Recreativa
+                      </span>
+                    )}
+                    {soldOut ? (
+                      <Badge className="bg-red-600 text-[10px] text-white hover:bg-red-600">
+                        Agotada
+                      </Badge>
+                    ) : remaining != null ? (
+                      <span className="text-[10px] text-emerald-700 font-semibold">
+                        {remaining} libres
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-gray-400">sin límite</span>
+                    )}
+                    {!d.active && (
+                      <span className="text-[10px] text-amber-600">inactiva</span>
+                    )}
+                  </button>
+                );
+              })}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleAddDistance}
+                className="border-red-200 text-red-600 hover:bg-red-50"
+              >
+                <Plus className="size-3.5 mr-1" /> Agregar distancia
+              </Button>
+            </div>
+          )}
+
+          {/* Estado vacío: sin pestañas */}
+          {distances.length === 0 && (
+            <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50/60 p-4 mb-2 flex flex-col sm:flex-row sm:items-center gap-3">
+              <MapPin className="size-5 text-gray-400 shrink-0" />
+              <p className="text-xs text-muted-foreground flex-1">
+                Sin pestañas de distancia. El evento funciona en{" "}
+                <strong>modo clásico</strong>: una sola distancia general y
+                categorías globales. Agrega distancias para separar cupo,
+                precio, categorías y dorsales por pestaña.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleAddDistance}
+                className="border-red-200 text-red-600 hover:bg-red-50 shrink-0"
+              >
+                <Plus className="size-3.5 mr-1" /> Agregar distancia
+              </Button>
+            </div>
+          )}
+
+          {/* Panel de la pestaña activa */}
+          {distances.length > 0 && (() => {
+            const activeTab = distances.find(
+              (d) => d.key === activeDistanceKey
+            );
+            if (!activeTab) return null;
+            const remaining = distanceRemaining(activeTab);
+            const soldOut = remaining != null && remaining <= 0;
+            const catCount = categories.filter(
+              (c) => (c.distanceKey || "") === activeTab.key
+            ).length;
+            return (
+              <div className="rounded-lg border border-red-200 bg-red-50/30 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    Configuración de
+                    <span className="px-2 py-0.5 rounded-md bg-red-600 text-white text-xs">
+                      {activeTab.label || "(sin nombre)"}
+                    </span>
+                    {soldOut && (
+                      <Badge className="bg-red-600 text-[10px] text-white hover:bg-red-600">
+                        AGOTADA
+                      </Badge>
+                    )}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="border-red-200 text-red-600 hover:bg-red-50"
+                    onClick={() => handleRemoveDistance(activeTab.key)}
+                  >
+                    <Trash2 className="size-3.5 mr-1" /> Quitar distancia
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {/* Etiqueta */}
+                  <div className="space-y-2">
+                    <Label htmlFor={`dist-label-${activeTab.key}`}>
+                      Nombre visible *
+                    </Label>
+                    <Input
+                      id={`dist-label-${activeTab.key}`}
+                      value={activeTab.label}
+                      onChange={(e) =>
+                        handleUpdateDistance(
+                          activeTab.key,
+                          "label",
+                          e.target.value
+                        )
+                      }
+                      placeholder='Ej: "21K", "5K", "Caminata 3K"'
+                    />
+                  </div>
+
+                  {/* Kilómetros */}
+                  <div className="space-y-2">
+                    <Label htmlFor={`dist-km-${activeTab.key}`}>
+                      Distancia (km){" "}
+                      {activeTab.isRecreativa ? "(opcional)" : "*"}
+                    </Label>
+                    <Input
+                      id={`dist-km-${activeTab.key}`}
+                      type="number"
+                      step="0.1"
+                      min={MIN_DISTANCE_KM}
+                      max={MAX_DISTANCE_KM}
+                      value={activeTab.km}
+                      onChange={(e) =>
+                        handleUpdateDistance(activeTab.key, "km", e.target.value)
+                      }
+                      placeholder={`${MIN_DISTANCE_KM}–${MAX_DISTANCE_KM}`}
+                      disabled={activeTab.isRecreativa && activeTab.km === ""}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Entre {MIN_DISTANCE_KM} y {MAX_DISTANCE_KM} km (decimales
+                      permitidos, ej. 21.5)
+                    </p>
+                  </div>
+
+                  {/* Recreativa */}
+                  <div className="space-y-2">
+                    <Label>Tipo</Label>
+                    <label className="flex items-center gap-2 text-sm cursor-pointer rounded-lg border bg-white px-3 py-2">
+                      <Checkbox
+                        checked={activeTab.isRecreativa}
+                        onCheckedChange={(checked) => {
+                          handleUpdateDistance(
+                            activeTab.key,
+                            "isRecreativa",
+                            !!checked
+                          );
+                        }}
+                      />
+                      <span>
+                        Recreativa / caminata{" "}
+                        <span className="text-[11px] text-muted-foreground">
+                          (sin km obligatorio)
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* Cupo propio */}
+                  <div className="space-y-2">
+                    <Label htmlFor={`dist-cupo-${activeTab.key}`}>
+                      Cupo propio (0 = sin límite propio)
+                    </Label>
+                    <Input
+                      id={`dist-cupo-${activeTab.key}`}
+                      type="number"
+                      min="0"
+                      value={activeTab.maxParticipants}
+                      onChange={(e) =>
+                        handleUpdateDistance(
+                          activeTab.key,
+                          "maxParticipants",
+                          e.target.value
+                        )
+                      }
+                    />
+                    <p
+                      className={cn(
+                        "text-[11px] font-medium",
+                        soldOut
+                          ? "text-red-600"
+                          : remaining != null
+                            ? "text-emerald-700"
+                            : "text-muted-foreground"
+                      )}
+                    >
+                      {soldOut
+                        ? `AGOTADA: ${activeTab.taken}/${parseInt(activeTab.maxParticipants, 10)} cupos tomados`
+                        : remaining != null
+                          ? `Quedan ${remaining} de ${activeTab.maxParticipants} cupos (${activeTab.taken} tomados)`
+                          : `Sin límite propio — ${activeTab.taken} inscripción(es) hasta ahora. Aplica el cupo global del evento.`}
+                    </p>
+                  </div>
+
+                  {/* Precio USD */}
+                  <div className="space-y-2">
+                    <Label htmlFor={`dist-price-${activeTab.key}`}>
+                      Precio USD
+                    </Label>
+                    <Input
+                      id={`dist-price-${activeTab.key}`}
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={activeTab.price}
+                      onChange={(e) =>
+                        handleUpdateDistance(
+                          activeTab.key,
+                          "price",
+                          e.target.value
+                        )
+                      }
+                    />
+                  </div>
+
+                  {/* Precio Bs */}
+                  <div className="space-y-2">
+                    <Label htmlFor={`dist-priceBs-${activeTab.key}`}>
+                      Precio Bs
+                    </Label>
+                    <Input
+                      id={`dist-priceBs-${activeTab.key}`}
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={activeTab.priceBs}
+                      onChange={(e) =>
+                        handleUpdateDistance(
+                          activeTab.key,
+                          "priceBs",
+                          e.target.value
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <Checkbox
+                      checked={activeTab.active}
+                      onCheckedChange={(checked) =>
+                        handleUpdateDistance(
+                          activeTab.key,
+                          "active",
+                          !!checked
+                        )
+                      }
+                    />
+                    <span>
+                      Activa (visible al público){" "}
+                      {!activeTab.active && (
+                        <span className="text-[11px] text-amber-600">
+                          — el público NO podrá inscribirse en esta distancia
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                  <p className="text-[11px] text-muted-foreground">
+                    {catCount} categoría(s) en esta pestaña · los dorsales y
+                    lotes se configuran en el módulo de categorías con esta
+                    pestaña activa
+                  </p>
+                </div>
+              </div>
+            );
+          })()}
+        </Card>
+      </motion.div>
+
       {/* ─── Banner / Media ──────────────────────────────────── */}
       <motion.div {...fadeUp} transition={{ delay: 0.05 }}>
         <Card className="p-6">
@@ -1411,6 +2107,67 @@ export default function EventFormPage({
             Módulo y Generador de Categorías
           </h2>
 
+          {/* Selector de pestaña del módulo de categorías: cada distancia
+              tiene SUS categorías; "General" = categorías del evento sin
+              distancia (modo clásico). Solo aparece con pestañas creadas. */}
+          {distances.length > 0 && (
+            <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 mb-4">
+              <p className="text-xs font-semibold text-gray-700 mb-2 flex items-center gap-1.5">
+                <RouteIcon className="size-3.5 text-red-500" />
+                Estás editando las categorías de:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {distances.map((d) => {
+                  const count = categories.filter(
+                    (c) => (c.distanceKey || "") === d.key
+                  ).length;
+                  const isActive = activeCatKey === d.key;
+                  return (
+                    <button
+                      key={d.key}
+                      type="button"
+                      onClick={() => setActiveCatKey(d.key)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                        isActive
+                          ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                          : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                      )}
+                    >
+                      {d.label || "(sin nombre)"}
+                      <span className="text-[10px] text-gray-400">({count})</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setActiveCatKey("")}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                    activeCatKey === ""
+                      ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                      : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                  )}
+                >
+                  General (sin distancia)
+                  <span className="text-[10px] text-gray-400">
+                    ({categories.filter((c) => !c.distanceKey).length})
+                  </span>
+                </button>
+              </div>
+              {activeCatKey &&
+                distances.some(
+                  (d) => d.key === activeCatKey && d.isRecreativa
+                ) && (
+                  <p className="text-[11px] text-purple-600 mt-2">
+                    Pestaña RECREATIVA: si no necesitas categorías, deja la
+                    tabla vacía — los inscritos entran sin categoría competitiva
+                    (Recreativa sin categorías).
+                  </p>
+                )}
+            </div>
+          )}
+
           {/* Discipline selector + presets */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
             <div className="space-y-2">
@@ -1521,8 +2278,9 @@ export default function EventFormPage({
                         price: formData.price || "0",
                         bibStart: "",
                         bibEnd: "",
+                        distanceKey: activeCatKey,
                       }));
-                      setCategories(allAsRows);
+                      replaceActiveCatRows(allAsRows);
                     }}
                   >
                     <Plus className="size-3 mr-1" /> Activar Todas
@@ -1531,7 +2289,7 @@ export default function EventFormPage({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setCategories([])}
+                    onClick={() => replaceActiveCatRows([])}
                   >
                     <Trash2 className="size-3 mr-1" /> Limpiar
                   </Button>
@@ -1540,7 +2298,9 @@ export default function EventFormPage({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto">
                 {availableCategories.map((cat) => {
                   const isActive = categories.some(
-                    (c) => c.name === cat.label
+                    (c) =>
+                      (c.distanceKey || "") === activeCatKey &&
+                      c.name === cat.label
                   );
                   return (
                     <label
@@ -1567,11 +2327,18 @@ export default function EventFormPage({
                                 price: formData.price || "0",
                                 bibStart: "",
                                 bibEnd: "",
+                                distanceKey: activeCatKey,
                               },
                             ]);
                           } else {
                             setCategories((prev) =>
-                              prev.filter((c) => c.name !== cat.label)
+                              prev.filter(
+                                (c) =>
+                                  !(
+                                    (c.distanceKey || "") === activeCatKey &&
+                                    c.name === cat.label
+                                  )
+                              )
                             );
                           }
                         }}
@@ -1761,7 +2528,7 @@ export default function EventFormPage({
                     toast({ title: "El nombre es obligatorio", variant: "destructive" });
                     return;
                   }
-                  setCategories((prev) => [...prev, { ...newSpecialCat }]);
+                  setCategories((prev) => [...prev, { ...newSpecialCat, distanceKey: activeCatKey }]);
                   setNewSpecialCat({
                     name: "",
                     gender: "MIXTO",
@@ -1852,8 +2619,9 @@ export default function EventFormPage({
             </p>
           </div>
 
-          {/* Category Table */}
-          {categories.length > 0 && (
+          {/* Category Table (filas de la pestaña activa; con pestañas, cada
+              distancia muestra SOLO sus categorías) */}
+          {visibleCategories.length > 0 && (
             <div className="border rounded-lg overflow-hidden">
               {/* Contenedor con scroll lateral (vertical) e inferior (horizontal)
                   SIEMPRE visibles (.vbr-scroll) y enfocable con Tab / clic en zona
@@ -1878,11 +2646,12 @@ export default function EventFormPage({
                       <TableHead className="text-xs w-24">Precio</TableHead>
                       <TableHead className="text-xs w-24">Dorsal desde</TableHead>
                       <TableHead className="text-xs w-24">Dorsal hasta</TableHead>
+                      <TableHead className="text-xs w-28">Caja kit</TableHead>
                       <TableHead className="text-xs w-16"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {categories.map((cat, idx) => (
+                    {visibleCategories.map((cat, idx) => (
                       <TableRow
                         key={cat.id || `${cat.name}-${idx}`}
                         draggable
@@ -2028,6 +2797,27 @@ export default function EventFormPage({
                           />
                         </TableCell>
                         <TableCell>
+                          {/* CAJA DE 100 NÚMEROS (entrega de kits): qué caja
+                              física cubre el lote de esta categoría — mismo
+                              criterio que el dorsal impreso al aprobar */}
+                          {(() => {
+                            const s = parseInt(cat.bibStart, 10);
+                            const e = parseInt(cat.bibEnd, 10);
+                            const boxSize = parseInt(formData.bibBoxSize, 10) || 100;
+                            const label =
+                              Number.isFinite(s) && Number.isFinite(e)
+                                ? bibBoxesLabel(s, e, boxSize)
+                                : null;
+                            return label ? (
+                              <span className="text-[11px] font-medium text-orange-700 bg-orange-50 border border-orange-200 rounded px-1.5 py-0.5 whitespace-nowrap">
+                                {label}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground">—</span>
+                            );
+                          })()}
+                        </TableCell>
+                        <TableCell>
                           <div className="flex items-center gap-0.5">
                             <Button
                               variant="ghost"
@@ -2044,7 +2834,7 @@ export default function EventFormPage({
                               variant="ghost"
                               size="icon"
                               className="size-7 text-muted-foreground hover:text-red-600 disabled:opacity-30"
-                              disabled={idx === categories.length - 1}
+                              disabled={idx === visibleCategories.length - 1}
                               onClick={() => moveCategory(idx, idx + 1)}
                               aria-label={`Bajar ${cat.name} una posición`}
                               title="Bajar"
@@ -2069,7 +2859,12 @@ export default function EventFormPage({
               </div>
               <div className="border-t px-4 py-2 bg-muted/30 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {categories.length} categorías activas
+                  {visibleCategories.length} categorías activas
+                  {distances.length > 0 && (
+                    <span className="text-[11px] font-semibold text-red-600">
+                      · pestaña: {activeCatKey ? (distances.find((d) => d.key === activeCatKey)?.label || "?") : "General"}
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1 text-[11px] text-red-600 font-medium">
                     <GripVertical className="size-3" />
                     Arrastra las filas o usa ↑/↓ para ordenarlas — se guarda al instante
@@ -2086,10 +2881,10 @@ export default function EventFormPage({
             </div>
           )}
 
-          {categories.length === 0 && (
+          {visibleCategories.length === 0 && (
             <div className="border rounded-lg p-8 text-center">
               <p className="text-muted-foreground text-sm">
-                No hay categorías definidas. Selecciona una plantilla arriba o
+                No hay categorías {distances.length > 0 ? "en esta pestaña" : "definidas"}. Selecciona una plantilla arriba o
                 usa los botones para generar categorías automáticamente.
               </p>
             </div>

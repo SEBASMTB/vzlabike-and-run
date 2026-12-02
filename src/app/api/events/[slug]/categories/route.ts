@@ -1,6 +1,7 @@
 import { getDb } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { getCategoriesForSport } from "@/lib/categories";
+import { computeTakenByDistance, computeDistanceSlots } from "@/lib/distances";
 
 // Nunca cachear: el organizador reordena/agrega categorías en el admin y el
 // wizard debe mostrar el nuevo orden al instante.
@@ -47,9 +48,49 @@ export async function GET(
     // 1) Categorías definidas por el organizador (base de datos).
     //    El orden manual (sortOrder, drag & drop del panel) manda; el resto
     //    es un desempate estable para datos antiguos sin orden guardado.
-    const dbCategories = await db.category.findMany({
-      where: { eventId: event.id },
-      orderBy: [{ sortOrder: "asc" }, { gender: "asc" }, { minAge: "asc" }],
+    const [dbCategories, distRows, regRows] = await Promise.all([
+      db.category.findMany({
+        where: { eventId: event.id },
+        orderBy: [{ sortOrder: "asc" }, { gender: "asc" }, { minAge: "asc" }],
+      }),
+      // Pestañas de distancia del evento (módulo de distancias 1–42 km /
+      // recreativa). Solo activas para el público; con cupos VIVOS por
+      // distancia y flag "agotada" para deshabilitar la pestaña en el wizard.
+      db.eventDistance
+        .findMany({
+          where: { eventId: event.id, active: true },
+          orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
+        })
+        .catch(() => []),
+      db.registration
+        .findMany({
+          where: { eventId: event.id },
+          select: { distanceId: true, categoryId: true },
+        })
+        .catch(() => []),
+    ]);
+
+    // Cupos vivos por distancia (directos + vía categorías de la distancia)
+    const takenByDistance = computeTakenByDistance(
+      regRows,
+      dbCategories.map((c) => ({ id: c.id, distanceId: c.distanceId })),
+      distRows.map((d) => d.id)
+    );
+    const publicDistances = distRows.map((d) => {
+      const slots = computeDistanceSlots(d.maxParticipants, takenByDistance.get(d.id) || 0);
+      return {
+        id: d.id,
+        label: d.label,
+        distanceKm: d.distanceKm,
+        isRecreativa: d.isRecreativa,
+        maxParticipants: d.maxParticipants,
+        price: d.price,
+        priceBs: d.priceBs,
+        taken: slots.taken,
+        remaining: slots.remaining,
+        soldOut: slots.soldOut,
+        categoryCount: dbCategories.filter((c) => c.distanceId === d.id).length,
+      };
     });
 
     let categories: Array<{
@@ -59,6 +100,7 @@ export async function GET(
       minAge: number;
       maxAge: number;
       price: number;
+      distanceId: string | null;
     }>;
     let source: "db" | "defaults";
 
@@ -72,6 +114,8 @@ export async function GET(
         minAge: c.minAge,
         maxAge: c.maxAge,
         price: c.price,
+        // Pestaña de distancia a la que pertenece (null = general del evento)
+        distanceId: c.distanceId ?? null,
       }));
     } else {
       // 2) Fallback: categorías estándar del deporte
@@ -92,12 +136,16 @@ export async function GET(
         minAge: c.minAge,
         maxAge: c.maxAge,
         price: event.price || 0,
+        distanceId: null,
       }));
     }
 
     return NextResponse.json(
       {
         categories,
+        // Pestañas de distancia con cupos vivos (vacío = modo clásico sin
+        // distancias; el wizard NO muestra el selector en ese caso)
+        distances: publicDistances,
         ageCalcMode: event.ageCalcMode || "calendar_year",
         sportType: event.sportType,
         eventDate: event.date,

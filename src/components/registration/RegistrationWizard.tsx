@@ -70,6 +70,7 @@ import {
   Hash,
   Building2,
   ShieldCheck,
+  Route,
   Heart,
   PartyPopper,
   Calendar,
@@ -103,6 +104,8 @@ interface RegEvent {
   includesJersey?: boolean;
   /** JSON string de cuentas de destino de pago (Pago Móvil, Zelle, Binance…) */
   paymentAccounts?: string | PaymentAccount[];
+  /** Pestañas de distancia (vacío = modo clásico sin distancias) */
+  distances?: RegDistance[];
 }
 
 interface RegCategory {
@@ -112,6 +115,23 @@ interface RegCategory {
   minAge: number;
   maxAge: number;
   price: number;
+  /** Pestaña de distancia a la que pertenece (null = general del evento) */
+  distanceId?: string | null;
+}
+
+/** Pestaña de distancia del evento (con cupos vivos y "agotada") */
+export interface RegDistance {
+  id: string;
+  label: string;
+  distanceKm: number | null;
+  isRecreativa?: boolean;
+  maxParticipants: number;
+  price: number;
+  priceBs?: number;
+  taken?: number;
+  remaining?: number | null;
+  soldOut?: boolean;
+  categoryCount?: number;
 }
 
 /** Perfil del atleta devuelto por /api/runners/lookup */
@@ -148,6 +168,7 @@ interface RegFormData {
   emergRelation: string;
   club: string;
   clubOtro: string;
+  distanceId: string; // Pestaña de distancia elegida (vacío si el evento no tiene)
   categoryId: string;
   shirtSize: string;
   jerseySize: string; // Talla del maillot/jersey (Ajuste FIT) cuando el evento lo incluye
@@ -210,6 +231,7 @@ const EMPTY_FORM: RegFormData = {
   emergRelation: "",
   club: "",
   clubOtro: "",
+  distanceId: "",
   categoryId: "",
   shirtSize: "",
   jerseySize: "",
@@ -222,6 +244,7 @@ const EMPTY_FORM: RegFormData = {
 interface ReceiptData {
   registrationId?: string;
   categoryName: string;
+  distanceLabel?: string;
   categoryPrice: number;
   shirtSize: string;
   jerseySize: string;
@@ -513,10 +536,62 @@ export function RegistrationWizard({
     return null;
   }, [formData.fechaNacimiento]);
 
-  const selectedCategory = useMemo(
-    () => categories.find((c) => c.id === formData.categoryId) || null,
-    [categories, formData.categoryId]
+  // ── Distancias (pestañas) del evento ──
+  const eventDistances = useMemo(() => event.distances || [], [event.distances]);
+  const selectedDistance = useMemo(
+    () => eventDistances.find((d) => d.id === formData.distanceId) || null,
+    [eventDistances, formData.distanceId]
   );
+
+  /**
+   * Pool de categorías EFECTIVO para la pestaña elegida: primero las
+   * categorías de ESA distancia; si la pestaña no tiene (recreativa sin
+   * categorías), las generales del evento; si tampoco hay, una categoría
+   * sintética "General" con el precio de la distancia — el flujo nunca se
+   * bloquea y el servidor resuelve categoryId real (o null) sin problema.
+   */
+  const categoriesForDistance = useMemo(() => {
+    if (eventDistances.length === 0) return categories;
+    if (!formData.distanceId) return [];
+    const own = categories.filter(
+      (c) => (c.distanceId || null) === formData.distanceId
+    );
+    if (own.length > 0) return own;
+    const general = categories.filter((c) => !c.distanceId);
+    if (general.length > 0) return general;
+    const d = eventDistances.find((x) => x.id === formData.distanceId);
+    return [
+      {
+        id: `__dist_${formData.distanceId}__`,
+        name: d?.label || "General",
+        gender: "",
+        minAge: 0,
+        maxAge: 999,
+        price: d?.price ?? event.price ?? 0,
+        distanceId: formData.distanceId,
+      },
+    ];
+  }, [categories, eventDistances, formData.distanceId, event.price]);
+
+  const selectedCategory = useMemo(() => {
+    const pool = categoriesForDistance;
+    return pool.find((c) => c.id === formData.categoryId) || null;
+  }, [categoriesForDistance, formData.categoryId]);
+
+  // Auto-selección de distancia: la primera disponible (no agotada); si la
+  // elegida se agota mientras llena el formulario, pasa a la siguiente libre.
+  useEffect(() => {
+    if (eventDistances.length === 0) {
+      if (formData.distanceId) update("distanceId", "");
+      return;
+    }
+    const current = eventDistances.find((d) => d.id === formData.distanceId);
+    if (!current || current.soldOut) {
+      const firstFree = eventDistances.find((d) => !d.soldOut);
+      update("distanceId", firstFree ? firstFree.id : "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventDistances, formData.distanceId]);
 
   const showShirtSection = !!event.hasShirt;
 
@@ -544,10 +619,11 @@ export function RegistrationWizard({
     return matches.length > 0 ? matches : paymentAccounts;
   }, [paymentAccounts, selectedPaymentMethod]);
 
-  // Pre-compute suggested categories (age + gender match)
+  // Pre-compute suggested categories (age + gender match) DENTRO de la
+  // pestaña de distancia elegida (el formulario aplica SOLO sus reglas)
   const eligibleCategories = useMemo(() => {
-    if (calculatedAge === null) return categories;
-    return categories.filter((c) => {
+    if (calculatedAge === null) return categoriesForDistance;
+    return categoriesForDistance.filter((c) => {
       const minOk = calculatedAge >= c.minAge;
       const maxOk =
         c.maxAge === 0 || c.maxAge >= 100 || calculatedAge <= c.maxAge;
@@ -560,7 +636,7 @@ export function RegistrationWizard({
         c.gender === formData.genero;
       return minOk && maxOk && genderOk;
     });
-  }, [categories, calculatedAge, formData.genero]);
+  }, [categoriesForDistance, calculatedAge, formData.genero]);
 
   // ─── Categoría: asignación automática y bloqueada ────────────────
   // Al cambiar la fecha de nacimiento o el género, el sistema recalcula y
@@ -620,6 +696,12 @@ export function RegistrationWizard({
     }
 
     if (step === 2) {
+      // Distancia obligatoria cuando el evento tiene pestañas configuradas
+      if (eventDistances.length > 0 && !formData.distanceId) {
+        newErrors.distanceId = eventDistances.every((d) => d.soldOut)
+          ? "Todas las distancias están agotadas"
+          : "Selecciona una distancia";
+      }
       if (!formData.club) newErrors.club = "Selecciona una opción";
       if (
         formData.club === CLUB_OPCIONES_ESPECIALES[0] &&
@@ -720,6 +802,8 @@ export function RegistrationWizard({
         shirtSize: showShirtSection ? formData.shirtSize : "",
         jerseySize: event.includesJersey ? formData.jerseySize : "",
         category: selectedCategory?.name || "",
+        // Pestaña de distancia elegida (el servidor valida cupo y reglas)
+        distanceId: formData.distanceId || undefined,
         team: finalTeam || "",
         emergencyContact: formData.emergName.trim(),
         emergencyPhone: formData.emergPhone.trim(),
@@ -766,6 +850,7 @@ export function RegistrationWizard({
       setSuccessData({
         registrationId: regId ? String(regId) : undefined,
         categoryName: selectedCategory?.name || "",
+        distanceLabel: selectedDistance?.label || "",
         categoryPrice: selectedCategory?.price ?? event.price,
         shirtSize: showShirtSection ? formData.shirtSize : "",
         jerseySize: event.includesJersey ? formData.jerseySize : "",
@@ -941,6 +1026,14 @@ export function RegistrationWizard({
                   Detalle de la inscripción
                 </p>
                 <div className="space-y-2.5">
+                  {successData.distanceLabel && (
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <span className="shrink-0 text-gray-500">Distancia</span>
+                      <Badge className="bg-red-600 text-white hover:bg-red-600">
+                        {successData.distanceLabel}
+                      </Badge>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-3 text-sm">
                     <span className="shrink-0 text-gray-500">Categoría</span>
                     <Badge className="bg-red-50 text-red-700 hover:bg-red-50">
@@ -989,7 +1082,8 @@ export function RegistrationWizard({
                 <div className="space-y-2.5">
                   <div className="flex justify-between gap-3 text-sm">
                     <span className="shrink-0 text-gray-500">
-                      Inscripción ({successData.categoryName || "categoría"})
+                      Inscripción ({successData.distanceLabel ? `${successData.distanceLabel} · ` : ""}
+                      {successData.categoryName || "categoría"})
                     </span>
                     <span className="font-semibold text-gray-900">
                       ${successData.categoryPrice.toFixed(2)}
@@ -1762,9 +1856,103 @@ function renderStep2({
   event,
 }: Step2Props) {
   const showClubOtro = formData.club === CLUB_OPCIONES_ESPECIALES[0];
+  const dists = event.distances || [];
 
   return (
     <div className="space-y-6">
+      {/* ── Distancia (pestañas del evento) ──
+          Solo aparece cuando el organizador configuró distancias. El
+          corredor elige UNA y TODO lo demás (categoría, precio, cupo)
+          aplica las reglas de ESA pestaña. Agotada = deshabilitada. */}
+      {dists.length > 0 && (
+        <div>
+          <div className="mb-3">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
+              <Route className="size-4 text-red-600" /> Elige tu distancia
+              <RequiredMark />
+            </h3>
+            <p className="text-xs text-gray-500">
+              Cada distancia tiene su propio cupo, precio y categorías.
+            </p>
+          </div>
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+            role="radiogroup"
+            aria-label="Distancia del evento"
+          >
+            {dists.map((d) => {
+              const isSelected = formData.distanceId === d.id;
+              const disabled = !!d.soldOut;
+              const remaining =
+                d.remaining != null
+                  ? d.remaining
+                  : d.maxParticipants > 0
+                    ? Math.max(0, d.maxParticipants - (d.taken || 0))
+                    : null;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  disabled={disabled}
+                  onClick={() => update("distanceId", d.id)}
+                  className={`flex items-center justify-between gap-3 rounded-xl border-2 p-4 text-left transition-all ${
+                    isSelected
+                      ? "border-red-500 bg-red-50 ring-2 ring-red-100"
+                      : disabled
+                        ? "border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed"
+                        : "border-gray-200 bg-white hover:border-gray-300 cursor-pointer"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-base font-bold text-gray-900">
+                        {d.label}
+                      </span>
+                      {d.isRecreativa && (
+                        <span className="text-[10px] font-semibold uppercase text-purple-600 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
+                          Recreativa
+                        </span>
+                      )}
+                      {d.distanceKm != null && (
+                        <span className="text-[11px] text-gray-500">
+                          {d.distanceKm} km
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`mt-1 text-xs font-medium ${
+                        disabled
+                          ? "text-red-600"
+                          : remaining != null
+                            ? "text-emerald-700"
+                            : "text-gray-400"
+                      }`}
+                    >
+                      {disabled
+                        ? "Agotada — cupo completo"
+                        : remaining != null
+                          ? `${remaining} cupo${remaining === 1 ? "" : "s"} disponible${remaining === 1 ? "" : "s"}`
+                          : "Cupo disponible"}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-base font-bold text-red-600">
+                      ${(d.price ?? 0).toFixed(2)}
+                    </p>
+                    <p className="text-[10px] uppercase text-gray-400">USD</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <FieldError message={errors.distanceId} />
+        </div>
+      )}
+
+      <Separator />
+
       {/* Club */}
       <div>
         <Label htmlFor="club" className="mb-1.5 block">

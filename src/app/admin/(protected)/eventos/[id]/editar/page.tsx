@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import EventEditPage from "./EventEditPage";
+import { computeTakenByDistance } from "@/lib/distances";
 
 export default async function EditarEventoPage({
   params,
@@ -15,6 +16,10 @@ export default async function EditarEventoPage({
       categoryList: {
         // Orden manual del organizador (sortOrder) primero; desempate estable
         orderBy: [{ sortOrder: "asc" }, { gender: "asc" }, { minAge: "asc" }],
+      },
+      // Pestañas de distancia (módulo de distancias 1–42 km / recreativa)
+      distances: {
+        orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
       },
     },
   });
@@ -31,6 +36,29 @@ export default async function EditarEventoPage({
     updatedAt: event.updatedAt.toISOString(),
   };
 
+  // Cupos vivos por distancia (mismo criterio que el resto del sistema:
+  // inscripciones directas + vía categorías de la distancia)
+  let takenByDistance = new Map<string, number>();
+  try {
+    const [catRows, regRows] = await Promise.all([
+      db.category.findMany({
+        where: { eventId: id },
+        select: { id: true, distanceId: true },
+      }),
+      db.registration.findMany({
+        where: { eventId: id },
+        select: { distanceId: true, categoryId: true },
+      }),
+    ]);
+    takenByDistance = computeTakenByDistance(
+      regRows,
+      catRows,
+      event.distances.map((d) => d.id)
+    );
+  } catch {
+    takenByDistance = new Map();
+  }
+
   return (
     <EventEditPage
       eventData={eventData as Record<string, unknown>}
@@ -44,6 +72,20 @@ export default async function EditarEventoPage({
         price: cat.price,
         bibStart: cat.bibStart,
         bibEnd: cat.bibEnd,
+        // Pestaña de distancia a la que pertenece (null = general)
+        distanceId: cat.distanceId,
+      }))}
+      distances={event.distances.map((d) => ({
+        id: d.id,
+        label: d.label,
+        distanceKm: d.distanceKm,
+        isRecreativa: d.isRecreativa,
+        maxParticipants: d.maxParticipants,
+        price: d.price,
+        priceBs: d.priceBs,
+        active: d.active,
+        sortOrder: d.sortOrder,
+        taken: takenByDistance.get(d.id) || 0,
       }))}
     />
   );

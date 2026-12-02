@@ -44,6 +44,50 @@ Developer settings → Personal access tokens. Regla vigente: jamás escribir to
 ni en los docs; usarlos SOLO en el comando git push. El token nuevo también quedó en el chat: idealmente
 fine-grained limitado a este repo y rotarlo periódicamente.
 
+== LO ÚLTIMO QUE SE HIZO (2026-12-03 noche — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS 1–42 km + RECREATIVA, E2E 49+26+23 VERDES) ==
+
+Especificación definitiva del organizador para el módulo de creación/edición de eventos,
+implementada COMPLETA y probada (pendiente push en el momento de este bloque):
+
+1. DATOS (migración aditiva idempotente, sin pérdida): tabla nueva EventDistance (label,
+   distanceKm 1–42 NULL si recreativa, isRecreativa, maxParticipants 0=sin límite propio,
+   price, priceBs, sortOrder, active) vía CREATE TABLE IF NOT EXISTS + EXPECTED_COLUMNS;
+   Category.distanceId (NULL = categoría general clásica); Registration.distanceId +
+   distanceLabel (snapshot al inscribirse). Identidad de upsert de categorías ahora incluye
+   la pestaña → la MISMA categoría ("Libre M") vive en 21K y 5K sin chocar. Endpoint
+   POST /api/admin/events/[id]/distances: upsert por id + borrado PROTEGIDO (distancia con
+   inscripciones NO se borra → keptWithRegistrations; sus categorías vuelven a generales).
+   Crear evento con pestañas = una transacción. VERIFICADO EN PRÁCTICA: prod local con BD
+   /tmp VACÍA migró sola al primer request y todo el E2E corrió ahí; BD local con 9 eventos
+   intacta (0 filas tocadas). Entradas nuevas documentadas en BD-MANAGEMENT.md §7.
+
+2. ADMIN (EventFormPage): sección "Distancias del Evento (Pestañas)" con barra de pestañas
+   dinámicas (+ Agregar), badges por pestaña (Agotada / N libres / sin límite / inactiva),
+   panel por pestaña (nombre, km, Recreativa/Caminata, cupo propio, precio USD/Bs, activa)
+   con cupo EN VIVO ("Quedan X de Y (Z tomados)" / "AGOTADA: X/Y cupos tomados"); módulo de
+   categorías con chips "Estás editando las categorías de:" (plantillas/generador/especial
+   insertan SOLO en la pestaña activa; tabla filtrada; drag&drop y ↑/↓ dentro de la pestaña;
+   auto-cálculo y bloques de dorsales por pestaña); columna nueva "Caja kit" en la tabla
+   (Caja 1–99 / Cajas 1–99 y 100–199 — mismo criterio que bibBoxLabel al aprobar); dorsales
+   flexibles por pestaña sin rangos rígidos, unicidad anti-solape a nivel EVENTO. Sin
+   pestañas → modo clásico intacto.
+
+3. PÚBLICO: página del evento con sección "Distancias y Cupos" (tarjetas con precio propio,
+   cupos vivos, badge AGOTADA; API pública expone distances con taken/remaining/soldOut sin
+   datos sensibles); wizard Paso 2 con "Elige tu distancia" (radio-cards, agotada
+   deshabilitada, auto-selección de la primera disponible), categoría asignada SOLO dentro
+   de la pestaña elegida, precio desde la pestaña (fallback generales → sintética con el
+   precio de la distancia para recreativas sin categorías), recibo con DISTANCIA; server-side
+   en register/register-group valida distancia activa + cupo propio (400 "está AGOTADA"),
+   desambigua categorías por pestaña, exige distancia si el evento no tiene categorías
+   generales; mis-inscripciones expone distanceId/distanceLabel.
+
+PRUEBAS: e2e-distancias-api.sh 49/49 (prod local BD recién migrada), e2e-distancias-ui.sh
+26/26 (agent-browser: público AGOTADA, wizard completo con club/pago/waiver + verificación
+BD distanceLabel=5K, admin pestañas + Caja kit), regresión e2e-ventana-api.sh 23/23,
+build producción OK, TypeScript sin errores nuevos (11 preexistentes). Capturas en
+download/distancias-ui-*.png. Scripts E2E guardados en ~/scripts del sandbox (fuera del repo).
+
 == LO ÚLTIMO QUE SE HIZO (2026-12-03 — 3 FUNCIONES OPERATIVAS: DOC BD + COPIA RESEND + AUTOPROGRAMACIÓN, PUSH REALIZADO) ==
 
 El usuario pidió 3 funciones SIN dañar nada: (1) documentar el manejo de BD (Turso/libSQL) verificando

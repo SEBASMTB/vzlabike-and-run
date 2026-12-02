@@ -99,6 +99,20 @@ interface EventData {
   registrationOpensAt?: string | null;
   registrationClosesAt?: string | null;
   registrationForceOpen?: boolean;
+  // Pestañas de distancia (módulo de distancias 1–42 km / recreativa) con
+  // cupos vivos y flag "agotada" por distancia — vacío = modo clásico
+  distances?: Array<{
+    id: string;
+    label: string;
+    distanceKm: number | null;
+    isRecreativa?: boolean;
+    maxParticipants: number;
+    price: number;
+    priceBs?: number;
+    taken?: number;
+    remaining?: number | null;
+    soldOut?: boolean;
+  }>;
 }
 
 interface CategoryOption {
@@ -543,6 +557,90 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                   </div>
                 </div>
               </motion.section>
+
+              {/* Distancias del evento (pestañas) — solo si el organizador
+                  las configuró. Cupos vivos y "Agotada" por distancia. */}
+              {event.distances && event.distances.length > 0 && (
+                <motion.section
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.16 }}
+                >
+                  <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
+                    <Target className="size-5 text-red-500" />
+                    Distancias y Cupos
+                  </h2>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Cada distancia tiene su propio cupo, precio y categorías —
+                    al inscribirte eliges una y el formulario aplica solo sus
+                    reglas.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {event.distances.map((d) => {
+                      const remaining =
+                        d.remaining != null
+                          ? d.remaining
+                          : d.maxParticipants > 0
+                            ? Math.max(0, d.maxParticipants - (d.taken || 0))
+                            : null;
+                      const soldOut = d.soldOut || (remaining != null && remaining <= 0);
+                      return (
+                        <div
+                          key={d.id}
+                          className={`rounded-2xl border p-4 shadow-sm transition-shadow hover:shadow-md ${
+                            soldOut
+                              ? "bg-red-50/60 border-red-200"
+                              : "bg-white border-gray-100"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-bold text-foreground flex items-center gap-2 flex-wrap">
+                                {d.label}
+                                {d.isRecreativa && (
+                                  <span className="text-[10px] font-semibold uppercase text-purple-600 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
+                                    Recreativa
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                {d.distanceKm != null ? `${d.distanceKm} km` : "Caminata / recreativa"}
+                              </p>
+                            </div>
+                            {soldOut ? (
+                              <span className="shrink-0 text-[10px] font-bold uppercase text-white bg-red-600 rounded-full px-2.5 py-1">
+                                Agotada
+                              </span>
+                            ) : (
+                              <p className="shrink-0 text-right">
+                                <span className="text-base font-bold text-red-600">
+                                  ${(d.price ?? 0).toFixed(2)}
+                                </span>
+                                <span className="block text-[10px] uppercase text-gray-400">USD</span>
+                              </p>
+                            )}
+                          </div>
+                          <p
+                            className={`mt-3 text-xs font-medium ${
+                              soldOut
+                                ? "text-red-600"
+                                : remaining != null
+                                  ? "text-emerald-700"
+                                  : "text-gray-400"
+                            }`}
+                          >
+                            {soldOut
+                              ? `Cupo completo (${d.maxParticipants} participantes)`
+                              : remaining != null
+                                ? `${remaining} de ${d.maxParticipants} cupos disponibles`
+                                : "Cupo disponible · sin límite propio"}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </motion.section>
+              )}
 
               {/* Categories — only show if admin explicitly created them */}
               {categories.length > 0 && (

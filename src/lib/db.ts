@@ -255,6 +255,23 @@ CREATE TABLE IF NOT EXISTS "Event" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "Event_slug_key" ON "Event"("slug");
 
+CREATE TABLE IF NOT EXISTS "EventDistance" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "eventId" TEXT NOT NULL,
+    "label" TEXT NOT NULL,
+    "distanceKm" REAL,
+    "isRecreativa" BOOLEAN NOT NULL DEFAULT 0,
+    "maxParticipants" INTEGER NOT NULL DEFAULT 0,
+    "price" REAL NOT NULL DEFAULT 0,
+    "priceBs" REAL NOT NULL DEFAULT 0,
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "active" BOOLEAN NOT NULL DEFAULT 1,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "EventDistance_eventId_idx" ON "EventDistance"("eventId");
+
 CREATE TABLE IF NOT EXISTS "Registration" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "eventId" TEXT NOT NULL,
@@ -334,6 +351,7 @@ CREATE TABLE IF NOT EXISTS "Category" (
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "Category_eventId_idx" ON "Category"("eventId");
+
 
 CREATE TABLE IF NOT EXISTS "Product" (
     "id" TEXT NOT NULL PRIMARY KEY,
@@ -463,6 +481,21 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },
+  // Pestañas de distancia del evento (módulo de distancias 1–42 km / recreativa)
+  EventDistance: {
+    id: 'TEXT NOT NULL PRIMARY KEY',
+    eventId: 'TEXT NOT NULL',
+    label: 'TEXT NOT NULL',
+    distanceKm: 'REAL',
+    isRecreativa: 'BOOLEAN NOT NULL DEFAULT 0',
+    maxParticipants: 'INTEGER NOT NULL DEFAULT 0',
+    price: 'REAL NOT NULL DEFAULT 0',
+    priceBs: 'REAL NOT NULL DEFAULT 0',
+    sortOrder: 'INTEGER NOT NULL DEFAULT 0',
+    active: 'BOOLEAN NOT NULL DEFAULT 1',
+    createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
+    updatedAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
+  },
   Registration: {
     id: 'TEXT NOT NULL PRIMARY KEY',
     eventId: 'TEXT NOT NULL',
@@ -510,6 +543,9 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     paymentProofUrl: 'TEXT',
     rejectReason: "TEXT NOT NULL DEFAULT ''",
     bibBoxLabel: "TEXT NOT NULL DEFAULT ''",
+    // Distancia elegida (módulo de distancias, snapshot al inscribirse)
+    distanceId: 'TEXT',
+    distanceLabel: "TEXT NOT NULL DEFAULT ''",
     updatedAt: 'DATETIME',
   },
   Runner: {
@@ -560,6 +596,9 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     bibEnd: 'INTEGER',
     // Orden manual del organizador (drag & drop / ↑↓ en el panel de categorías)
     sortOrder: 'INTEGER NOT NULL DEFAULT 0',
+    // Pestaña de distancia a la que pertenece (módulo de distancias);
+    // NULL = categoría general del evento (modo clásico, sin distancias)
+    distanceId: 'TEXT',
   },
   Product: {
     id: 'TEXT NOT NULL PRIMARY KEY',

@@ -15,10 +15,27 @@ interface EventEditPageProps {
     price: number;
     bibStart?: number | null;
     bibEnd?: number | null;
+    distanceId?: string | null; // Pestaña de distancia (null = general)
+  }>;
+  distances?: Array<{
+    id: string;
+    label: string;
+    distanceKm: number | null;
+    isRecreativa: boolean;
+    maxParticipants: number;
+    price: number;
+    priceBs: number;
+    active: boolean;
+    sortOrder?: number;
+    taken?: number; // Inscripciones vivas de esta distancia
   }>;
 }
 
-export default function EventEditPage({ eventData, categories }: EventEditPageProps) {
+export default function EventEditPage({
+  eventData,
+  categories,
+  distances,
+}: EventEditPageProps) {
   // Map event data to form data format
   const initialData = {
     title: String(eventData.title || ""),
@@ -73,6 +90,25 @@ export default function EventEditPage({ eventData, categories }: EventEditPagePr
       eventData.registrationForceOpen === 1,
   };
 
+  // Pestañas de distancia guardadas: la KEY de la pestaña es el ID real de BD
+  // (así las categorías existentes enlazan por distanceId sin transformaciones)
+  const initialDistances = (distances || []).map((d, i) => ({
+    key: String(d.id),
+    id: String(d.id),
+    label: String(d.label || ""),
+    km: d.distanceKm != null ? String(d.distanceKm) : "",
+    isRecreativa: Boolean(d.isRecreativa),
+    maxParticipants: String(d.maxParticipants ?? 0),
+    price: String(d.price ?? 0),
+    priceBs: String(d.priceBs ?? 0),
+    active: d.active !== false,
+    taken: Number(d.taken || 0),
+    categoryCount: (distances || []).length
+      ? categories.filter((c) => c.distanceId === d.id).length
+      : 0,
+    sortOrder: d.sortOrder ?? i,
+  }));
+
   const initialCategories = categories.map((cat) => ({
     id: cat.id,
     name: cat.name,
@@ -83,6 +119,8 @@ export default function EventEditPage({ eventData, categories }: EventEditPagePr
     price: String(cat.price),
     bibStart: cat.bibStart != null ? String(cat.bibStart) : "",
     bibEnd: cat.bibEnd != null ? String(cat.bibEnd) : "",
+    // La pestaña de la categoría es su distanceId real ("" = general)
+    distanceKey: cat.distanceId ? String(cat.distanceId) : "",
   }));
 
   return (
@@ -91,6 +129,7 @@ export default function EventEditPage({ eventData, categories }: EventEditPagePr
       eventId={String(eventData.id)}
       initialData={initialData}
       initialCategories={initialCategories}
+      initialDistances={initialDistances}
     />
   );
 }

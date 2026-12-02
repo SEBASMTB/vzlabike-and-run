@@ -20,12 +20,18 @@ import { requireAuth } from "@/lib/auth";
  *     maxAge: number;
  *     gender: string;  // M, F, MIXTO
  *     distanceKm?: number;
+ *     distanceId?: string | null; // Pestaña de distancia (módulo de distancias)
  *     price?: number;
  *     bibStart?: number | null;  // Lote de dorsales: inicio (opcional)
  *     bibEnd?: number | null;    // Lote de dorsales: fin (opcional)
  *     orden?: number;            // Orden manual (visual) → sortOrder
  *   }>
  * }
+ *
+ * La identidad de upsert ahora incluye la pestaña de distancia: la MISMA
+ * categoría (nombre/edad/género) puede existir en DOS distancias distintas
+ * del mismo evento (ej. "Libre M" en 21K y en 42K) sin chocar. Las categorías
+ * generales del evento (sin distanceId) conservan la identidad histórica.
  */
 export async function POST(
   request: NextRequest,
@@ -55,6 +61,15 @@ export async function POST(
       );
     }
 
+    // Solo distancias propias del evento (protección contra ids ajenos)
+    const ownedDistanceIds = new Set(
+      (
+        await db.eventDistance
+          .findMany({ where: { eventId }, select: { id: true } })
+          .catch(() => [])
+      ).map((d) => d.id)
+    );
+
     const cleanBib = (v: unknown): number | null =>
       v != null && Number.isFinite(Number(v)) && Number(v) > 0
         ? Number(v)
@@ -65,7 +80,7 @@ export async function POST(
       const existing = await tx.category.findMany({ where: { eventId } });
       const byIdentity = new Map(
         existing.map((c) => [
-          `${(c.name || "").trim().toUpperCase()}|${c.gender}|${c.minAge}|${c.maxAge}`,
+          `${c.distanceId ?? ""}|${(c.name || "").trim().toUpperCase()}|${c.gender}|${c.minAge}|${c.maxAge}`,
           c,
         ])
       );
@@ -75,7 +90,12 @@ export async function POST(
       let createdCount = 0;
 
       for (const cat of categories) {
-        const key = `${String(cat.name || "").trim().toUpperCase()}|${cat.gender}|${cat.minAge}|${cat.maxAge}`;
+        // distanceId solo se acepta si pertenece al evento; "" = general
+        const distanceId =
+          typeof cat.distanceId === "string" && ownedDistanceIds.has(cat.distanceId)
+            ? cat.distanceId
+            : null;
+        const key = `${distanceId ?? ""}|${String(cat.name || "").trim().toUpperCase()}|${cat.gender}|${cat.minAge}|${cat.maxAge}`;
         const match = byIdentity.get(key);
 
         const data = {
@@ -84,6 +104,7 @@ export async function POST(
           maxAge: cat.maxAge,
           gender: cat.gender || "M",
           distanceKm: cat.distanceKm ?? null,
+          distanceId,
           price: cat.price ?? event.price ?? 0,
           bibStart: cleanBib(cat.bibStart),
           bibEnd: cleanBib(cat.bibEnd),

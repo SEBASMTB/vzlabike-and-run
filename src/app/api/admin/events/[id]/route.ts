@@ -7,6 +7,7 @@ import {
   caracasWallClockToUtc,
   normalizeNotificationEmails,
 } from "@/lib/registration-window";
+import { computeTakenByDistance } from "@/lib/distances";
 
 export async function GET(
   request: NextRequest,
@@ -37,9 +38,41 @@ export async function GET(
       );
     }
 
+    // ── Distancias (pestañas) con cupos vivos por distancia ──
+    let distances: Array<Record<string, unknown>> = [];
+    try {
+      const [distRows, catRows, regs] = await Promise.all([
+        db.eventDistance.findMany({
+          where: { eventId: id },
+          orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
+        }),
+        db.category.findMany({
+          where: { eventId: id },
+          select: { id: true, distanceId: true },
+        }),
+        db.registration.findMany({
+          where: { eventId: id },
+          select: { distanceId: true, categoryId: true },
+        }),
+      ]);
+      const taken = computeTakenByDistance(
+        regs,
+        catRows,
+        distRows.map((d) => d.id)
+      );
+      distances = distRows.map((d) => ({
+        ...d,
+        taken: taken.get(d.id) || 0,
+        categoryCount: catRows.filter((c) => c.distanceId === d.id).length,
+      }));
+    } catch {
+      distances = [];
+    }
+
     return NextResponse.json({
       ...event,
       registrationCount: event._count.registrations,
+      distances,
     });
   } catch {
     return NextResponse.json(

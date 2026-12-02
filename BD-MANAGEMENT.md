@@ -158,3 +158,11 @@ turso db create backup-vzla --from <nombre-bd>   # copia puntual completa
 | 2026-12-03 | Event.notificationEmails | TEXT DEFAULT '' | copia de inscripción al organizador (Resend) |
 | 2026-12-03 | Event.registrationOpensAt / registrationClosesAt | DATETIME NULL | ventana de inscripción autoprogramada |
 | 2026-12-03 | Event.registrationForceOpen | BOOLEAN DEFAULT 0 | forzar apertura manual |
+| 2026-12-03 | **TABLA NUEVA EventDistance** (id, eventId FK→Event ON DELETE CASCADE, label, distanceKm REAL NULL, isRecreativa, maxParticipants, price, priceBs, sortOrder, active) | CREATE TABLE IF NOT EXISTS + índice eventId | pestañas de distancia (módulo de distancias 1–42 km / recreativa) |
+| 2026-12-03 | Category.distanceId | TEXT NULL (FK lógica → EventDistance ON DELETE SET NULL) + índice | categoría por pestaña de distancia (NULL = general del evento) |
+| 2026-12-03 | Registration.distanceId, Registration.distanceLabel | TEXT NULL / TEXT DEFAULT '' | snapshot de la distancia elegida al inscribirse |
+
+**Verificación en práctica (2026-12-03):** server de producción local con BD /tmp VACÍA →
+el auto-init creó `EventDistance` y las columnas nuevas en el primer request, y el E2E
+completo del módulo (49 pruebas API) corrió sobre esa BD recién migrada. En la BD local
+existente (9 eventos / 1 inscripción) la migración fue no-destructiva: 0 filas tocadas.

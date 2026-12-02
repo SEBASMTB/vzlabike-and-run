@@ -1,0 +1,190 @@
+import { db } from "@/lib/db";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth";
+import { validateDistancesPayload, computeTakenByDistance } from "@/lib/distances";
+
+/**
+ * POST /api/admin/events/[id]/distances
+ *
+ * Guarda las PESTAÑAS DE DISTANCIA del evento (módulo definitivo de
+ * creación/edición). SEGURIDAD DE DATOS:
+ *
+ *  - UPSERT POR ID: las filas con `id` propia del evento se ACTUALIZAN
+ *    conservando su ID; las que llegan sin id se CREAN. Nunca se tocan
+ *    inscripciones ni categorías.
+ *  - BORRADO PROTEGIDO: solo se elimina lo que venga explícitamente en
+ *    `deleteIds`, y únicamente si la distancia NO tiene inscripciones
+ *    asociadas (directas o vía sus categorías). Si tiene, se conserva y
+ *    se reporta en `keptWithRegistrations` — jamás se pierde un registro.
+ *  - Las categorías que apuntaban a una distancia eliminada quedan con
+ *    distanceId NULL (vuelven al modo general) — no se borran.
+ *
+ * Body: {
+ *   distances: Array<{ id?, tempKey?, label, distanceKm?, isRecreativa?,
+ *                      maxParticipants?, price?, priceBs?, active?, sortOrder? }>,
+ *   deleteIds?: string[]
+ * }
+ * Respuesta: { distances: [{ id, tempKey, label, ... }], deleted: number,
+ *              keptWithRegistrations: string[] }
+ */
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const authError = requireAuth(request);
+    if (authError) return authError;
+
+    const { id: eventId } = await params;
+    const body = await request.json();
+
+    const event = await db.event.findUnique({ where: { id: eventId } });
+    if (!event) {
+      return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
+    }
+
+    const validation = validateDistancesPayload(body?.distances);
+    if (!validation.ok) {
+      return NextResponse.json({ error: validation.error }, { status: 400 });
+    }
+    const rows = validation.rows || [];
+
+    // IDs actuales del evento (protección contra ids ajenos)
+    const existing = await db.eventDistance.findMany({ where: { eventId } });
+    const ownedIds = new Set(existing.map((d) => d.id));
+
+    const deleteIds: string[] = Array.isArray(body?.deleteIds)
+      ? (body.deleteIds as unknown[]).filter(
+          (v): v is string => typeof v === "string" && ownedIds.has(v)
+        )
+      : [];
+
+    // ── Borrado protegido: solo distancias SIN inscripciones ──
+    const keptWithRegistrations: string[] = [];
+    let deleted = 0;
+    if (deleteIds.length > 0) {
+      const [categories, regs] = await Promise.all([
+        db.category.findMany({
+          where: { eventId, distanceId: { in: deleteIds } },
+          select: { id: true, distanceId: true },
+        }),
+        db.registration.findMany({
+          where: { eventId },
+          select: { distanceId: true, categoryId: true },
+        }),
+      ]);
+      const taken = computeTakenByDistance(regs, categories, deleteIds);
+      const deletable: string[] = [];
+      for (const distId of deleteIds) {
+        if ((taken.get(distId) || 0) > 0) {
+          keptWithRegistrations.push(distId);
+        } else {
+          deletable.push(distId);
+        }
+      }
+      if (deletable.length > 0) {
+        // Las categorías vuelven al modo general (no se pierden)
+        await db.category.updateMany({
+          where: { eventId, distanceId: { in: deletable } },
+          data: { distanceId: null },
+        });
+        deleted = await db.eventDistance
+          .deleteMany({ where: { eventId, id: { in: deletable } } })
+          .then((r) => r.count);
+      }
+    }
+
+    // ── Upsert en transacción (orden = sortOrder del payload) ──
+    const payloadRows = Array.isArray(body?.distances)
+      ? (body.distances as Array<Record<string, unknown>>)
+      : [];
+    const safeEventId = eventId.replace(/'/g, "''");
+
+    const saved = await db.$transaction(async (tx) => {
+      const out: Array<Record<string, unknown>> = [];
+
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const raw = payloadRows[i] || {};
+        const data = {
+          label: row.label,
+          distanceKm: row.distanceKm,
+          isRecreativa: row.isRecreativa,
+          maxParticipants: row.maxParticipants,
+          price: row.price,
+          priceBs: row.priceBs,
+          active: row.active,
+          sortOrder: i,
+        };
+        const rawId = typeof raw.id === "string" ? raw.id : null;
+        const tempKey = typeof raw.tempKey === "string" ? raw.tempKey : null;
+
+        if (rawId && ownedIds.has(rawId)) {
+          const updated = await tx.eventDistance.update({
+            where: { id: rawId },
+            data,
+          });
+          out.push({ ...serializeDistance(updated), tempKey });
+        } else {
+          const created = await tx.eventDistance.create({
+            data: { eventId, ...data },
+          });
+          out.push({ ...serializeDistance(created), tempKey });
+        }
+      }
+
+      return out;
+    });
+
+    // Mantener los sortOrder de distancias fuera del payload detrás de las nuevas
+    if (saved.length > 0) {
+      const savedIdList = saved
+        .map((s) => `'${String((s as { id: string }).id).replace(/'/g, "''")}'`)
+        .join(", ");
+      await db
+        .$executeRawUnsafe(
+          `UPDATE "EventDistance" SET "sortOrder" = ${rows.length} WHERE "eventId" = '${safeEventId}' AND "sortOrder" >= ${rows.length} AND "id" NOT IN (${savedIdList})`
+        )
+        .catch(() => {});
+    }
+
+    return NextResponse.json(
+      {
+        distances: saved,
+        deleted,
+        keptWithRegistrations,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("[API distances] Error:", error);
+    return NextResponse.json(
+      { error: "Error al guardar las distancias", detail: String(error).slice(0, 200) },
+      { status: 500 }
+    );
+  }
+}
+
+function serializeDistance(d: {
+  id: string;
+  label: string;
+  distanceKm: number | null;
+  isRecreativa: boolean;
+  maxParticipants: number;
+  price: number;
+  priceBs: number;
+  active: boolean;
+  sortOrder: number;
+}) {
+  return {
+    id: d.id,
+    label: d.label,
+    distanceKm: d.distanceKm,
+    isRecreativa: d.isRecreativa,
+    maxParticipants: d.maxParticipants,
+    price: d.price,
+    priceBs: d.priceBs,
+    active: d.active,
+    sortOrder: d.sortOrder,
+  };
+}

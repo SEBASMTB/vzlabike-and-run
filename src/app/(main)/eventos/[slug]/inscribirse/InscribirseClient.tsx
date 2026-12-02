@@ -35,6 +35,7 @@ interface RunnerProfile {
 export function InscribirseClient({ slug }: InscribirseClientProps) {
   const [event, setEvent] = useState<any>(null);
   const [categories, setCategories] = useState<any[]>([]);
+  const [distances, setDistances] = useState<any[]>([]);
   const [sessionRunner, setSessionRunner] = useState<RunnerProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -92,13 +93,16 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
           const catRes = await fetch(`/api/events/${slug}/categories`);
           if (catRes.ok) {
             const catData = await catRes.json();
-            // Respuesta: { categories: [...], ageCalcMode, eventDate, source }
+            // Respuesta: { categories: [...], distances: [...], ageCalcMode, eventDate, source }
             const list = Array.isArray(catData)
               ? catData
               : Array.isArray(catData?.categories)
                 ? catData.categories
                 : [];
             setCategories(list);
+            // Pestañas de distancia con cupos VIVOS y flag "agotada" (vacío
+            // = modo clásico sin distancias; el wizard no muestra selector)
+            if (Array.isArray(catData?.distances)) setDistances(catData.distances);
           }
         } catch {
           // Categories are optional
@@ -214,6 +218,13 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     includesJersey: Boolean(event.includesJersey || event.hasJerseyGuide),
     // Cuentas de destino de pago configurables (se muestran solo en el Paso 3)
     paymentAccounts: event.paymentAccounts,
+    // Pestañas de distancia (con cupos vivos y "agotada") — del endpoint de
+    // categorías (fuente fresca) o del evento como respaldo
+    distances: Array.isArray(distances) && distances.length > 0
+      ? distances
+      : Array.isArray(event.distances)
+        ? event.distances
+        : [],
   };
 
   const catList = categories.map((c: any) => ({
@@ -223,6 +234,8 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     minAge: c.minAge || 0,
     maxAge: c.maxAge || 99,
     price: c.price || event.price || 0,
+    // Pestaña de distancia a la que pertenece (null/undefined = general)
+    distanceId: c.distanceId ?? null,
   }));
 
   return (

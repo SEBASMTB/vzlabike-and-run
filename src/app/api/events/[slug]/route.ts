@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
+import { computeTakenByDistance, computeDistanceSlots } from "@/lib/distances";
 
 // Nunca cachear: el evento se edita desde el admin y la web pública debe
 // reflejar los cambios al instante (sin caché de build ni de CDN).
@@ -40,8 +41,53 @@ export async function GET(
     // /api/admin/events/[id].
     const { notificationEmails: _hiddenEmails, ...publicEvent } = event;
 
+    // ── Pestañas de distancia (módulo de distancias 1–42 km / recreativa) ──
+    // Solo activas, con cupos VIVOS por distancia (inscripciones directas +
+    // vía sus categorías) y flag "agotada". Campos 100% públicos: nada de
+    // datos sensibles ni correos del organizador.
+    let distances: Array<Record<string, unknown>> = [];
+    try {
+      const [distRows, catRows, regRows] = await Promise.all([
+        db.eventDistance.findMany({
+          where: { eventId: event.id, active: true },
+          orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
+        }),
+        db.category.findMany({
+          where: { eventId: event.id },
+          select: { id: true, distanceId: true },
+        }),
+        db.registration.findMany({
+          where: { eventId: event.id },
+          select: { distanceId: true, categoryId: true },
+        }),
+      ]);
+      const taken = computeTakenByDistance(
+        regRows,
+        catRows,
+        distRows.map((d) => d.id)
+      );
+      distances = distRows.map((d) => {
+        const slots = computeDistanceSlots(d.maxParticipants, taken.get(d.id) || 0);
+        return {
+          id: d.id,
+          label: d.label,
+          distanceKm: d.distanceKm,
+          isRecreativa: d.isRecreativa,
+          maxParticipants: d.maxParticipants,
+          price: d.price,
+          priceBs: d.priceBs,
+          taken: slots.taken,
+          remaining: slots.remaining,
+          soldOut: slots.soldOut,
+          categoryCount: catRows.filter((c) => c.distanceId === d.id).length,
+        };
+      });
+    } catch {
+      distances = [];
+    }
+
     return NextResponse.json(
-      { ...publicEvent, registrationCount },
+      { ...publicEvent, registrationCount, distances },
       { headers: { "Cache-Control": "no-store, must-revalidate" } }
     );
   } catch {

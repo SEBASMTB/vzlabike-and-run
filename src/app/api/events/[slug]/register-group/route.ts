@@ -5,6 +5,7 @@ import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/user-auth";
+import { computeTakenByDistance } from "@/lib/distances";
 
 interface GroupParticipant {
   firstName: string;
@@ -15,6 +16,8 @@ interface GroupParticipant {
   shirtSize?: string;
   category: string;
   mtbProfile?: string;
+  // Pestaña de distancia elegida (opcional; si falta aplica la global del grupo)
+  distanceId?: string;
 }
 
 export async function POST(
@@ -50,6 +53,7 @@ export async function POST(
       paymentMethod,
       paymentRef,
       waiverAccepted,
+      distanceId: groupDistanceId,
     } = body as {
       participants: GroupParticipant[];
       email: string;
@@ -59,6 +63,9 @@ export async function POST(
       paymentMethod: string;
       paymentRef: string;
       waiverAccepted: boolean;
+      // Distancia global del grupo (opcional; cada participante puede
+      // sobrescribirla con su propio distanceId)
+      distanceId?: string;
     };
 
     // Validate required fields
@@ -132,6 +139,105 @@ export async function POST(
         { error: `No hay suficientes cupos disponibles. Quedan ${Math.max(0, event.maxParticipants - currentCount)} cupos.` },
         { status: 400 }
       );
+    }
+
+    // ── Distancia elegida (módulo de distancias, pestañas 1–42 km / recreativa) ──
+    // Cada participante puede llevar su propia distanceId (o aplica la global
+    // del grupo). Se valida existencia/activa y el cupo PROPIO de cada
+    // distancia para los cupos que el grupo consume en ella.
+    interface DistRow {
+      id: string;
+      label: string;
+      maxParticipants: number;
+      active: boolean;
+    }
+    let distRows: DistRow[] = [];
+    try {
+      distRows = await db.eventDistance.findMany({
+        where: { eventId: event.id },
+        select: { id: true, label: true, maxParticipants: true, active: true },
+      });
+    } catch {
+      distRows = [];
+    }
+
+    const wantedFor = (p: GroupParticipant): string => {
+      if (typeof p.distanceId === "string" && p.distanceId) return p.distanceId;
+      if (typeof groupDistanceId === "string") return groupDistanceId;
+      return "";
+    };
+
+    if (distRows.length > 0) {
+      const wantedIds = Array.from(
+        new Set(participants.map(wantedFor).filter(Boolean))
+      );
+      // Categorías del evento + conteo vivo por distancia (una sola consulta)
+      let takenByDistance = new Map<string, number>();
+      try {
+        const [catRows, regs] = await Promise.all([
+          db.category.findMany({
+            where: { eventId: event.id },
+            select: { id: true, distanceId: true },
+          }),
+          db.registration.findMany({
+            where: { eventId: event.id },
+            select: { distanceId: true, categoryId: true },
+          }),
+        ]);
+        takenByDistance = computeTakenByDistance(
+          regs,
+          catRows,
+          distRows.map((x) => x.id)
+        );
+      } catch {
+        // Sin conteo propio: solo aplica el cupo global del evento
+      }
+
+      for (const w of wantedIds) {
+        const d = distRows.find((x) => x.id === w);
+        if (!d) {
+          return NextResponse.json(
+            { error: "La distancia seleccionada no existe para este evento" },
+            { status: 400 }
+          );
+        }
+        if (!d.active) {
+          return NextResponse.json(
+            { error: `La distancia "${d.label}" no está disponible` },
+            { status: 400 }
+          );
+        }
+        if (d.maxParticipants > 0) {
+          const needed = participants.filter((p) => wantedFor(p) === d.id).length;
+          const taken = takenByDistance.get(d.id) || 0;
+          if (taken + needed > d.maxParticipants) {
+            return NextResponse.json(
+              {
+                error: `La distancia "${d.label}" está AGOTADA (cupo completo: ${d.maxParticipants}). Quedan ${Math.max(0, d.maxParticipants - taken)} cupos y el grupo pide ${needed}.`,
+              },
+              { status: 400 }
+            );
+          }
+        }
+      }
+
+      // Evento con pestañas activas y NINGÚN distanceId → exigir elección
+      // solo si no existen categorías generales (distanceId null)
+      if (wantedIds.length === 0) {
+        try {
+          const generalCount = await db.category.count({
+            where: { eventId: event.id, distanceId: null },
+          });
+          if (generalCount === 0) {
+            return NextResponse.json(
+              { error: "Selecciona una distancia para los participantes" },
+              { status: 400 }
+            );
+          }
+        } catch {
+          // No bloquea el flujo clásico
+        }
+      }
     }
 
     // Check for duplicate cédulas within the group
@@ -222,6 +328,14 @@ export async function POST(
       const latestCount = await db.registration.count({ where: { eventId: event.id } });
       const bibNumber = latestCount + 1;
 
+      // Distancia del participante (snapshot congelado al inscribirse)
+      const pDist = (() => {
+        const w = wantedFor(p);
+        if (!w) return null;
+        const d = distRows.find((x) => x.id === w);
+        return d && d.active ? { id: d.id, label: d.label } : null;
+      })();
+
       const registration = await db.registration.create({
         data: {
           eventId: event.id,
@@ -242,6 +356,8 @@ export async function POST(
           waiverAccepted: waiverAccepted || false,
           status: "pending",
           bibNumber,
+          distanceId: pDist?.id ?? null,
+          distanceLabel: pDist?.label ?? "",
         },
       });
 

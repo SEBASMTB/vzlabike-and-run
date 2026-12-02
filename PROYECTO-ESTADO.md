@@ -1,12 +1,110 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-03 — 3 FUNCIONES OPERATIVAS: DOC BD + COPIA AL CLIENTE POR RESEND + AUTOPROGRAMACIÓN DE INSCRIPCIÓN (America/Caracas)** (commits de esta sesión): `BD-MANAGEMENT.md` nuevo, campo `notificationEmails` por evento (correos separados por coma; sin `RESEND_API_KEY` la inscripción NO falla), ventana `registrationOpensAt/ClosesAt/ForceOpen` con aviso público y bloqueo server-side; 16/16 unitarios + 23/23 API E2E + 13/13 UI E2E. ⚠️ El usuario debe REVOCAR los tokens ANTERIORES en GitHub (siguen activos).
+> Última actualización: **2026-12-03 (noche) — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS (1–42 km + recreativa)**: pestañas dinámicas por distancia con cupo y precio PROPIOS (cupos vivos y "Agotada" por pestaña), categorías independientes por pestaña (misma categoría permitida en DOS distancias; Única Masc/Fem y Recreativa sin categorías incluidas), dorsales flexibles por pestaña con Caja de 100 visible y unicidad a nivel EVENTO, formulario público con selector de distancia (aplica solo las reglas de esa pestaña), validación server-side de cupo por distancia; tabla nueva `EventDistance` + `Category.distanceId` + `Registration.distanceId/distanceLabel` creadas por auto-migración IDEMPOTENTE y no destructiva (verificada sobre BD vacía y sobre la BD local con datos). **49/49 API E2E + 26/26 UI E2E + 23/23 regresión ventana + build producción OK.**
+> Anterior: **2026-12-03 — 3 FUNCIONES OPERATIVAS: DOC BD + COPIA AL CLIENTE POR RESEND + AUTOPROGRAMACIÓN DE INSCRIPCIÓN (America/Caracas)** (commit `fc50389`, en producción): `BD-MANAGEMENT.md` nuevo, campo `notificationEmails` por evento (correos separados por coma; sin `RESEND_API_KEY` la inscripción NO falla), ventana `registrationOpensAt/ClosesAt/ForceOpen` con aviso público y bloqueo server-side; 16/16 unitarios + 23/23 API E2E + 13/13 UI E2E. ⚠️ El usuario debe REVOCAR los tokens ANTERIORES en GitHub (siguen activos).
 > Anterior: **2026-12-02 (housekeeping) — ROTACIÓN DE TOKEN GITHUB** (sin cambios de código): token nuevo verificado (HTTP 200, permiso push), remote `origin` actualizado y refs refrescadas — `origin/main` ya era `dffd3c3`, TODO en producción, cero commits pendientes. ⚠️ El usuario debe REVOCAR el token anterior en GitHub (sigue activo).
 > Anterior: **2026-12-02 (continuación) — VERIFICACIÓN EN PRODUCCIÓN + EDAD ABIERTA "19+"** (commits `5a96e5f`/`654a721`): teclado REAL verificado en producción (flecha derecha mueve la tabla lateralmente, flecha abajo verticalmente — eventos de teclado confiables), tablas Eventos/Inscripciones verificadas (la barra aparece solo cuando hay desborde — con pocas filas la tabla cabe, correcto), barrido de regresión completo verde (401s de seguridad, 10 páginas públicas 200, imagen del evento 200 image/jpeg, anti-caché no-store, teléfono header, gate de sesión en inscribirse). El organizador **ya usó la asignación automática en producción** (bloques de 99: 1, 100, 199, 298…). Pulido: columna Edad ahora muestra "19+" para edad abierta (antes "19-999"; el generador usa 999 como "sin tope").
 > Anterior: **2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE** (commit `ccc96f4`): tabla de categorías con barra lateral/inferior visibles movible con teclado, bloque "Asignar en orden de la tabla" con dorsales por categoría (10…1000 + Otro sin límite), bloques correlativos guardados al instante vía reorder (`lots` aditivo).
 > Anterior: **2026-12-01 (noche) — REVISIÓN DE SEGURIDAD COMPLETA**: 11 puntos débiles corregidos (5 críticos, 6 altos), 32/32 E2E.
 > Mantener siempre actualizado tras cada cambio funcional.
+
+---
+
+## 🆕 SESIÓN 2026-12-03 (noche) — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS (especificación cerrada del organizador)
+
+**Pedido (especificación definitiva, sin toques futuros a esta estructura):** (1) distancias
+1–42 km libres + opción recreativa/caminata, cada una con PESTAÑA independiente;
+(2) por pestaña: cupo y precio propios con cupos en vivo y "Agotada" individual,
+categorías independientes (rangos cada 5/10 años, Libre Masc/Fem, Juvenil, Máster,
+Categoría Única, Recreativa sin categorías) y dorsales flexibles sin rangos rígidos
+con Caja de 100 (1–99, 100–199…) y unicidad por evento; (3) formulario público que
+aplica solo las reglas de la pestaña elegida + autoprogramación + copia al cliente +
+Turso idempotente sin perder datos. (La autoprogramación, la copia por Resend y la
+doc BD ya estaban hechas en `fc50389`; este módulo se integra con ellas.)
+
+### 1) Modelo de datos (migración aditiva, idempotente, sin pérdida)
+
+- **Tabla nueva `EventDistance`**: label, distanceKm (1–42, NULL si recreativa),
+  isRecreativa, maxParticipants (0 = sin límite propio), price, priceBs, sortOrder,
+  active + FK CASCADE a Event. Creada por el auto-init (`CREATE TABLE IF NOT EXISTS`
+  + `EXPECTED_COLUMNS`).
+- **`Category.distanceId`** (NULL = categoría general/clásica) y
+  **`Registration.distanceId` + `distanceLabel`** (snapshot congelado al inscribirse).
+- **Identidad de upsert de categorías incluye la pestaña**: la MISMA categoría
+  ("Libre M") puede existir en 21K y en 5K sin chocar.
+- Endpoint `POST /api/admin/events/[id]/distances`: UPSERT por id + BORRADO
+  PROTEGIDO (una distancia con inscripciones NO se borra; se reporta en
+  `keptWithRegistrations`; sus categorías vuelven a generales — jamás se pierde
+  un registro). Validación: label único, km 1–42 (opcional solo en recreativa).
+- Crear evento con pestañas = UNA transacción (evento + distancias).
+- Verificado en práctica: BD /tmp VACÍA (prod local) migró sola en el primer request
+  y todo el E2E corrió sobre ella; BD local con datos intacta (0 filas tocadas).
+
+### 2) Panel admin (crear/editar evento)
+
+- Nueva sección **"Distancias del Evento (Pestañas)"**: barra de pestañas dinámicas
+  (+ Agregar distancia), cada pestaña con badge de estado ("Agotada", "N libres",
+  "sin límite", "inactiva"), panel con Nombre visible, km, Recreativa/Caminata,
+  Cupo propio, Precio USD y Bs, Activa, cupo EN VIVO ("Quedan X de Y (Z tomados)"
+  o "AGOTADA: X/Y cupos tomados"), Quitar distancia (avisa si tiene inscripciones).
+- **Módulo de categorías por pestaña**: chips "Estás editando las categorías de:"
+  (21K, 5K, General) con conteo; plantillas/generador/agregar especial insertan en
+  la pestaña ACTIVA sin tocar las demás; tabla filtrada por pestaña; drag & drop
+  y ↑/↓ reordenan DENTRO de la pestaña; auto-cálculo y asignación por bloques
+  operan sobre la pestaña activa (el orden global persiste coherente).
+- **Caja de 100 visible**: columna nueva "Caja kit" en la tabla de categorías —
+  muestra la caja física del lote ("Caja 1–99", o "Cajas 1–99 y 100–199" si cruza),
+  mismo criterio que el dorsal impreso al aprobar (`bibBoxLabel`, tamaño
+  configurable 100/150). Los dorsales siguen siendo flexibles: sin rangos rígidos,
+  se empieza donde se quiera por pestaña; validación anti-solape a nivel EVENTO.
+- Sin pestañas el evento funciona 100% como siempre (modo clásico).
+
+### 3) Público (detalle + wizard)
+
+- Página del evento: sección **"Distancias y Cupos"** con tarjetas por distancia
+  (km, precio propio, cupos vivos, badge AGOTADA). API pública expone `distances`
+  con taken/remaining/soldOut (sin datos sensibles).
+- Wizard Paso 2: **"Elige tu distancia"** (radio-cards con precio, cupos restantes
+  y "Agotada — cupo completo" deshabilitada); auto-selección de la primera
+  disponible; la categoría se asigna SOLO entre las categorías de ESA pestaña y
+  el precio sale de esa pestaña (fallback: generales → sintética con el precio de
+  la distancia, para recreativas sin categorías); recibo muestra la DISTANCIA.
+- Server-side reforzado en `register` y `register-group`: distancia válida y
+  activa, cupo PROPIO por distancia (además del global), "Libre M" en dos
+  distancias se desambigua por pestaña, sin distanceId en evento solo-distancias
+  → 400 con mensaje claro, distanceId inexistente → 400, cupo agotado → 400
+  "La distancia X está AGOTADA". `mis-inscripciones` ahora expone distanceId/
+  distanceLabel. Sin pestañas → todo idéntico a antes (compatibilidad total).
+
+### Pruebas (todas verdes)
+
+- **API E2E** `e2e-distancias-api.sh` (producción local, BD /tmp recién migrada):
+  **49/49** — creación con pestañas, cupos vivos, categorías por pestaña (misma
+  categoría en 2 distancias), registro por distancia, AGOTADA por pestaña, reglas
+  (sin distancia/distancia inexistente), snapshot distanceId/label, dorsales por
+  lote + Caja de 100 al aprobar, upsert/borrado protegido, validaciones (km 1–42,
+  labels repetidos), seguridad 401, regresión clásica sin distancias.
+- **UI E2E** `e2e-distancias-ui.sh` (agent-browser, dev + BD local): **26/26** —
+  tarjetas públicas con AGOTADA, wizard (selector, categoría por pestaña, precio),
+  inscripción COMPLETA por UI (club→Independiente, pago, waiver) con verificación
+  en BD (distanceLabel=5K), admin (pestañas, cupo en vivo, chips de categorías,
+  columna Caja kit). Capturas en `download/distancias-ui-*.png`.
+- **Regresión** `e2e-ventana-api.sh`: **23/23** (ventana, Resend, LA RUTA).
+- **Build producción** OK; TypeScript sin errores nuevos (11 preexistentes).
+
+### Archivos
+
+- Nuevos: `src/lib/distances.ts`, `src/app/api/admin/events/[id]/distances/route.ts`,
+  scripts `e2e-distancias-api.sh` / `e2e-distancias-ui.sh` (en ~/scripts del sandbox).
+- Modificados: `prisma/schema.prisma`, `src/lib/db.ts` (DDL/EXPECTED_COLUMNS),
+  `src/app/api/events/route.ts` (POST con distancias), `src/app/api/events/[slug]/
+  route.ts` + `categories/route.ts` (distancias públicas), `register/route.ts`,
+  `register-group/route.ts`, `mis-inscripciones/route.ts`, `categories/bulk/route.ts`
+  (identidad con pestaña), `EventFormPage.tsx` (pestañas + Caja kit), `EventEditPage.tsx`
+  + `editar/page.tsx` (carga distancias + cupos vivos), `EventDetailPage.tsx`
+  (sección Distancias y Cupos), `InscribirseClient.tsx` + `RegistrationWizard.tsx`
+  (selector de distancia), `BD-MANAGEMENT.md` (historial de migración).
 
 ---
 

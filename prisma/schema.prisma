@@ -152,8 +152,38 @@ model Event {
   // --- Relaciones ---
   registrations Registration[]
   categoryList  Category[]
+  distances     EventDistance[]
   products      Product[]
   paymentRecords PaymentRecord[]
+}
+
+/// Distancia del Evento — Pestaña independiente en la creación/edición.
+/// Cada distancia (1–42 km, o recreativa/caminata) tiene su propio cupo,
+/// precio y categorías. Sin filas → el evento usa el modo clásico
+/// (categorías globales del evento, compatibilidad 100% con lo existente).
+model EventDistance {
+  id      String @id @default(cuid())
+  eventId String
+  event   Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  // --- Definición ---
+  label        String  // "21K", "5K", "Caminata 3K"… (visible al público)
+  distanceKm   Float?  // 1–42 km; null si recreativa sin km definido
+  isRecreativa Boolean @default(false) // Recreativa / caminata
+
+  // --- Cupo y precio PROPIOS de esta pestaña ---
+  maxParticipants Int   @default(0) // 0 = sin límite propio (solo aplica el global)
+  price           Float @default(0) // Precio por defecto de la distancia
+  priceBs         Float @default(0) // Referencia Bs de la distancia
+
+  // --- Orden de las pestañas y estado ---
+  sortOrder Int     @default(0)
+  active    Boolean @default(true)
+
+  // --- Relaciones ---
+  categories Category[]
+
+  @@index([eventId])
 }
 
 /// Categoría de Competencia — Normalizada con rangos de edad y género
@@ -170,6 +200,11 @@ model Category {
   gender    String  // 'M', 'F', 'MIXTO'
   distanceKm Float? // Distancia en km (null si es misma para todos)
 
+  // --- Pestaña de distancia a la que pertenece (módulo de distancias) ---
+  // null = categoría general del evento (modo clásico, sin distancias)
+  distanceId String?
+  distance   EventDistance? @relation(fields: [distanceId], references: [id], onDelete: SetNull)
+
   // --- Precio ---
   price    Float   @default(0)  // Precio de inscripción para esta categoría
 
@@ -184,6 +219,7 @@ model Category {
   registrations Registration[]
 
   @@index([eventId])
+  @@index([distanceId])
 }
 
 /// Inscripción — Registro de un Runner en un Event bajo una Category
@@ -208,6 +244,10 @@ model Registration {
   jerseySize               String?  // Talla del maillot/jersey (Ajuste FIT) si el evento lo incluye
   hasShirt                 Boolean  @default(true)
   federationLicenseNumber  String?  // Licencia federativa si requiresFederationLicense
+
+  // --- Distancia elegida (módulo de distancias, snapshot) ---
+  distanceId    String?
+  distanceLabel String  @default("") // Ej. "21K" — congelado al inscribirse
 
   // --- Tipo de Inscripción ---
   registrationType  String  @default("self") // self | other

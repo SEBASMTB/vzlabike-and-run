@@ -72,6 +72,9 @@ export async function GET(request: NextRequest) {
       paymentMethod: true,
       paymentRef: true,
       rejectReason: true,
+      // Distancia elegida (módulo de distancias, snapshot al inscribirse)
+      distanceId: true,
+      distanceLabel: true,
       event: {
         select: {
           title: true,
@@ -113,6 +116,9 @@ export async function GET(request: NextRequest) {
     paymentMethod: r.paymentMethod,
     paymentRef: r.paymentRef,
     rejectReason: r.status === "REJECTED" ? r.rejectReason : "",
+    // Distancia (pestaña) elegida al inscribirse
+    distanceId: r.distanceId,
+    distanceLabel: r.distanceLabel,
     event: r.event,
   });
 
