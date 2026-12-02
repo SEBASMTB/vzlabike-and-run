@@ -52,6 +52,22 @@ const categoryGradients: Record<string, string> = {
   MTB: "from-amber-500 to-yellow-500",
 };
 
+/**
+ * Etiqueta de categoría para las tarjetas: el modelo Event NO tiene columna
+ * `category` (solo sportType) y la lista pública /api/events no la envía —
+ * sin esto el Badge de la tarjeta sale VACÍO. Deriva la etiqueta del
+ * sportType; fallback "Carrera" (el rojo de marca).
+ */
+export function sportTypeToCategory(
+  sportType?: string | null
+): string {
+  const s = String(sportType || "").toLowerCase();
+  if (s === "mtb" || s === "cycling") return "MTB";
+  if (s === "triathlon" || s === "triatlon") return "Triatlón";
+  if (s === "virtual") return "Virtual";
+  return "Carrera"; // running, trail y cualquier otro
+}
+
 function formatDate(dateStr: string): string {
   return formatEventDate(dateStr, {
     day: "numeric",

@@ -6,7 +6,7 @@ import { CalendarDays, ArrowRight, Flame } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { SectionHeading } from "./SectionHeading";
-import { EventCard, type EventCardProps } from "./EventCard";
+import { EventCard, sportTypeToCategory, type EventCardProps } from "./EventCard";
 
 export function EventsSection() {
   const [events, setEvents] = useState<EventCardProps[]>([]);
@@ -25,6 +25,9 @@ export function EventsSection() {
             (e: Record<string, unknown>) =>
               ({
                 ...e,
+                // El modelo Event no tiene columna `category` (solo sportType):
+                // derivar la etiqueta evita el Badge vacío en la tarjeta.
+                category: sportTypeToCategory(e.sportType as string),
                 hasImage: Boolean(e.hasImage),
                 imageVersion:
                   typeof e.updatedAt === "string"

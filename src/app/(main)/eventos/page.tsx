@@ -26,6 +26,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { CountdownTimer } from "@/components/CountdownTimer";
+import { sportTypeToCategory } from "@/components/EventCard";
 
 // ============================================================
 // Types
@@ -47,6 +48,12 @@ interface EventData {
   maxParticipants: number;
   _count?: { registrations: number };
   registrationCount?: number;
+  /** La lista pública NO envía las imágenes base64 por peso (2.3MB → ~50KB);
+      marca hasImage=1 y la imagen la sirve /api/events/[slug]/image
+      (mismo mecanismo que la tarjeta de la portada). */
+  hasImage?: boolean | number;
+  /** updatedAt del evento para invalidar la caché de la imagen al editarla */
+  imageVersion?: string;
 }
 
 // ============================================================
@@ -96,6 +103,17 @@ function EventListCard({ event }: { event: EventData }) {
   const colorClass =
     categoryColors[event.category] || "bg-red-100 text-red-700";
   const status = getEventStatus(event.date);
+  // Imagen de la tarjeta: prop directa (base64, si algún día la lista la
+  // trae) o, si la lista marcó hasImage, el endpoint dedicado con versión
+  // para invalidar caché; sin imagen → degradado de la categoría.
+  const inlineImage = event.bannerImage || event.imageUrl;
+  const cardImageSrc = inlineImage
+    ? inlineImage
+    : event.hasImage
+    ? `/api/events/${event.slug}/image?v=${encodeURIComponent(
+        event.imageVersion || ""
+      )}`
+    : null;
 
   return (
     <motion.div
@@ -106,9 +124,9 @@ function EventListCard({ event }: { event: EventData }) {
       <Link href={`/eventos/${event.slug}`} className="block">
         {/* Image Header */}
         <div className="relative h-48 overflow-hidden">
-          {event.bannerImage || event.imageUrl ? (
+          {cardImageSrc ? (
             <img
-              src={event.bannerImage || event.imageUrl}
+              src={cardImageSrc}
               alt={event.title}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
             />
@@ -213,7 +231,25 @@ export default function EventosPage() {
       const res = await fetch("/api/events");
       if (res.ok) {
         const data = await res.json();
-        setEvents(data);
+        // Mapear el flag hasImage (0/1 del SQL) y la versión de la imagen
+        // (updatedAt) para que la tarjeta sirva /api/events/[slug]/image
+        // con caché invalidable tras editar el evento en el admin.
+        setEvents(
+          (data as Array<Record<string, unknown>>).map(
+            (e) =>
+              ({
+                ...e,
+                // El modelo Event no tiene columna `category` (solo sportType):
+                // derivar la etiqueta evita el Badge vacío en la tarjeta.
+                category: sportTypeToCategory(e.sportType as string),
+                hasImage: Boolean(e.hasImage),
+                imageVersion:
+                  typeof e.updatedAt === "string"
+                    ? e.updatedAt
+                    : String(e.updatedAt ?? ""),
+              }) as unknown as EventData
+          )
+        );
       }
     } catch {
       // Silently handle

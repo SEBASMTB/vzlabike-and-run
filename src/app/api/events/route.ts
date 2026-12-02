@@ -37,8 +37,8 @@ export async function GET(request: NextRequest) {
                 hasShirtOption, shirtPrice, categoryInterval, ageCalcMode,
                 organizer, maxParticipants, requiresFederationLicense,
                 (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
-                (CASE WHEN COALESCE(imageUrl,'') != '' OR COALESCE(bannerImage,'') != ''
-                      OR COALESCE(bannerHorizontalUrl,'') != '' THEN 1 ELSE 0 END) AS hasImage,
+                (CASE WHEN COALESCE(imageUrl,'') LIKE 'data:%' OR COALESCE(bannerImage,'') LIKE 'data:%'
+                      OR COALESCE(bannerHorizontalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasImage,
                 createdAt, updatedAt
          FROM Event
          ORDER BY date ASC`
@@ -72,8 +72,8 @@ export async function GET(request: NextRequest) {
               hasShirtOption, shirtPrice, categoryInterval, ageCalcMode,
               organizer, maxParticipants, requiresFederationLicense,
               (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
-              (CASE WHEN COALESCE(imageUrl,'') != '' OR COALESCE(bannerImage,'') != ''
-                    OR COALESCE(bannerHorizontalUrl,'') != '' THEN 1 ELSE 0 END) AS hasImage,
+              (CASE WHEN COALESCE(imageUrl,'') LIKE 'data:%' OR COALESCE(bannerImage,'') LIKE 'data:%'
+                    OR COALESCE(bannerHorizontalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasImage,
               createdAt, updatedAt
        FROM Event
        ORDER BY date ASC`
