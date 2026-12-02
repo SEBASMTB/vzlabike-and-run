@@ -1,10 +1,30 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-02 (continuación) — VERIFICACIÓN EN PRODUCCIÓN + EDAD ABIERTA "19+"** (commits `5a96e5f`/`654a721`): teclado REAL verificado en producción (flecha derecha mueve la tabla lateralmente, flecha abajo verticalmente — eventos de teclado confiables), tablas Eventos/Inscripciones verificadas (la barra aparece solo cuando hay desborde — con pocas filas la tabla cabe, correcto), barrido de regresión completo verde (401s de seguridad, 10 páginas públicas 200, imagen del evento 200 image/jpeg, anti-caché no-store, teléfono header, gate de sesión en inscribirse). El organizador **ya usó la asignación automática en producción** (bloques de 99: 1, 100, 199, 298…). Pulido: columna Edad ahora muestra "19+" para edad abierta (antes "19-999"; el generador usa 999 como "sin tope").
+> Última actualización: **2026-12-02 (housekeeping) — ROTACIÓN DE TOKEN GITHUB** (sin cambios de código): token nuevo verificado (HTTP 200, permiso push), remote `origin` actualizado y refs refrescadas — `origin/main` ya era `dffd3c3`, TODO en producción, cero commits pendientes. ⚠️ El usuario debe REVOCAR el token anterior en GitHub (sigue activo).
+> Anterior: **2026-12-02 (continuación) — VERIFICACIÓN EN PRODUCCIÓN + EDAD ABIERTA "19+"** (commits `5a96e5f`/`654a721`): teclado REAL verificado en producción (flecha derecha mueve la tabla lateralmente, flecha abajo verticalmente — eventos de teclado confiables), tablas Eventos/Inscripciones verificadas (la barra aparece solo cuando hay desborde — con pocas filas la tabla cabe, correcto), barrido de regresión completo verde (401s de seguridad, 10 páginas públicas 200, imagen del evento 200 image/jpeg, anti-caché no-store, teléfono header, gate de sesión en inscribirse). El organizador **ya usó la asignación automática en producción** (bloques de 99: 1, 100, 199, 298…). Pulido: columna Edad ahora muestra "19+" para edad abierta (antes "19-999"; el generador usa 999 como "sin tope").
 > Anterior: **2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE** (commit `ccc96f4`): tabla de categorías con barra lateral/inferior visibles movible con teclado, bloque "Asignar en orden de la tabla" con dorsales por categoría (10…1000 + Otro sin límite), bloques correlativos guardados al instante vía reorder (`lots` aditivo).
 > Anterior: **2026-12-01 (noche) — REVISIÓN DE SEGURIDAD COMPLETA**: 11 puntos débiles corregidos (5 críticos, 6 altos), 32/32 E2E.
 > Mantener siempre actualizado tras cada cambio funcional.
+
+---
+
+## 🆕 SESIÓN 2026-12-02 (housekeeping) — ROTACIÓN DE TOKEN GITHUB (sin cambios de código)
+
+**Mantenimiento de credenciales; código y BD intactos:**
+
+- El usuario pasó un token de GitHub NUEVO tras el aviso de exposición en el chat (regla: jamás
+  escribir tokens en archivos del repo ni en estos docs; usarlos SOLO en el comando `git push`).
+- Verificado con la API de GitHub: HTTP 200 con permiso `push` sobre `SEBASMTB/vzlabike-and-run`
+  (repo público, rama `main`).
+- Remote `origin` actualizado con el token nuevo + `fetch` OK (`d9f40d2..dffd3c3`). El "ahead 3" que
+  mostraba `git status` era un ref de rastreo viejo (los push previos vía URL ad-hoc no actualizaban
+  `origin/main`): el estado real ya era `dffd3c3` — los fixes de edad "19+" (`5a96e5f`/`654a721`) y su
+  verificación (`dffd3c3`) YA estaban en producción; working tree limpio, cero commits pendientes.
+- Push de esta documentación validado con el token nuevo.
+- ⚠️ **Pendiente del usuario:** REVOCAR el token ANTERIOR en GitHub → Settings → Developer settings →
+  Personal access tokens (sigue activo, HTTP 200). El token nuevo también quedó expuesto en el chat;
+  idealmente usar un fine-grained token limitado a este repo y rotarlo periódicamente.
 
 ---
 

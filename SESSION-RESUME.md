@@ -32,6 +32,18 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
+== LO ÚLTIMO QUE SE HIZO (2026-12-02 housekeeping — ROTACIÓN DE TOKEN GITHUB, sin cambios de código) ==
+
+El usuario pasó un token de GitHub NUEVO tras el aviso de exposición en el chat. Verificado vía API:
+HTTP 200 con permiso push sobre SEBASMTB/vzlabike-and-run (repo público, rama main). Remote origin
+actualizado con el token nuevo + fetch OK (refs refrescadas d9f40d2..dffd3c3): el "ahead 3" era un ref
+de rastreo viejo — origin/main real ya era dffd3c3, SIN commits pendientes ni cambios sin commit
+(working tree limpio). Push de la documentación validado con el token nuevo.
+⚠️ PENDIENTE DEL USUARIO: el token ANTERIOR sigue ACTIVO (HTTP 200) — revocarlo en GitHub → Settings →
+Developer settings → Personal access tokens. Regla vigente: jamás escribir tokens en archivos del repo
+ni en los docs; usarlos SOLO en el comando git push. El token nuevo también quedó en el chat: idealmente
+fine-grained limitado a este repo y rotarlo periódicamente.
+
 == LO ÚLTIMO QUE SE HIZO (2026-12-02 continuación — VERIFICACIÓN EN PRODUCCIÓN + EDAD "19+", commits 5a96e5f y 654a721, PUSH REALIZADO) ==
 
 Tras ccc96f4 el usuario pidió "continua". Se verificó EN PRODUCCIÓN con teclado real (CDP): ArrowRight
