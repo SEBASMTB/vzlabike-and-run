@@ -1,6 +1,7 @@
 "use client";
 
 import EventFormPage from "../../nuevo/EventFormPage";
+import { utcToCaracasDatetimeLocal } from "@/lib/registration-window";
 
 interface EventEditPageProps {
   eventData: Record<string, unknown>;
@@ -58,6 +59,18 @@ export default function EventEditPage({ eventData, categories }: EventEditPagePr
     bibBoxSize: String(eventData.bibBoxSize ?? 100),
     includesJersey:
       Boolean(eventData.includesJersey) || Boolean(eventData.hasJerseyGuide),
+    // Copia de inscripción al correo del cliente/organizador (Resend)
+    notificationEmails: String(eventData.notificationEmails || ""),
+    // Ventana de inscripción: UTC guardado → datetime-local hora Caracas
+    registrationOpensAt: utcToCaracasDatetimeLocal(
+      eventData.registrationOpensAt as string | Date | null | undefined
+    ),
+    registrationClosesAt: utcToCaracasDatetimeLocal(
+      eventData.registrationClosesAt as string | Date | null | undefined
+    ),
+    registrationForceOpen:
+      Boolean(eventData.registrationForceOpen) ||
+      eventData.registrationForceOpen === 1,
   };
 
   const initialCategories = categories.map((cat) => ({

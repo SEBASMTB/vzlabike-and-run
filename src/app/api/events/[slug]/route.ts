@@ -35,8 +35,13 @@ export async function GET(
       registrationCount = 0;
     }
 
+    // Seguridad: los correos del cliente/organizador (notificationEmails)
+    // JAMÁS se exponen por la API pública; solo el admin los lee vía
+    // /api/admin/events/[id].
+    const { notificationEmails: _hiddenEmails, ...publicEvent } = event;
+
     return NextResponse.json(
-      { ...event, registrationCount },
+      { ...publicEvent, registrationCount },
       { headers: { "Cache-Control": "no-store, must-revalidate" } }
     );
   } catch {

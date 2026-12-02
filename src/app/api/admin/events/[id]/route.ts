@@ -3,6 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { invalidateEventsCache } from "@/lib/events-cache";
 import { normalizeEventDate } from "@/lib/date-utils";
+import {
+  caracasWallClockToUtc,
+  normalizeNotificationEmails,
+} from "@/lib/registration-window";
 
 export async function GET(
   request: NextRequest,
@@ -98,17 +102,43 @@ export async function PUT(
       bibBoxSize: "bibBoxSize",
       includesJersey: "includesJersey",
       hasJerseyGuide: "hasJerseyGuide",
+      // Copia de inscripción al correo del cliente/organizador (Resend)
+      notificationEmails: "notificationEmails",
+      // Ventana de inscripción: apertura manual (forzar) — booleano 0/1
+      registrationForceOpen: "registrationForceOpen",
     };
 
     for (const [key, col] of Object.entries(fieldMap)) {
       if (body[key] !== undefined) {
-        fields.push(`"${col}" = ?`);
         let val = body[key];
+        // notificationEmails se normaliza (valida formato, deduplica)
+        if (key === "notificationEmails") {
+          val = normalizeNotificationEmails(String(val || ""));
+        }
+        fields.push(`"${col}" = ?`);
         // Convert booleans to 0/1 for SQLite
         if (typeof val === "boolean") val = val ? 1 : 0;
         // Convert numbers to ensure they're not BigInt
         if (typeof val === "number") val = Number(val);
         values.push(val);
+      }
+    }
+
+    // Ventana de inscripción (autoprogramación, hora America/Caracas):
+    // el admin escribe hora local Caracas → se guarda en UTC (ISO).
+    // Vacío/inválido → NULL = sin límite (inscripción siempre abierta).
+    // El sentinel `values.push(null)` mantiene los índices fields/values
+    // alineados: los fragments "= NULL" no consumen placeholder "?".
+    for (const key of ["registrationOpensAt", "registrationClosesAt"] as const) {
+      if (body[key] !== undefined) {
+        const parsed = caracasWallClockToUtc(String(body[key] || ""));
+        if (parsed) {
+          fields.push(`"${key}" = ?`);
+          values.push(parsed.toISOString());
+        } else {
+          fields.push(`"${key}" = NULL`);
+          values.push(null);
+        }
       }
     }
 
@@ -130,8 +160,14 @@ export async function PUT(
 
     if (fields.length > 0) {
       // Use string interpolation (libSQL adapter doesn't support params)
+      // Fragmentos sin "?" (p. ej. "registrationOpensAt" = NULL) se usan
+      // tal cual; cada field tiene su value paralelo (sentinel si no aplica).
       const setClause = fields
-        .map((f, i) => `${f.replace("?", `'${String(values[i]).replace(/'/g, "''")}'`)}`)
+        .map((f, i) =>
+          f.includes("?")
+            ? f.replace("?", `'${String(values[i]).replace(/'/g, "''")}'`)
+            : f
+        )
         .join(", ");
       await db.$executeRawUnsafe(
         `UPDATE Event SET ${setClause} WHERE id = '${safeId}'`

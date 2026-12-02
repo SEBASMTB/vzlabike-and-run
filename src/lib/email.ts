@@ -688,3 +688,241 @@ export async function sendRejectionEmail(
     return { sent: false, error: String(error).slice(0, 200) };
   }
 }
+
+// ============================================================
+// COPIA DE INSCRIPCIÓN AL CLIENTE / ORGANIZADOR (tipo Gravity Forms)
+// ============================================================
+
+interface OrganizerNotificationData {
+  eventTitle: string;
+  eventDate?: string | null;
+  eventLocation?: string | null;
+  eventDistance?: string | null;
+  /** Correos destino separados por coma (configurados en el evento) */
+  notificationEmails: string;
+  /** true si la inscripción vino del flujo grupal */
+  isGroup?: boolean;
+  /** Nombre del responsable (flujo grupal) */
+  responsibleName?: string;
+  participants: Array<{
+    firstName: string;
+    lastName: string;
+    idNumber?: string;
+    email?: string;
+    phone?: string;
+    gender?: string;
+    dateOfBirth?: string;
+    shirtSize?: string;
+    jerseySize?: string;
+    category?: string;
+    team?: string;
+    estado?: string;
+    ciudad?: string;
+    paymentMethod?: string;
+    paymentRef?: string;
+    totalAmount?: number;
+    totalAmountBs?: number;
+    registrationType?: string;
+  }>;
+}
+
+function generateOrganizerHTML(data: OrganizerNotificationData): string {
+  const formattedDate = data.eventDate
+    ? formatEventDate(data.eventDate, {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      })
+    : "";
+
+  const paymentLabels: Record<string, string> = {
+    binance: "Binance (USDT)",
+    zelle: "Zelle",
+    pago_movil: "Pago Móvil",
+    transferencia: "Transferencia Bancaria",
+    efectivo: "Efectivo",
+  };
+
+  const rows = data.participants
+    .map(
+      (p) => `
+      <tr>
+        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#111;">${p.firstName} ${p.lastName}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.idNumber || "-"}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.category || "-"}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.shirtSize || "-"}${p.jerseySize ? ` / Jersey ${p.jerseySize}` : ""}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.phone || p.email || "-"}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${paymentLabels[p.paymentMethod || ""] || p.paymentMethod || "-"}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.paymentRef || "-"}</td>
+      </tr>`
+    )
+    .join("");
+
+  const totalUsd = data.participants.reduce(
+    (acc, p) => acc + (typeof p.totalAmount === "number" ? p.totalAmount : 0),
+    0
+  );
+  const totalBs = data.participants.reduce(
+    (acc, p) => acc + (typeof p.totalAmountBs === "number" ? p.totalAmountBs : 0),
+    0
+  );
+
+  return `
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nueva Inscripción - ${data.eventTitle}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f5f5f5; padding: 40px 20px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.08);">
+
+          <!-- Header Banner -->
+          <tr>
+            <td style="background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); padding: 30px 40px; text-align: center;">
+              <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: bold;">
+                Nueva inscripción recibida
+              </h1>
+              <p style="margin: 8px 0 0 0; color: rgba(255,255,255,0.75); font-size: 14px;">
+                Copia para el organizador — ${data.eventTitle}
+              </p>
+            </td>
+          </tr>
+
+          <!-- Resumen del evento -->
+          <tr>
+            <td style="padding: 24px 40px 8px 40px;">
+              <table role="presentation" width="100%" style="background-color:#f8f9fa;border-radius:8px;">
+                <tr>
+                  <td style="padding: 14px 18px; font-size: 14px; color: #333;">
+                    <strong>Evento:</strong> ${data.eventTitle}<br>
+                    ${formattedDate ? `<strong>Fecha:</strong> ${formattedDate}<br>` : ""}
+                    ${data.eventLocation ? `<strong>Lugar:</strong> ${data.eventLocation}<br>` : ""}
+                    ${data.eventDistance ? `<strong>Distancia:</strong> ${data.eventDistance}<br>` : ""}
+                    ${data.isGroup ? `<strong>Tipo:</strong> Inscripción grupal (${data.participants.length} participantes)${data.responsibleName ? ` — Responsable: ${data.responsibleName}` : ""}` : ""}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Tabla de participantes -->
+          <tr>
+            <td style="padding: 16px 40px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #eee;border-radius:6px;overflow:hidden;">
+                <tr style="background-color:#1a1a2e;">
+                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Atleta</th>
+                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Cédula</th>
+                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Categoría</th>
+                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Talla</th>
+                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Contacto</th>
+                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Pago</th>
+                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Ref.</th>
+                </tr>
+                ${rows}
+              </table>
+            </td>
+          </tr>
+
+          <!-- Totales -->
+          ${totalUsd > 0 || totalBs > 0 ? `
+          <tr>
+            <td style="padding: 0 40px 8px 40px;">
+              <p style="margin:0;font-size:14px;color:#111;">
+                <strong>Total declarado:</strong> $${totalUsd.toFixed(2)}${totalBs > 0 ? ` / Bs. ${totalBs.toFixed(2)}` : ""}
+              </p>
+            </td>
+          </tr>` : ""}
+
+          <!-- Nota -->
+          <tr>
+            <td style="padding: 12px 40px 8px 40px;">
+              <p style="margin:0;font-size:12px;color:#777;line-height:1.6;">
+                Este es un aviso automático de vzlabikeandrun.com con los detalles de la inscripción.
+                Los dorsales se asignan al aprobar la inscripción desde el panel de administración.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #1a1a2e; padding: 18px 40px; text-align: center;">
+              <p style="margin: 0; color: rgba(255,255,255,0.6); font-size: 12px;">
+                © ${new Date().getFullYear()} VzlaBike and Run
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+/**
+ * Copia de cada inscripción al correo del cliente/organizador (configurado
+ * por evento, uno o varios separados por coma). Tipo Gravity Forms.
+ *
+ * REGLA CRÍTICA: NUNCA debe romper el flujo de inscripción:
+ *  - Sin RESEND_API_KEY → se salta en silencio (log) y devuelve {sent:false}.
+ *  - Sin correos configurados → skipped.
+ *  - Un correo inválido no impide enviar a los demás válidos.
+ *  - Errores de red/Resend se capturan y se loguean.
+ */
+export async function sendOrganizerNotificationEmail(
+  data: OrganizerNotificationData
+): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
+  try {
+    const recipients = String(data.notificationEmails || "")
+      .split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s));
+    // Deduplicar conservando orden
+    const to = Array.from(new Set(recipients.map((r) => r.toLowerCase())));
+
+    if (to.length === 0) {
+      return { sent: false, skipped: true, error: "El evento no tiene correos de notificación configurados" };
+    }
+
+    if (!process.env.RESEND_API_KEY) {
+      console.log(
+        `Email: RESEND_API_KEY no configurada — copia al organizador (${to.join(", ")}) no enviada para "${data.eventTitle}"; la inscripción continúa con normalidad`
+      );
+      return { sent: false, skipped: true, error: "RESEND_API_KEY no configurada" };
+    }
+
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    const { error } = await resend.emails.send({
+      from: `${FROM_NAME} <${FROM_EMAIL}>`,
+      to,
+      subject:
+        data.participants.length > 1
+          ? `Nuevas inscripciones (${data.participants.length}) — ${data.eventTitle}`
+          : `Nueva inscripción: ${data.participants[0]?.firstName || ""} ${data.participants[0]?.lastName || ""} — ${data.eventTitle}`,
+      html: generateOrganizerHTML(data),
+    });
+
+    if (error) {
+      console.error(
+        `Resend rechazó la copia al organizador (${to.join(", ")}):`,
+        error
+      );
+      return { sent: false, error: `${error.name || "error"}: ${error.message}`.slice(0, 200) };
+    }
+
+    console.log(
+      `Copia de inscripción enviada al organizador (${to.join(", ")}) — ${data.eventTitle}`
+    );
+    return { sent: true };
+  } catch (error) {
+    // JAMÁS propagar: el flujo de inscripción no puede fallar por la copia
+    console.error("Error enviando copia al organizador:", error);
+    return { sent: false, error: String(error).slice(0, 200) };
+  }
+}

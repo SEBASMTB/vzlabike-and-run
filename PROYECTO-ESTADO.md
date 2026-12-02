@@ -1,11 +1,59 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-02 (housekeeping) — ROTACIÓN DE TOKEN GITHUB** (sin cambios de código): token nuevo verificado (HTTP 200, permiso push), remote `origin` actualizado y refs refrescadas — `origin/main` ya era `dffd3c3`, TODO en producción, cero commits pendientes. ⚠️ El usuario debe REVOCAR el token anterior en GitHub (sigue activo).
+> Última actualización: **2026-12-03 — 3 FUNCIONES OPERATIVAS: DOC BD + COPIA AL CLIENTE POR RESEND + AUTOPROGRAMACIÓN DE INSCRIPCIÓN (America/Caracas)** (commits de esta sesión): `BD-MANAGEMENT.md` nuevo, campo `notificationEmails` por evento (correos separados por coma; sin `RESEND_API_KEY` la inscripción NO falla), ventana `registrationOpensAt/ClosesAt/ForceOpen` con aviso público y bloqueo server-side; 16/16 unitarios + 23/23 API E2E + 13/13 UI E2E. ⚠️ El usuario debe REVOCAR los tokens ANTERIORES en GitHub (siguen activos).
+> Anterior: **2026-12-02 (housekeeping) — ROTACIÓN DE TOKEN GITHUB** (sin cambios de código): token nuevo verificado (HTTP 200, permiso push), remote `origin` actualizado y refs refrescadas — `origin/main` ya era `dffd3c3`, TODO en producción, cero commits pendientes. ⚠️ El usuario debe REVOCAR el token anterior en GitHub (sigue activo).
 > Anterior: **2026-12-02 (continuación) — VERIFICACIÓN EN PRODUCCIÓN + EDAD ABIERTA "19+"** (commits `5a96e5f`/`654a721`): teclado REAL verificado en producción (flecha derecha mueve la tabla lateralmente, flecha abajo verticalmente — eventos de teclado confiables), tablas Eventos/Inscripciones verificadas (la barra aparece solo cuando hay desborde — con pocas filas la tabla cabe, correcto), barrido de regresión completo verde (401s de seguridad, 10 páginas públicas 200, imagen del evento 200 image/jpeg, anti-caché no-store, teléfono header, gate de sesión en inscribirse). El organizador **ya usó la asignación automática en producción** (bloques de 99: 1, 100, 199, 298…). Pulido: columna Edad ahora muestra "19+" para edad abierta (antes "19-999"; el generador usa 999 como "sin tope").
 > Anterior: **2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE** (commit `ccc96f4`): tabla de categorías con barra lateral/inferior visibles movible con teclado, bloque "Asignar en orden de la tabla" con dorsales por categoría (10…1000 + Otro sin límite), bloques correlativos guardados al instante vía reorder (`lots` aditivo).
 > Anterior: **2026-12-01 (noche) — REVISIÓN DE SEGURIDAD COMPLETA**: 11 puntos débiles corregidos (5 críticos, 6 altos), 32/32 E2E.
 > Mantener siempre actualizado tras cada cambio funcional.
+
+---
+
+## 🆕 SESIÓN 2026-12-03 — DOC BD + COPIA DE INSCRIPCIÓN AL CLIENTE (RESEND) + AUTOPROGRAMACIÓN DE INSCRIPCIÓN
+
+**Pedido del usuario (3 funciones sin dañar nada):** (1) documentar el manejo de la BD (Turso/libSQL) revisando que el flujo sea seguro e idempotente; (2) copia de cada inscripción al correo del cliente tipo Gravity Forms vía Resend; (3) autoprogramación del formulario de inscripción con fecha/hora (zona America/Caracas), aviso al público y apertura manual del admin.
+
+### 1) Documentación de BD — `BD-MANAGEMENT.md` (nuevo en la raíz)
+
+- Cadena de conexión real (`src/lib/db.ts`): Turso → `DATABASE_URL` libsql:// → archivo local → /tmp efímero (con aviso). IDs difieren local vs producción: usar `slug`.
+- Mecanismo de auto-migración auditado y documentado: `CREATE TABLE IF NOT EXISTS` + `PRAGMA table_info` → `ALTER TABLE ADD COLUMN` solo para columnas faltantes + normalizaciones idempotentes. **Garantías: aditivo (nunca DROP/DELETE), idempotente y tolerante a fallos por statement.** No hay pérdida de datos posibles por deploy.
+- Checklist obligatoria para agregar campos (schema → EXPECTED_COLUMNS → fieldMap PUT/POST → UI admin → excluir de API pública si es sensible).
+- Reglas de importaciones (upsert por cédula, referencias de pago únicas, dorsales solo al aprobar) y respaldos con Turso CLI (`turso db dump/shell/db create --from`) + rutina de verificación post-deploy.
+- Verificado en práctica: las 4 columnas nuevas se crearon solas en la BD local (9 eventos / 1 inscripción intactos) al primer request.
+
+### 2) Copia de inscripción al correo del cliente (Resend, tipo Gravity Forms)
+
+- **Campo nuevo `Event.notificationEmails`** (TEXT, correos separados por coma/punto y coma, normalizados y deduplicados server-side).
+- UI admin: sección verde "Copia de cada inscripción al correo del cliente" en crear/editar evento con placeholder y ayuda.
+- `sendOrganizerNotificationEmail()` en `src/lib/email.ts`: HTML con tabla de participantes (atleta, cédula, categoría, talla, contacto, método de pago, referencia, totales USD/Bs) y resumen del evento; para grupos un solo correo con todos los participantes.
+- **REGLA CRÍTICA cumplida**: sin `RESEND_API_KEY` → se salta en silencio (log) y la inscripción continúa (probado: register → 201 y log "no enviada … la inscripción continúa con normalidad"). Correos inválidos se filtran; un fallo de Resend no puede romper el flujo (catch + `.catch(()=>{})`).
+- **Privacidad**: `notificationEmails` se elimina de la respuesta pública `GET /api/events/[slug]`; solo el admin lo lee vía `/api/admin/events/[id]`.
+
+### 3) Autoprogramación del formulario de inscripción (America/Caracas)
+
+- **Campos nuevos `Event.registrationOpensAt` / `registrationClosesAt` (DATETIME, guardan UTC) y `registrationForceOpen` (BOOLEAN)**.
+- Helper central `src/lib/registration-window.ts`: conversión datetime-local Caracas ⇄ UTC vía `Intl` (Venezuela UTC-4 fijo), formato legible es-VE y `evaluateRegistrationWindow()` con estados `open/before/after`, mensaje público y soporte de forzar. 16/16 tests unitarios.
+- UI admin: sección azul "Programación de la inscripción" (apertura, cierre opcional, checkbox "Abrir inscripciones ahora") con ayuda "Hora de Venezuela (UTC-4)"; edición precarga en hora Caracas (ida y vuelta verificada).
+- **Bloqueo server-side** en `register` y `register-group`: fuera de ventana → 403 con mensaje con fecha en hora Venezuela (probado antes/after); forzado → 201; **sin fechas → siempre abierta (retrocompatibilidad total)**.
+- **Aviso público** en la página del evento (caja verde/ámbar/roja según estado, se re-evalúa cada 60 s) + botón deshabilitado "Inscripciones Próximamente"/"Inscripciones Cerradas"; gate en `/inscribirse` con pantalla dedicada (CalendarClock/CalendarX) en vez del wizard.
+- El E2E de UI detectó un bug real (Loader2 eliminado del import seguía usándose → pantalla "Algo salió mal") y quedó corregido: el gate ahora renderiza perfecto (captura `ventana-ui-gate-antes.png`).
+
+### Archivos
+
+- Nuevo: `BD-MANAGEMENT.md`, `src/lib/registration-window.ts`.
+- Modificados: `prisma/schema.prisma`, `src/lib/db.ts` (EXPECTED_COLUMNS), `src/lib/email.ts`, `src/app/api/events/route.ts` (POST), `src/app/api/admin/events/[id]/route.ts` (PUT), `src/app/api/events/[slug]/register/route.ts`, `src/app/api/events/[slug]/register-group/route.ts`, `src/app/api/events/[slug]/route.ts` (sanitización), `EventFormPage.tsx`, `EventEditPage.tsx`, `EventDetailPage.tsx`, `InscribirseClient.tsx`.
+
+### Pruebas (todas verdes)
+
+- **Unitarios** `tests-window.ts`: 16/16 (conversiones Caracas⇄UTC, estados de ventana, forzado, mensajes, normalización de correos).
+- **API E2E** `scripts/e2e-ventana-api.sh`: 23/23 — creación/persistencia/normalización, ocultamiento en API pública, 403 antes/después con mensajes, 201 con forceOpen y sin ventana, DELETE de limpieza, regresión LA RUTA.
+- **UI E2E** `scripts/e2e-ventana-ui.sh`: 13/13 — avisos y botón en página pública, gate en inscribirse con sesión real (cookie inyectada), secciones nuevas del form admin precargadas, capturas en `download/`.
+- **Build producción** OK (39/39 páginas).
+
+### Respaldo
+
+El token de GitHub se rotó en esta sesión (verificado HTTP 200); tokens jamás en archivos del repo.
 
 ---
 

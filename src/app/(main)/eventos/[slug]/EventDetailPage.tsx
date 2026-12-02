@@ -1,9 +1,13 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { formatEventDateLong } from "@/lib/date-utils";
+import {
+  evaluateRegistrationWindow,
+  type RegistrationWindowInfo,
+} from "@/lib/registration-window";
 import { JerseySizeGuide } from "@/components/JerseySizeGuide";
 import {
   Calendar,
@@ -91,6 +95,10 @@ interface EventData {
   includesJersey?: boolean;   // El evento incluye maillot/jersey (Ajuste FIT)
   hasJerseyGuide?: boolean;   // Mostrar la guía ilustrada de tallas del jersey
   categories: string;
+  // Ventana de inscripción autoprogramada (hora America/Caracas)
+  registrationOpensAt?: string | null;
+  registrationClosesAt?: string | null;
+  registrationForceOpen?: boolean;
 }
 
 interface CategoryOption {
@@ -316,6 +324,26 @@ const item = {
 
 export function EventDetailPage({ event, categories }: EventDetailPageProps) {
   const spotsLeft = event.maxParticipants - event.registrationCount;
+
+  // Ventana de inscripción: se evalúa en el cliente (post-mount) para evitar
+  // mismatch de hidratación; se re-chequea cada 60 s para que la apertura/
+  // cierre programado se refleje solo en la página abierta.
+  const [win, setWin] = useState<RegistrationWindowInfo | null>(null);
+  useEffect(() => {
+    const evaluate = () =>
+      setWin(
+        evaluateRegistrationWindow({
+          registrationOpensAt: event.registrationOpensAt,
+          registrationClosesAt: event.registrationClosesAt,
+          registrationForceOpen: event.registrationForceOpen,
+        })
+      );
+    evaluate();
+    const t = setInterval(evaluate, 60_000);
+    return () => clearInterval(t);
+  }, [event.registrationOpensAt, event.registrationClosesAt, event.registrationForceOpen]);
+
+  const windowClosed = Boolean(win && win.hasWindow && !win.isOpen);
 
   const kitItems = useMemo(() => (event.kitInfo ? parseKitItems(event.kitInfo) : []), [event.kitInfo]);
   const prizeItems = useMemo(() => (event.prizes ? parsePrizes(event.prizes) : []), [event.prizes]);
@@ -1048,9 +1076,30 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     <Separator />
 
                     {/* Register Button */}
+                    {/* Aviso de la ventana programada (hora Venezuela) */}
+                    {win && win.hasWindow && win.message && (
+                      <div
+                        className={
+                          windowClosed
+                            ? "rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 mb-3"
+                            : win.state === "before"
+                              ? "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 mb-3"
+                              : "rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700 mb-3"
+                        }
+                        role="status"
+                      >
+                        {win.message}
+                      </div>
+                    )}
                     {event.status === "cancelled" ? (
                       <Button disabled className="w-full" size="lg">
                         Evento Cancelado
+                      </Button>
+                    ) : windowClosed ? (
+                      <Button disabled className="w-full" size="lg">
+                        {win?.state === "before"
+                          ? "Inscripciones Próximamente"
+                          : "Inscripciones Cerradas"}
                       </Button>
                     ) : spotsLeft <= 0 ? (
                       <Button disabled className="w-full" size="lg">

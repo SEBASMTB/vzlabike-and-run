@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
-import { sendPreRegistrationEmail } from "@/lib/email";
+import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
+import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/user-auth";
@@ -105,6 +106,21 @@ export async function POST(
       return NextResponse.json(
         { error: "Evento no encontrado" },
         { status: 404 }
+      );
+    }
+
+    // ── Ventana de inscripción (autoprogramación, hora America/Caracas) ──
+    // Server-side: sin fechas configuradas queda abierta (compatibilidad);
+    // el admin puede forzar con registrationForceOpen desde el panel.
+    const windowInfo = evaluateRegistrationWindow(event);
+    if (!windowInfo.isOpen) {
+      return NextResponse.json(
+        {
+          error:
+            windowInfo.message ||
+            "Las inscripciones no están abiertas para este evento",
+        },
+        { status: 403 }
       );
     }
 
@@ -252,6 +268,26 @@ export async function POST(
         paymentMethod: paymentMethod || "",
       }).catch(() => {});
     }
+
+    // ── Copia al cliente/organizador (tipo Gravity Forms) ──
+    // Un solo correo con TODOS los participantes del grupo; nunca bloquea.
+    sendOrganizerNotificationEmail({
+      eventTitle: event.title,
+      eventDate: event.date.toISOString(),
+      eventLocation: event.location,
+      eventDistance: event.distance,
+      notificationEmails: (event as any).notificationEmails || "",
+      isGroup: true,
+      participants: participants.map((p) => ({
+        firstName: p.firstName,
+        lastName: p.lastName,
+        idNumber: p.idNumber,
+        category: p.category,
+        shirtSize: p.shirtSize,
+        paymentMethod: paymentMethod,
+        paymentRef: paymentRef,
+      })),
+    }).catch(() => {});
 
     return NextResponse.json(
       {

@@ -5,7 +5,8 @@ import { RegistrationWizard } from "@/components/registration/RegistrationWizard
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { Loader2 } from "lucide-react";
+import { evaluateRegistrationWindow, type RegistrationWindowInfo } from "@/lib/registration-window";
+import { Loader2, CalendarClock, CalendarX } from "lucide-react";
 
 interface InscribirseClientProps {
   slug: string;
@@ -37,6 +38,7 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
   const [sessionRunner, setSessionRunner] = useState<RunnerProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [windowInfo, setWindowInfo] = useState<RegistrationWindowInfo | null>(null);
 
   useEffect(() => {
     async function fetchData() {
@@ -69,6 +71,21 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
         }
 
         setEvent(eventData);
+
+        // ── Ventana de inscripción (hora America/Caracas) ──
+        // Si la ventana está cerrada (aún no abre / ya cerró) se muestra un
+        // aviso claro en lugar del wizard; la API también lo refuerza
+        // server-side aunque alguien llame al endpoint directamente.
+        const wi = evaluateRegistrationWindow({
+          registrationOpensAt: eventData.registrationOpensAt,
+          registrationClosesAt: eventData.registrationClosesAt,
+          registrationForceOpen: eventData.registrationForceOpen,
+        });
+        if (!wi.isOpen) {
+          setWindowInfo(wi);
+          setLoading(false);
+          return;
+        }
 
         // Fetch categories
         try {
@@ -125,6 +142,48 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
         <main className="flex-1 pt-20 flex items-center justify-center">
           <div className="text-center max-w-md px-4">
             <p className="text-xl font-semibold text-foreground mb-2">{error}</p>
+            <a href="/eventos" className="text-red-600 hover:text-red-700 text-sm font-medium">
+              Ver todos los eventos →
+            </a>
+          </div>
+        </main>
+        <div className="print:hidden">
+          <Footer />
+          <WhatsAppButton />
+        </div>
+      </div>
+    );
+  }
+
+  // ── Ventana de inscripción cerrada (aún no abre / ya cerró) ──
+  if (windowInfo && !windowInfo.isOpen) {
+    const before = windowInfo.state === "before";
+    return (
+      <div className="min-h-screen flex flex-col bg-gray-50">
+        <div className="print:hidden">
+          <Header />
+        </div>
+        <main className="flex-1 pt-20 flex items-center justify-center">
+          <div className="text-center max-w-md px-4">
+            <div
+              className={
+                before
+                  ? "inline-flex items-center justify-center size-14 rounded-full bg-amber-100 mb-4"
+                  : "inline-flex items-center justify-center size-14 rounded-full bg-red-100 mb-4"
+              }
+            >
+              {before ? (
+                <CalendarClock className="size-7 text-amber-600" />
+              ) : (
+                <CalendarX className="size-7 text-red-600" />
+              )}
+            </div>
+            <p className="text-xl font-semibold text-foreground mb-2">
+              {before ? "Inscripciones próximamente" : "Inscripciones cerradas"}
+            </p>
+            <p className="text-sm text-muted-foreground mb-4">
+              {windowInfo.message}
+            </p>
             <a href="/eventos" className="text-red-600 hover:text-red-700 text-sm font-medium">
               Ver todos los eventos →
             </a>

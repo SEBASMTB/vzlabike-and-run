@@ -118,6 +118,17 @@ model Event {
   includesJersey Boolean @default(false) // El evento incluye maillot/jersey
   hasJerseyGuide Boolean @default(false) // Mostrar la guía ilustrada de tallas (Hombre/Mujer)
 
+  // --- Copia de inscripción al correo del cliente/organizador (Resend) ---
+  // Uno o varios correos separados por coma; vacío = no se envía copia.
+  // Nunca se expone por la API pública.
+  notificationEmails String @default("")
+
+  // --- Ventana de inscripción (autoprogramación, zona America/Caracas) ---
+  // null = sin límite (compatibilidad con eventos existentes: siempre abierta)
+  registrationOpensAt   DateTime?
+  registrationClosesAt  DateTime?
+  registrationForceOpen Boolean @default(false) // El admin puede abrir/forzar manualmente
+
   // --- Requisitos ---
   requiresFederationLicense Boolean @default(false)
 

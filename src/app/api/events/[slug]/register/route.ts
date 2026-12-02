@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
-import { sendPreRegistrationEmail } from "@/lib/email";
+import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
+import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
@@ -149,6 +150,22 @@ export async function POST(
       return NextResponse.json(
         { error: "Evento no encontrado" },
         { status: 404 }
+      );
+    }
+
+    // ── Ventana de inscripción (autoprogramación, hora America/Caracas) ──
+    // Server-side: aunque la UI publique avisos, aquí se refuerza. Sin fechas
+    // configuradas la inscripción queda abierta (compatibilidad); el admin
+    // puede forzar la apertura con registrationForceOpen desde el panel.
+    const windowInfo = evaluateRegistrationWindow(event);
+    if (!windowInfo.isOpen) {
+      return NextResponse.json(
+        {
+          error:
+            windowInfo.message ||
+            "Las inscripciones no están abiertas para este evento",
+        },
+        { status: 403 }
       );
     }
 
@@ -387,6 +404,39 @@ export async function POST(
       eventDistance: event.distance,
       category: registration.category,
       paymentMethod: registration.paymentMethod,
+    }).catch(() => {});
+
+    // ── Copia al cliente/organizador (tipo Gravity Forms) ──
+    // NO bloquea el flujo: sin RESEND_API_KEY o sin correos configurados se
+    // salta en silencio; cualquier error queda solo en el log del servidor.
+    sendOrganizerNotificationEmail({
+      eventTitle: event.title,
+      eventDate: event.date.toISOString(),
+      eventLocation: event.location,
+      eventDistance: event.distance,
+      notificationEmails: (event as any).notificationEmails || "",
+      participants: [
+        {
+          firstName: registration.firstName,
+          lastName: registration.lastName,
+          idNumber: registration.idNumber,
+          email: registration.email,
+          phone: registration.phone,
+          gender: registration.gender,
+          dateOfBirth: registration.dateOfBirth,
+          shirtSize: registration.shirtSize,
+          jerseySize: registration.jerseySize,
+          category: registration.category,
+          team: registration.team,
+          estado: registration.estado,
+          ciudad: registration.ciudad,
+          paymentMethod: registration.paymentMethod,
+          paymentRef: registration.paymentRef,
+          totalAmount: registration.totalAmount ?? 0,
+          totalAmountBs: registration.totalAmountBs ?? 0,
+          registrationType: registration.registrationType,
+        },
+      ],
     }).catch(() => {});
 
     return NextResponse.json(registration, { status: 201 });

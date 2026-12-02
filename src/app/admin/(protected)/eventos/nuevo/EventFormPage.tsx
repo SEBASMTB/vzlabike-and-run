@@ -27,6 +27,8 @@ import {
   GripVertical,
   ArrowUp,
   ArrowDown,
+  Clock,
+  Mail,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -122,6 +124,10 @@ interface EventFormData {
   paymentAccounts: string;     // JSON array de cuentas de destino de pago
   bibBoxSize: string;          // Tamaño del bloque de cajas físicas (100/150)
   includesJersey: boolean;     // El evento incluye maillot/jersey (Ajuste FIT)
+  notificationEmails: string;      // Correos del cliente/organizador (coma)
+  registrationOpensAt: string;     // datetime-local, hora America/Caracas
+  registrationClosesAt: string;    // datetime-local, hora America/Caracas
+  registrationForceOpen: boolean;  // Abrir/forzar inscripción manualmente
 }
 
 interface EventFormPageProps {
@@ -173,6 +179,10 @@ const defaultFormData: EventFormData = {
   paymentAccounts: "[]",
   bibBoxSize: "100",
   includesJersey: false,
+  notificationEmails: "",
+  registrationOpensAt: "",
+  registrationClosesAt: "",
+  registrationForceOpen: false,
 };
 
 /**
@@ -681,6 +691,13 @@ export default function EventFormPage({
         bibBoxSize: parseInt(formData.bibBoxSize) || 100,
         includesJersey: formData.includesJersey,
         hasJerseyGuide: formData.includesJersey, // la guía se muestra cuando el evento incluye jersey
+        // Copia de inscripción al correo del cliente/organizador (Resend)
+        notificationEmails: formData.notificationEmails,
+        // Ventana de inscripción (datetime-local en hora America/Caracas;
+        // el API convierte a UTC. Vacío = sin ventana, siempre abierta)
+        registrationOpensAt: formData.registrationOpensAt || "",
+        registrationClosesAt: formData.registrationClosesAt || "",
+        registrationForceOpen: formData.registrationForceOpen,
         category: formData.sportType,
         categories: "",
       };
@@ -933,6 +950,118 @@ export default function EventFormPage({
                   <SelectItem value="cancelled">Cancelado</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+          </div>
+
+          {/* ── Programación de la inscripción (ventana, hora Venezuela) ── */}
+          <div className="mt-6 rounded-lg border border-blue-200 bg-blue-50/50 p-4 space-y-4">
+            <div>
+              <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <Clock className="size-4 text-blue-600" />
+                Programación de la inscripción
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Hora de Venezuela (UTC-4). El formulario se abre y cierra
+                automáticamente en esas fechas. Deja los campos vacíos para que
+                la inscripción esté siempre abierta.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Apertura */}
+              <div className="space-y-2">
+                <Label htmlFor="registrationOpensAt">
+                  Apertura de inscripciones
+                </Label>
+                <Input
+                  id="registrationOpensAt"
+                  type="datetime-local"
+                  value={formData.registrationOpensAt}
+                  onChange={(e) =>
+                    updateField("registrationOpensAt", e.target.value)
+                  }
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Ej.: 2026-12-20 08:00 → abre 20 dic, 08:00 (hora Venezuela)
+                </p>
+              </div>
+
+              {/* Cierre */}
+              <div className="space-y-2">
+                <Label htmlFor="registrationClosesAt">
+                  Cierre de inscripciones (opcional)
+                </Label>
+                <Input
+                  id="registrationClosesAt"
+                  type="datetime-local"
+                  value={formData.registrationClosesAt}
+                  onChange={(e) =>
+                    updateField("registrationClosesAt", e.target.value)
+                  }
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Después de esta hora el público ve “Inscripciones cerradas”
+                </p>
+              </div>
+            </div>
+
+            {/* Forzar apertura */}
+            <div className="flex items-start gap-2">
+              <Checkbox
+                id="registrationForceOpen"
+                checked={formData.registrationForceOpen}
+                onCheckedChange={(checked) =>
+                  updateField("registrationForceOpen", !!checked)
+                }
+              />
+              <div className="space-y-0.5">
+                <Label
+                  htmlFor="registrationForceOpen"
+                  className="cursor-pointer text-sm"
+                >
+                  Abrir inscripciones ahora (forzar manualmente)
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Ignora la ventana programada y permite inscribirse de
+                  inmediato (útil para abrir antes de la fecha o reabrir tras
+                  el cierre).
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* ── Copia de inscripción al correo del cliente/organizador ── */}
+          <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+            <div>
+              <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <Mail className="size-4 text-emerald-600" />
+                Copia de cada inscripción al correo del cliente
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Cada vez que alguien se inscriba, se envía una copia con los
+                detalles del atleta y del evento (vía Resend). Escribe uno o
+                varios correos separados por coma. Déjalo vacío para no enviar
+                copia a nadie.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="notificationEmails">
+                Correos de notificación (separados por coma)
+              </Label>
+              <Input
+                id="notificationEmails"
+                type="text"
+                value={formData.notificationEmails}
+                onChange={(e) =>
+                  updateField("notificationEmails", e.target.value)
+                }
+                placeholder="cliente@correo.com, organizador@equipovzl.com"
+                autoComplete="off"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Si el sistema de correo no está configurado, la inscripción
+                continúa con normalidad y simplemente no se envía la copia.
+              </p>
             </div>
           </div>
 

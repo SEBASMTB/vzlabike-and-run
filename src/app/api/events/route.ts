@@ -3,6 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { normalizeEventDate } from "@/lib/date-utils";
 import {
+  caracasWallClockToUtc,
+  normalizeNotificationEmails,
+} from "@/lib/registration-window";
+import {
   getEventsCache,
   setEventsCache,
   invalidateEventsCache,
@@ -111,6 +115,10 @@ export async function POST(request: NextRequest) {
       shirtImage, kitInfoDetails, prizesImages, rulesFile, sponsorsLogos,
       paymentAccounts, bibBoxSize,
       includesJersey, hasJerseyGuide,
+      // Copia de inscripción al correo del cliente/organizador (Resend)
+      notificationEmails,
+      // Ventana de inscripción autoprogramada (hora America/Caracas)
+      registrationOpensAt, registrationClosesAt, registrationForceOpen,
     } = body;
 
     if (!title || !slug || !date || !location || !distance || !category) {
@@ -164,6 +172,15 @@ export async function POST(request: NextRequest) {
         // Maillot / Jersey (Ajuste FIT): incluir jersey + guía ilustrada de tallas
         includesJersey: includesJersey === true || includesJersey === 1,
         hasJerseyGuide: hasJerseyGuide === true || hasJerseyGuide === 1 || includesJersey === true || includesJersey === 1,
+        // Correos del cliente/organizador para copia de cada inscripción
+        notificationEmails: normalizeNotificationEmails(
+          typeof notificationEmails === "string" ? notificationEmails : ""
+        ),
+        // Ventana de inscripción: el admin escribe hora Caracas → se guarda UTC.
+        // null/inválido → sin ventana (inscripción siempre abierta).
+        registrationOpensAt: caracasWallClockToUtc(String(registrationOpensAt || "")),
+        registrationClosesAt: caracasWallClockToUtc(String(registrationClosesAt || "")),
+        registrationForceOpen: registrationForceOpen === true || registrationForceOpen === 1,
       },
     });
 

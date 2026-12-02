@@ -44,6 +44,40 @@ Developer settings → Personal access tokens. Regla vigente: jamás escribir to
 ni en los docs; usarlos SOLO en el comando git push. El token nuevo también quedó en el chat: idealmente
 fine-grained limitado a este repo y rotarlo periódicamente.
 
+== LO ÚLTIMO QUE SE HIZO (2026-12-03 — 3 FUNCIONES OPERATIVAS: DOC BD + COPIA RESEND + AUTOPROGRAMACIÓN, PUSH REALIZADO) ==
+
+El usuario pidió 3 funciones SIN dañar nada: (1) documentar el manejo de BD (Turso/libSQL) verificando
+que el flujo sea seguro/idempotente/sin pérdida de datos; (2) copia de cada inscripción al correo del
+cliente tipo Gravity Forms vía Resend; (3) autoprogramación del formulario de inscripción con fecha/hora
+en America/Caracas, aviso al público y apertura manual del admin. TODO implementado, probado y en main.
+
+1. BD-MANAGEMENT.md (NUEVO, raíz del repo): arquitectura de conexión (Turso → DATABASE_URL → local →
+   /tmp efímero), auditoría del mecanismo de auto-migración (CREATE IF NOT EXISTS + PRAGMA → ALTER TABLE
+   ADD COLUMN solo faltantes + normalizaciones idempotentes; ADITIVO: nunca DROP/DELETE), checklist para
+   agregar campos, reglas de importación (upsert por cédula, referencias únicas, dorsales solo al aprobar)
+   y respaldos con Turso CLI (dump/shell/replica) + verificación post-deploy.
+2. COPIA AL CLIENTE: campo Event.notificationEmails (correos separados por coma, normalizados y
+   deduplicados server-side) + sección verde en el form de crear/editar evento +
+   sendOrganizerNotificationEmail() en email.ts (tabla de participantes + resumen del evento; grupos =
+   1 correo con todos). SIN RESEND_API_KEY la inscripción NO falla: se salta con log y register → 201
+   (probado). notificationEmails JAMÁS se expone en GET /api/events/[slug] (privacidad).
+3. AUTOPROGRAMACIÓN: Event.registrationOpensAt/registrationClosesAt (UTC) + registrationForceOpen.
+   Helper central src/lib/registration-window.ts (Caracas UTC-4 vía Intl; evaluateRegistrationWindow con
+   estados open/before/after + mensajes en hora Venezuela; 16/16 unitarios). Form admin: sección
+   "Programación de la inscripción" (apertura/cierre datetime-local hora Venezuela + checkbox forzar) con
+   precarga ida y vuelta. Bloqueo server-side en register y register-group: fuera de ventana → 403 con
+   mensaje; forceOpen → 201; SIN fechas → siempre abierta (retrocompatibilidad). Público: caja de aviso
+   verde/ámbar/roja + botón deshabilitado "Próximamente/Cerradas" (re-evalúa cada 60 s) y gate dedicado
+   en /inscribirse (CalendarClock/CalendarX).
+4. BUG DETECTADO POR EL E2E Y CORREGIDO: quitar Loader2 del import de InscribirseClient lo dejaba
+   usándose en el estado de carga → "Algo salió mal" en el gate; re-agregado y todo verde.
+5. PRUEBAS: unitarios 16/16 (tests-window.ts) · API E2E 23/23 (scripts/e2e-ventana-api.sh: creación,
+   conversión Caracas⇄UTC, normalización de correos, ocultamiento público, 403 antes/después, 201 con
+   forceOpen y sin ventana, regresión LA RUTA, limpieza) · UI E2E 13/13 (scripts/e2e-ventana-ui.sh con
+   cookie de sesión inyectada vía `agent-browser cookies set NOMBRE VALOR --domain localhost`; capturas
+   ventana-ui-*.png) · build producción OK. Migración verificada en BD local: 4 columnas nuevas creadas
+   al primer request con 9 eventos/1 inscripción intactos.
+
 == LO ÚLTIMO QUE SE HIZO (2026-12-02 continuación — VERIFICACIÓN EN PRODUCCIÓN + EDAD "19+", commits 5a96e5f y 654a721, PUSH REALIZADO) ==
 
 Tras ccc96f4 el usuario pidió "continua". Se verificó EN PRODUCCIÓN con teclado real (CDP): ArrowRight

@@ -452,6 +452,14 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // Maillot / Jersey (Ajuste FIT) + guía ilustrada de tallas por evento
     includesJersey: 'BOOLEAN NOT NULL DEFAULT 0',
     hasJerseyGuide: 'BOOLEAN NOT NULL DEFAULT 0',
+    // Copia de inscripción al correo del cliente/organizador (Resend);
+    // correos separados por coma. Nunca se expone por la API pública.
+    notificationEmails: "TEXT NOT NULL DEFAULT ''",
+    // Ventana de inscripción (autoprogramación, zona America/Caracas).
+    // NULL = sin límite → eventos existentes siguen abiertos (sin breaking).
+    registrationOpensAt: 'DATETIME',
+    registrationClosesAt: 'DATETIME',
+    registrationForceOpen: 'BOOLEAN NOT NULL DEFAULT 0',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },
