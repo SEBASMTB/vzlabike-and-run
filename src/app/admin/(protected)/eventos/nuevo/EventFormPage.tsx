@@ -76,9 +76,7 @@ import {
   computeBoxAlignedBlocks,
 } from "@/lib/bib-lots";
 import {
-  MIN_DISTANCE_KM,
-  MAX_DISTANCE_KM,
-  distanceLabelFromKm,
+  MAX_DISTANCE_KM_INPUT,
 } from "@/lib/distances";
 
 // ============================================================
@@ -281,8 +279,10 @@ function bibBoxesLabel(
 
 /**
  * Valida las pestañas de distancia del formulario (cliente, pre-guardado):
- * etiqueta requerida y única; km obligatorio 1–42 en competitivas (opcional
- * en recreativas). Devuelve null si todo bien, o el mensaje de error.
+ * DISTANCIAS LIBRES — etiqueta requerida y única (cualquier nombre que el
+ * organizador escriba: "1 Milla", "2K", "6K"…); los km son OPCIONALES en
+ * toda pestaña y, si vienen, cualquier valor positivo hasta la cota
+ * anti-typo. Devuelve null si todo bien, o el mensaje de error.
  */
 function distancesFormError(rows: DistanceTab[]): string | null {
   const seen = new Set<string>();
@@ -290,7 +290,7 @@ function distancesFormError(rows: DistanceTab[]): string | null {
     const d = rows[i];
     const label = (d.label || "").trim();
     if (!label) {
-      return `La distancia #${i + 1} necesita un nombre (ej. "21K")`;
+      return `La distancia #${i + 1} necesita un nombre (ej. "21K" o "1 Milla")`;
     }
     const key = label.toUpperCase();
     if (seen.has(key)) {
@@ -302,13 +302,11 @@ function distancesFormError(rows: DistanceTab[]): string | null {
       const km = parseFloat(kmRaw);
       if (
         !Number.isFinite(km) ||
-        km < MIN_DISTANCE_KM ||
-        km > MAX_DISTANCE_KM
+        km <= 0 ||
+        km > MAX_DISTANCE_KM_INPUT
       ) {
-        return `"${label}": la distancia debe estar entre ${MIN_DISTANCE_KM} y ${MAX_DISTANCE_KM} km`;
+        return `"${label}": los kilómetros deben ser un número mayor a 0 (máx. ${MAX_DISTANCE_KM_INPUT})`;
       }
-    } else if (!d.isRecreativa) {
-      return `"${label}": indica los kilómetros (${MIN_DISTANCE_KM}–${MAX_DISTANCE_KM}) o márcala como Recreativa/Caminata`;
     }
     const cupo = parseInt(d.maxParticipants, 10);
     if (Number.isNaN(cupo) || cupo < 0) {
@@ -743,7 +741,13 @@ export default function EventFormPage({
     }));
     toast({
       title: "Categorías generadas",
-      description: `Se generaron ${generated.length} categorías cada ${interval} años`,
+      description: `Se generaron ${generated.length} categorías cada ${interval} años${
+        distances.length > 0
+          ? activeCatKey
+            ? " en la pestaña " + (distances.find((d) => d.key === activeCatKey)?.label || "")
+            : " (generales — no afectan a las pestañas de distancia)"
+          : ""
+      } — las demás pestañas conservan sus categorías.`,
     });
   };
 
@@ -1709,11 +1713,12 @@ export default function EventFormPage({
             Distancias del Evento (Pestañas)
           </h2>
           <p className="text-xs text-muted-foreground mb-4">
-            Cualquier distancia entre {MIN_DISTANCE_KM} y {MAX_DISTANCE_KM} km
-            (o Recreativa/Caminata). Cada pestaña tiene{" "}
-            <strong>cupo y precio propios</strong>, sus{" "}
+            <strong>Distancias libres</strong> — escribe cualquier nombre
+            ("1 Milla", "2K", "3K", "6K", "10K", "21K", el que quieras).
+            Cada pestaña tiene <strong>cupo y precio propios</strong>, sus{" "}
             <strong>categorías independientes</strong> y sus{" "}
-            <strong>dorsales</strong>. Sin pestañas el evento usa el modo
+            <strong>dorsales</strong>. Los kilómetros son opcionales (útiles
+            para ordenar/mostrar). Sin pestañas el evento usa el modo
             clásico (categorías generales) — todo sigue funcionando igual.
           </p>
 
@@ -1848,32 +1853,32 @@ export default function EventFormPage({
                           e.target.value
                         )
                       }
-                      placeholder='Ej: "21K", "5K", "Caminata 3K"'
+                      placeholder='Ej: "21K", "1 Milla", "2K", "Caminata 3K"'
                     />
                   </div>
 
-                  {/* Kilómetros */}
+                  {/* Kilómetros (opcional en toda distancia libre) */}
                   <div className="space-y-2">
                     <Label htmlFor={`dist-km-${activeTab.key}`}>
-                      Distancia (km){" "}
-                      {activeTab.isRecreativa ? "(opcional)" : "*"}
+                      Distancia (km) —{" "}
+                      <span className="text-[11px] font-normal text-muted-foreground">
+                        opcional
+                      </span>
                     </Label>
                     <Input
                       id={`dist-km-${activeTab.key}`}
                       type="number"
-                      step="0.1"
-                      min={MIN_DISTANCE_KM}
-                      max={MAX_DISTANCE_KM}
+                      step="0.01"
+                      min="0.01"
                       value={activeTab.km}
                       onChange={(e) =>
                         handleUpdateDistance(activeTab.key, "km", e.target.value)
                       }
-                      placeholder={`${MIN_DISTANCE_KM}–${MAX_DISTANCE_KM}`}
-                      disabled={activeTab.isRecreativa && activeTab.km === ""}
+                      placeholder="Ej. 21.5 — vacío si no aplica (ej. 1 Milla)"
                     />
                     <p className="text-[11px] text-muted-foreground">
-                      Entre {MIN_DISTANCE_KM} y {MAX_DISTANCE_KM} km (decimales
-                      permitidos, ej. 21.5)
+                      Opcional: cualquier valor positivo (ej. 21.5, 50, 1.61).
+                      El nombre de la pestaña es lo que ve el público.
                     </p>
                   </div>
 
@@ -2625,6 +2630,9 @@ export default function EventFormPage({
             <p className="text-xs text-muted-foreground basis-full">
               Ordena la tabla con <strong>drag & drop / ↑↓</strong> (la fila 1 lleva los dorsales más bajos: pon primero Élite, luego Juvenil y de menor a mayor edad) y usa el panel <strong>Dorsales y Cajas</strong> para repartir bloques limpios. Si una categoría no tiene lote, el servidor calcula uno implícito con ese mismo orden al aprobar inscripciones.
             </p>
+            <p className="text-xs text-muted-foreground basis-full">
+              Las plantillas y los botones <strong>Generar</strong> SOLO llenan la pestaña seleccionada arriba (cada distancia conserva sus propias categorías; p. ej. 2K, 3K, 1 Milla, 10K y 21K pueden llevar reglas distintas).
+            </p>
             <Button
               type="button"
               variant="outline"
@@ -2664,70 +2672,75 @@ export default function EventFormPage({
               categoría. Con "Empezar en" y un clic se reparten bloques
               alineados a caja en el orden de la tabla — cada categoría
               vive en UNA sola caja, sin partir cajas en varios rangos. */}
-          <div className="border rounded-lg p-4 bg-emerald-50/40 flex flex-col lg:flex-row lg:items-end gap-3 lg:gap-4">
-            <div className="space-y-2 lg:w-72 shrink-0">
-              <Label className="flex items-center gap-1 text-sm font-semibold">
-                <Hash className="size-3.5" /> Dorsales y Cajas — tamaño de bloque
-              </Label>
-              <Select
-                value={
-                  bibBoxCustomMode
-                    ? "custom"
-                    : formData.bibBoxSize === "150"
-                      ? "150"
-                      : "100"
-                }
-                onValueChange={(v) => {
-                  if (v === "custom") {
-                    setBibBoxCustomMode(true);
-                  } else {
-                    setBibBoxCustomMode(false);
-                    updateField("bibBoxSize", v);
+          {/* Layout en 2 filas: controles arriba (select + empezar + botón)
+              y la explicación debajo a TODO el ancho — así el texto nunca
+              queda aplastado a la derecha ni sobra espacio vacío. */}
+          <div className="border rounded-lg p-4 bg-emerald-50/40 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <div className="space-y-2 sm:w-72 shrink-0">
+                <Label className="flex items-center gap-1 text-sm font-semibold">
+                  <Hash className="size-3.5" /> Dorsales y Cajas — tamaño de bloque
+                </Label>
+                <Select
+                  value={
+                    bibBoxCustomMode
+                      ? "custom"
+                      : formData.bibBoxSize === "150"
+                        ? "150"
+                        : "100"
                   }
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="100">Cajas de 100 (1–99, 100–199…)</SelectItem>
-                  <SelectItem value="150">Cajas de 150 (1–149, 150–299…)</SelectItem>
-                  <SelectItem value="custom">Otro tamaño (número libre)…</SelectItem>
-                </SelectContent>
-              </Select>
-              {bibBoxCustomMode && (
+                  onValueChange={(v) => {
+                    if (v === "custom") {
+                      setBibBoxCustomMode(true);
+                    } else {
+                      setBibBoxCustomMode(false);
+                      updateField("bibBoxSize", v);
+                    }
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="100">Cajas de 100 (1–99, 100–199…)</SelectItem>
+                    <SelectItem value="150">Cajas de 150 (1–149, 150–299…)</SelectItem>
+                    <SelectItem value="custom">Otro tamaño (número libre)…</SelectItem>
+                  </SelectContent>
+                </Select>
+                {bibBoxCustomMode && (
+                  <Input
+                    type="number"
+                    min="1"
+                    value={formData.bibBoxSize}
+                    onChange={(e) =>
+                      updateField("bibBoxSize", e.target.value.replace(/\D/g, ""))
+                    }
+                    placeholder="Ej. 120"
+                    className="h-9"
+                  />
+                )}
+              </div>
+              <div className="space-y-2 sm:w-28 shrink-0">
+                <Label className="text-xs">Empezar en</Label>
                 <Input
                   type="number"
                   min="1"
-                  value={formData.bibBoxSize}
-                  onChange={(e) =>
-                    updateField("bibBoxSize", e.target.value.replace(/\D/g, ""))
-                  }
-                  placeholder="Ej. 120"
-                  className="h-9"
+                  value={bibStartFrom}
+                  onChange={(e) => setBibStartFrom(e.target.value)}
+                  className="h-9 font-mono"
                 />
-              )}
+              </div>
+              <Button
+                type="button"
+                className="gradient-primary text-white border-0 shrink-0"
+                onClick={handleAssignBibBlocks}
+                disabled={categories.length === 0}
+              >
+                <Hash className="size-4" />
+                Asignar automáticamente (bloques limpios)
+              </Button>
             </div>
-            <div className="space-y-2 lg:w-28 shrink-0">
-              <Label className="text-xs">Empezar en</Label>
-              <Input
-                type="number"
-                min="1"
-                value={bibStartFrom}
-                onChange={(e) => setBibStartFrom(e.target.value)}
-                className="h-9 font-mono"
-              />
-            </div>
-            <Button
-              type="button"
-              className="gradient-primary text-white border-0 shrink-0"
-              onClick={handleAssignBibBlocks}
-              disabled={categories.length === 0}
-            >
-              <Hash className="size-4" />
-              Asignar automáticamente (bloques limpios)
-            </Button>
-            <p className="text-xs text-muted-foreground lg:max-w-sm">
+            <p className="text-xs text-muted-foreground">
               Reparte <strong>una caja completa por categoría</strong> en el orden actual de la tabla, sin partir cajas en varios rangos: la columna "Caja kit" siempre muestra una sola caja. La primera caja puede ser parcial si "Empezar en" no es el inicio de una caja. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."}
             </p>
           </div>

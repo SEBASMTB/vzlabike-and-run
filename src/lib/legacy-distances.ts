@@ -34,8 +34,10 @@ export interface LegacyDistanceLabel {
 function kmFromLabel(label: string): number | null {
   const m = label.match(/(\d+(?:[.,]\d+)?)\s*k/i) || label.match(/^(\d+(?:[.,]\d+)?)$/);
   if (!m) return null;
-  const km = Math.round(parseFloat(m[1].replace(",", ".")) * 10) / 10;
-  if (!Number.isFinite(km) || km <= 0 || km > 42) return null;
+  // DISTANCIAS LIBRES: sin tope de 42 — "50K", "100K", ultras… cualquier
+  // km positivo es válido (cota anti-typo 999 igual que distances.ts).
+  const km = Math.round(parseFloat(m[1].replace(",", ".")) * 100) / 100;
+  if (!Number.isFinite(km) || km <= 0 || km > 999) return null;
   return km;
 }
 

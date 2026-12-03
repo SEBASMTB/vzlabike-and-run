@@ -1,10 +1,13 @@
 /**
- * Módulo de Distancias del Evento (pestañas 1–42 km / recreativa)
+ * Módulo de Distancias del Evento (pestañas de DISTANCIAS LIBRES)
  *
  * Helpers PUROS compartidos entre el panel admin y los endpoints:
  *  - Cada distancia = una pestaña independiente con cupo y precio propios.
- *  - Rango de km permitido: 1 a 42 (cualquier decimal dentro del rango,
- *    SIN menú cerrado). Las recreativas/caminatas pueden omitir el km.
+ *  - DISTANCIAS LIBRES: el organizador escribe cualquier nombre ("1 Milla",
+ *    "2K", "3K", "6K", "10K", "21K", "50K", el que quiera) SIN lista cerrada
+ *    ni menú predefinido. Los km son OPCIONALES en toda pestaña (útiles para
+ *    ordenar/mostrar; la etiqueta es lo que ve el público) y, si se escriben,
+ *    se acepta cualquier valor positivo (cota anti-typo: 999 km).
  *  - "Agotada" se calcula por distancia: inscripciones de ESA distancia
  *    >= maxParticipants (con maxParticipants > 0). El cupo global del
  *    evento sigue aplicando como techo adicional (compatibilidad).
@@ -12,9 +15,18 @@
  *    (modo clásico con categorías globales) — cero breaking.
  */
 
-/** Límite del rango de distancias competitivas (km) */
-export const MAX_DISTANCE_KM = 42;
-export const MIN_DISTANCE_KM = 1;
+/** Cota anti-typo para el campo km (una pestaña puede quedarse sin km) */
+export const MAX_DISTANCE_KM_INPUT = 999;
+
+/** Redondeo estándar del km escrito (2 decimales máx., ej. 1 Milla ≈ 1.61) */
+export function normalizeDistanceKm(v: unknown): number | null {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || n > MAX_DISTANCE_KM_INPUT) {
+    return null;
+  }
+  return Math.round(n * 100) / 100; // dos decimales máx. (ej. 1.61)
+}
 
 export interface DistanceLike {
   id?: string;
@@ -28,20 +40,6 @@ export interface DistanceLike {
   sortOrder?: number | null;
   /** Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR' */
   currency?: string | null;
-}
-
-/**
- * Normaliza y valida los km de una distancia.
- * Acepta número o string numérico; devuelve null si es inválido
- * (fuera del rango 1–42, NaN o ≤ 0). Las recreativas pueden ser null.
- */
-export function normalizeDistanceKm(v: unknown): number | null {
-  if (v == null || v === "") return null;
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < MIN_DISTANCE_KM || n > MAX_DISTANCE_KM) {
-    return null;
-  }
-  return Math.round(n * 10) / 10; // un decimal máx. (ej. 21.5)
 }
 
 /** Etiqueta estándar a partir de los km: 21 → "21K", 5.5 → "5.5K" */
@@ -74,10 +72,11 @@ export interface DistanceValidationResult {
 
 /**
  * Valida y normaliza el payload de distancias del formulario del evento.
- * Reglas:
- *  - label requerido (máx. 60 caracteres) y único dentro del evento.
- *  - Si NO es recreativa, distanceKm es obligatorio y debe estar en 1–42.
- *  - Si es recreativa, distanceKm es opcional (pero si viene, 1–42).
+ * Reglas (DISTANCIAS LIBRES — sin lista cerrada):
+ *  - label requerido (máx. 60 caracteres) y único dentro del evento:
+ *    cualquier nombre que el organizador escriba ("1 Milla", "2K", "6K"…).
+ *  - distanceKm OPCIONAL en TODAS las pestañas (competitivas incluidas);
+ *    si viene, cualquier valor positivo hasta la cota anti-typo.
  *  - maxParticipants ≥ 0 (0 = sin límite propio).
  */
 export function validateDistancesPayload(
@@ -105,12 +104,9 @@ export function validateDistancesPayload(
 
     const km = normalizeDistanceKm(raw?.distanceKm);
     const isRecreativa = raw?.isRecreativa === true || raw?.isRecreativa === 1;
-    if (km == null && !isRecreativa) {
-      return {
-        ok: false,
-        error: `"${label}": la distancia debe estar entre ${MIN_DISTANCE_KM} y ${MAX_DISTANCE_KM} km`,
-      };
-    }
+    // DISTANCIAS LIBRES: el km es opcional en toda pestaña (la etiqueta es
+    // lo que ve el público); si viene inválido se normaliza a null y nunca
+    // bloquea el guardado.
 
     const maxP = Math.max(0, Math.floor(Number(raw?.maxParticipants) || 0));
     rows.push({
