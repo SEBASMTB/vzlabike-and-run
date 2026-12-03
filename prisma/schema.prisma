@@ -400,3 +400,19 @@ model ProductOrder {
   status        String   @default("pending")
   notes         String   @default("")
 }
+
+/// Plantilla de categorías guardada por el organizador (reutilizable entre
+/// eventos y distancias). rowsJson es un array JSON de filas:
+/// [{ name, minAge, maxAge, gender, distanceKm, price }].
+/// Aplicarla SOLO escribe las categorías de la pestaña/distance activa —
+/// nunca afecta a otras distancias (aislamiento por pestaña).
+model CategoryTemplate {
+  id        String   @id @default(cuid())
+  name      String // Nombre visible en el panel (ej. "LA RUTA 21K por edades")
+  sportType String   @default("running") // Disciplina sugerida (solo referencia)
+  rowsJson  String // JSON array de filas de categorías
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sportType])
+}

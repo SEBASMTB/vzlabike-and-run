@@ -531,3 +531,36 @@ privacidad: /api/auth/me sin sesión 401.
 6. **Prueba local de producción**: `NODE_ENV=production DATABASE_URL=file:/tmp/vzlabike.db
    ./node_modules/.bin/next start -p 3100` (db.ts fuerza /tmp en prod local; crear
    esquema antes con `prisma db push` si se quieren datos del importador).
+
+---
+
+## 📝 SESIÓN 2026-12-04 — GENERADOR DE CATEGORÍAS: 4 AJUSTES (Task D)
+
+Pedido del organizador ("para trabajar más rápido y sin errores") sobre `EventFormPage.tsx`
+(el Dialog viejo de la lista de eventos es código muerto — no tocar):
+
+1. **Nombre ↔ Edad sincronizados**: editar el Nombre de una fila con rango claro
+   ("15-18", "Elite 18-24 M", "19+") actualiza minAge/maxAge SOLO. Parser
+   `parseAgeRangeFromName` (exportado) excluye km ("10K", "5-10K") y años
+   ("2024-2025"); edades 0–120; abierto → max 99 (se muestra "19+").
+2. **Clonar por fila**: icono Copia junto a ↑/↓/Eliminar — inserta "… (copia)"
+   DEBAJO del original con los mismos datos, SIN id y SIN lote de dorsales
+   (evita solapes; los dorsales se reparten después).
+3. **Género completo**: Select de fila de 92px → 120px (texto "Masculino" 55px,
+   isClamped=false medido) + encabezado 132px. Masculino/Femenino/Mixto completos.
+4. **Mis plantillas guardadas**: panel ámbar en el módulo de categorías.
+   - Modelo nuevo `CategoryTemplate` (schema.prisma + DDL en db.ts + EXPECTED_COLUMNS).
+     ⚠️ NO usar `prisma db push` en esta BD: intenta DROPEAR `Registration.mtbProfile`
+     (contiene datos) — la migración real es el DDL `CREATE TABLE IF NOT EXISTS` de db.ts
+     (idempotente, ya creada a mano en db/custom.db con libsql client).
+   - API `/api/admin/category-templates` (GET lista + POST crea) y
+     `/api/admin/category-templates/[id]` (DELETE) — `requireAuth`, filas normalizadas
+     (sin ids/lotes; gender→M/F/MIXTO; max<min corregido).
+   - UI: "Guardar pestaña actual como plantilla" (nombre + POST) → chip clickeable con
+     papelera; APLICAR reemplaza SOLO la pestaña activa (aislamiento por distancia),
+     sin dorsales; hint visible. window.confirm antes de borrar plantilla.
+
+Verificación: test-category-sync.ts 20/20 + bib-lots 21/21 + bib-blocks 29/29 +
+free-distances 24/24 + legacy-migration 12/12 + API E2E (401 sin sesión, CRUD,
+validación) + build OK + 9 errores tsc preexistentes (0 nuevos) + navegador real
+(generar→renombrar→sincronización, clonar, guardar/aplicar plantilla, género completo).

@@ -27,6 +27,8 @@ import {
   GripVertical,
   ArrowUp,
   ArrowDown,
+  Bookmark,
+  Copy,
   Clock,
   Mail,
   Route as RouteIcon,
@@ -82,6 +84,34 @@ import {
 // ============================================================
 // Types
 // ============================================================
+
+/**
+ * Fila de plantilla GUARDADA (biblioteca reutilizable). Sin ids ni lotes de
+ * dorsales: al aplicar la plantilla los dorsales se reparten después con
+ * "Dorsales y Cajas" en el evento destino.
+ */
+interface TemplateRow {
+  name: string;
+  minAge: number;
+  maxAge: number;
+  gender: string;
+  distanceKm: string;
+  price: string;
+}
+
+/**
+ * Plantilla personalizada guardada por el organizador (biblioteca global).
+ * Aplicarla SOLO escribe las categorías de la pestaña/distance activa del
+ * evento actual — nunca toca otras pestañas ni otros eventos.
+ */
+interface SavedTemplate {
+  id: string;
+  name: string;
+  sportType: string;
+  rowCount: number;
+  rows: TemplateRow[];
+  updatedAt: string;
+}
 
 interface CategoryRow {
   id?: string; // existing ID for edit mode
@@ -398,6 +428,46 @@ function generateCategories(interval: 5 | 10, basePrice: number): CategoryRow[] 
   return categories;
 }
 
+/**
+ * Extrae un rango de edad del nombre de la categoría para mantener la
+ * columna Edad sincronizada con el Nombre:
+ *   "15-18" → minAge 15 / maxAge 18   (también "Elite 15-18 M", "15 – 18")
+ *   "19+"   → minAge 19 / maxAge 99   (edad abierta, se muestra "19+")
+ * Solo acepta patrones claros con edades plausibles (0–120) para no
+ * arrastrar falsos positivos tipo "10K" (kilómetros) o "2024-2025" (años).
+ */
+export function parseAgeRangeFromName(
+  name: string
+): { min: number; max: number } | null {
+  if (!name) return null;
+  // Rango cerrado "min-max" (con exclusión de sufijos tipo K de kilómetros)
+  const range = name.match(/(\d{1,3})\s*[-–—]\s*(\d{1,3})(?![\d.]*\s*[kK])/);
+  if (range) {
+    const min = parseInt(range[1], 10);
+    const max = parseInt(range[2], 10);
+    if (
+      Number.isFinite(min) &&
+      Number.isFinite(max) &&
+      min >= 0 &&
+      min <= 120 &&
+      max <= 120 &&
+      min <= max
+    ) {
+      return { min, max };
+    }
+    return null;
+  }
+  // Edad abierta "min+"
+  const open = name.match(/(\d{1,3})\s*\+/);
+  if (open) {
+    const min = parseInt(open[1], 10);
+    if (Number.isFinite(min) && min >= 0 && min <= 120) {
+      return { min, max: 99 };
+    }
+  }
+  return null;
+}
+
 // ============================================================
 // Main Component
 // ============================================================
@@ -454,6 +524,14 @@ export default function EventFormPage({
   // orden ACTUAL de la tabla — cada categoría vive en UNA sola caja.
   const [bibBoxCustomMode, setBibBoxCustomMode] = useState(false);
   const [bibStartFrom, setBibStartFrom] = useState<string>("1");
+
+  // ── Plantillas personalizadas guardadas (biblioteca reutilizable) ──
+  // Se cargan una vez al montar; están disponibles para CUALQUIER evento o
+  // distancia. Aplicarlas SOLO escribe la pestaña activa (aislamiento).
+  const [savedTemplates, setSavedTemplates] = useState<SavedTemplate[]>([]);
+  const [showTplSaveForm, setShowTplSaveForm] = useState(false);
+  const [tplName, setTplName] = useState("");
+  const [tplSaving, setTplSaving] = useState(false);
   const [newSpecialCat, setNewSpecialCat] = useState<Omit<CategoryRow, "id">>({
     name: "",
     gender: "MIXTO",
@@ -725,6 +803,27 @@ export default function EventFormPage({
     }
   }, [mode, formData.title]);
 
+  // Plantillas guardadas: se cargan una vez al montar (biblioteca global;
+  // disponible para cualquier evento o distancia)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/category-templates");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data?.templates)) {
+          setSavedTemplates(data.templates);
+        }
+      } catch {
+        // silencioso: el panel simplemente no muestra plantillas guardadas
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const updateField = (field: keyof EventFormData, value: string | boolean) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
@@ -749,6 +848,120 @@ export default function EventFormPage({
           : ""
       } — las demás pestañas conservan sus categorías.`,
     });
+  };
+
+  /**
+   * Guarda las categorías de la PESTAÑA ACTIVA como plantilla reutilizable
+   * (sin ids ni lotes de dorsales). Queda en la biblioteca global para
+   * aplicarla en futuros eventos o distancias sin armarla desde cero.
+   */
+  const handleSaveTemplate = async () => {
+    const name = tplName.trim();
+    if (!name) {
+      toast({ title: "Ponle un nombre a la plantilla", variant: "destructive" });
+      return;
+    }
+    if (visibleCategories.length === 0) {
+      toast({
+        title: "La pestaña activa está vacía",
+        description: "Agrega categorías antes de guardar la plantilla",
+        variant: "destructive",
+      });
+      return;
+    }
+    setTplSaving(true);
+    try {
+      const rows: TemplateRow[] = visibleCategories.map((c) => ({
+        name: c.name,
+        minAge: c.minAge,
+        maxAge: c.maxAge,
+        gender: c.gender,
+        distanceKm: c.distanceKm,
+        price: c.price,
+      }));
+      const res = await fetch("/api/admin/category-templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, sportType: formData.sportType, rows }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.template) {
+        throw new Error(data?.error || "No se pudo guardar la plantilla");
+      }
+      setSavedTemplates((prev) => [data.template as SavedTemplate, ...prev]);
+      setShowTplSaveForm(false);
+      setTplName("");
+      toast({
+        title: "Plantilla guardada",
+        description: `"${data.template.name}" (${data.template.rowCount} categorías) lista para reutilizar en cualquier evento o distancia.`,
+      });
+    } catch (err) {
+      toast({
+        title: "No se pudo guardar la plantilla",
+        description: err instanceof Error ? err.message : "Intenta de nuevo.",
+        variant: "destructive",
+      });
+    } finally {
+      setTplSaving(false);
+    }
+  };
+
+  /**
+   * Aplica una plantilla guardada a la PESTAÑA ACTIVA: reemplaza SUS filas
+   * (las demás pestañas conservan las suyas — aislamiento por distancia).
+   * Sin lotes: el organizador los reparte después con "Dorsales y Cajas".
+   */
+  const handleLoadTemplate = (tpl: SavedTemplate) => {
+    const rows: CategoryRow[] = tpl.rows.map((r) => ({
+      name: r.name,
+      minAge: r.minAge,
+      maxAge: r.maxAge,
+      gender: r.gender,
+      distanceKm: r.distanceKm || "",
+      price: String(r.price ?? "0"),
+      bibStart: "",
+      bibEnd: "",
+    }));
+    replaceActiveCatRows(rows);
+    toast({
+      title: "Plantilla aplicada",
+      description: `"${tpl.name}": ${rows.length} categorías${
+        distances.length > 0
+          ? activeCatKey
+            ? " en la pestaña " + (distances.find((d) => d.key === activeCatKey)?.label || "")
+            : " (generales)"
+          : ""
+      } — las demás pestañas conservan sus categorías. Reparte dorsales con el panel Dorsales y Cajas.`,
+    });
+  };
+
+  /** Elimina una plantilla de la biblioteca (las categorías YA aplicadas a
+   *  eventos NO se tocan: la plantilla es solo la receta reutilizable). */
+  const handleDeleteTemplate = async (tpl: SavedTemplate) => {
+    if (
+      !window.confirm(
+        `¿Eliminar la plantilla "${tpl.name}"? Las categorías ya aplicadas a los eventos NO se tocan.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/category-templates/${tpl.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("delete");
+      setSavedTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
+      toast({
+        title: "Plantilla eliminada",
+        description: `"${tpl.name}" se borró de la biblioteca.`,
+      });
+    } catch {
+      toast({
+        title: "No se pudo eliminar la plantilla",
+        description: "Intenta de nuevo.",
+        variant: "destructive",
+      });
+    }
   };
 
   /**
@@ -887,7 +1100,42 @@ export default function EventFormPage({
     setCategories((prev) => prev.filter((_, i) => i !== fullIdx));
   };
 
-  /** Actualiza un campo de una fila VISIBLE (índice dentro de la vista) */
+  /**
+   * Clona una fila VISIBLE de la pestaña activa: duplica nombre ("… (copia)"),
+   * edades, género, km y precio — SIN id y SIN lote de dorsales (evita rangos
+   * duplicados). La copia se inserta justo debajo del original para editarla
+   * al hilo en lugar de crearla desde cero.
+   */
+  const handleCloneCategory = (visibleIdx: number) => {
+    const fullIdx = fullIndexOfVisible(visibleIdx);
+    if (fullIdx < 0) return;
+    const src = categories[fullIdx];
+    if (!src) return;
+    const clone: CategoryRow = {
+      ...src,
+      id: undefined,
+      name: `${src.name} (copia)`,
+      bibStart: "",
+      bibEnd: "",
+    };
+    setCategories((prev) => {
+      const next = [...prev];
+      next.splice(fullIdx + 1, 0, clone);
+      return next;
+    });
+    toast({
+      title: "Categoría clonada",
+      description: `Se creó "${clone.name}" debajo del original, sin dorsales asignados. Edita lo que necesites.`,
+    });
+  };
+
+  /**
+   * Actualiza un campo de una fila VISIBLE (índice dentro de la vista).
+   * SINCRONIZACIÓN Nombre → Edad: si el nuevo nombre contiene un rango claro
+   * ("15-18", "Elite 15-18 M", "19+"), minAge/maxAge se actualizan SOLOS
+   * para que la columna Edad siempre coincida — nunca más "15-18" en Nombre
+   * y "18-24" en Edad.
+   */
   const handleUpdateCategory = (
     visibleIdx: number,
     field: keyof CategoryRow,
@@ -895,6 +1143,19 @@ export default function EventFormPage({
   ) => {
     const fullIdx = fullIndexOfVisible(visibleIdx);
     if (fullIdx < 0) return;
+    if (field === "name") {
+      const range = parseAgeRangeFromName(value);
+      setCategories((prev) =>
+        prev.map((cat, i) =>
+          i === fullIdx
+            ? range
+              ? { ...cat, name: value, minAge: range.min, maxAge: range.max }
+              : { ...cat, name: value }
+            : cat
+        )
+      );
+      return;
+    }
     setCategories((prev) =>
       prev.map((cat, i) => (i === fullIdx ? { ...cat, [field]: value } : cat))
     );
@@ -2520,6 +2781,107 @@ export default function EventFormPage({
             </div>
           </div>
 
+          {/* ── Mis plantillas guardadas (biblioteca reutilizable) ──
+              Además de generar cada 5/10 años, el organizador puede guardar
+              SUS PROPIAS plantillas con nombre y reutilizarlas en futuros
+              eventos o distancias. Aplicar una SOLO llena la pestaña activa
+              (aislamiento por distancia). */}
+          <div className="mb-4 border rounded-lg p-4 bg-amber-50/40 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <Label className="text-sm font-semibold flex items-center gap-1.5">
+                <Bookmark className="size-4 text-amber-600" />
+                Mis plantillas guardadas
+              </Label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="border-amber-300 text-amber-700 hover:bg-amber-100"
+                onClick={() => setShowTplSaveForm((v) => !v)}
+                disabled={visibleCategories.length === 0}
+              >
+                <Save className="size-3.5 mr-1" />
+                Guardar pestaña actual como plantilla
+              </Button>
+            </div>
+            {showTplSaveForm && (
+              <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+                <Input
+                  value={tplName}
+                  onChange={(e) => setTplName(e.target.value)}
+                  placeholder="Nombre de la plantilla (ej. 21K por edades cada 5)"
+                  className="h-9 flex-1"
+                  maxLength={60}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gradient-primary text-white border-0"
+                  onClick={handleSaveTemplate}
+                  disabled={tplSaving}
+                >
+                  {tplSaving ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Save className="size-3.5" />
+                  )}
+                  Guardar
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setShowTplSaveForm(false);
+                    setTplName("");
+                  }}
+                >
+                  Cancelar
+                </Button>
+              </div>
+            )}
+            {savedTemplates.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {savedTemplates.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="inline-flex items-center rounded-md border border-amber-200 bg-white overflow-hidden text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleLoadTemplate(tpl)}
+                      className="h-8 px-3 font-medium text-left hover:bg-amber-50"
+                      title={`Aplicar "${tpl.name}" a la pestaña activa (${tpl.rowCount} categorías)`}
+                    >
+                      {tpl.name}
+                      <span className="text-muted-foreground font-normal">
+                        {" \u00b7 "}{tpl.rowCount} cat.
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTemplate(tpl)}
+                      className="h-8 w-8 inline-flex items-center justify-center text-red-500 hover:bg-red-50"
+                      aria-label={`Eliminar plantilla ${tpl.name}`}
+                      title="Eliminar plantilla"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              !showTplSaveForm && (
+                <p className="text-xs text-muted-foreground">
+                  Aún no hay plantillas guardadas. Arma las categorías de una pestaña (a mano, con las plantillas predefinidas o el generador) y guárdalas con un nombre para reutilizarlas en futuros eventos o distancias.
+                </p>
+              )
+            )}
+            <p className="text-xs text-muted-foreground">
+              Clic en una plantilla la aplica SOLO a la pestaña seleccionada arriba (reemplaza sus categorías; las demás pestañas no se tocan). Los lotes de dorsales no se copian: repártelos con "Dorsales y Cajas".
+            </p>
+          </div>
+
           {/* Available categories from preset with checkboxes */}
           {availableCategories.length > 0 && (
             <div className="mb-4 border rounded-lg p-4 bg-gray-50/50">
@@ -2878,14 +3240,14 @@ export default function EventFormPage({
                     <TableRow>
                       <TableHead className="text-xs w-14">Orden</TableHead>
                       <TableHead className="text-xs">Nombre</TableHead>
-                      <TableHead className="text-xs w-20">Género</TableHead>
+                      <TableHead className="text-xs w-[132px]">Género</TableHead>
                       <TableHead className="text-xs w-28">Edad</TableHead>
                       <TableHead className="text-xs w-24">Dist. KM</TableHead>
                       <TableHead className="text-xs w-24">Precio</TableHead>
                       <TableHead className="text-xs w-24">Dorsal desde</TableHead>
                       <TableHead className="text-xs w-24">Dorsal hasta</TableHead>
                       <TableHead className="text-xs w-28">Caja kit</TableHead>
-                      <TableHead className="text-xs w-16"></TableHead>
+                      <TableHead className="text-xs w-28"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -2973,7 +3335,10 @@ export default function EventFormPage({
                           >
                             <SelectTrigger
                               className={cn(
-                                "h-8 w-[92px] text-xs font-semibold rounded-md border",
+                                // Ancho suficiente para leer "Masculino"/
+                                // "Femenino" COMPLETOS (el fijo de 92px los
+                                // recortaba a "Masculin… / Femenin…")
+                                "h-8 w-[120px] text-xs font-semibold rounded-md border",
                                 cat.gender === "M"
                                   ? "bg-blue-50 text-blue-700 border-blue-200"
                                   : cat.gender === "F"
@@ -3097,6 +3462,16 @@ export default function EventFormPage({
                               title="Bajar"
                             >
                               <ArrowDown className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-blue-600"
+                              onClick={() => handleCloneCategory(idx)}
+                              aria-label={`Clonar ${cat.name}`}
+                              title="Clonar categoría (copia sin dorsales, insertada debajo)"
+                            >
+                              <Copy className="size-3.5" />
                             </Button>
                             <Button
                               variant="ghost"

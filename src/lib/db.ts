@@ -436,6 +436,21 @@ CREATE TABLE IF NOT EXISTS "BcvRate" (
     "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "BcvRate_currency_key" ON "BcvRate"("currency");
+
+-- Plantillas de categorías guardadas por el organizador (reutilizables entre
+-- eventos y distancias). rowsJson = JSON array de filas:
+-- [{ name, minAge, maxAge, gender, distanceKm, price }].
+-- Aplicar una plantilla SOLO escribe las categorías de la pestaña activa
+-- (aislamiento por distancia) — nunca toca otras pestañas ni otros eventos.
+CREATE TABLE IF NOT EXISTS "CategoryTemplate" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "sportType" TEXT NOT NULL DEFAULT 'running',
+    "rowsJson" TEXT NOT NULL DEFAULT '[]',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS "CategoryTemplate_sportType_idx" ON "CategoryTemplate"("sportType");
 `;
 
 // ── Expected schema per table (column name → SQLite type for ALTER TABLE) ──
@@ -608,6 +623,15 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     rate: 'REAL NOT NULL DEFAULT 0',
     source: "TEXT NOT NULL DEFAULT 'auto'",
     fetchedAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
+    updatedAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
+  },
+  // Plantillas de categorías guardadas (reutilizables entre eventos/distancias)
+  CategoryTemplate: {
+    id: 'TEXT NOT NULL PRIMARY KEY',
+    name: 'TEXT NOT NULL',
+    sportType: "TEXT NOT NULL DEFAULT 'running'",
+    rowsJson: "TEXT NOT NULL DEFAULT '[]'",
+    createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
   },
   Category: {
