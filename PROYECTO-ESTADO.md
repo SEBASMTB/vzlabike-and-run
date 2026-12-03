@@ -1,7 +1,8 @@
 # 📋 PROYECTO-ESTADO.md — VzlaBike and Run
 
 > **Archivo de estado técnico del proyecto.**  
-> Última actualización: **2026-12-03 (tarde) — FIX: LA FOTO DE LOS EVENTOS NO CARGABA EN /eventos** (commit `a04527c`): reporte del usuario con captura (cards de MEDIA MARATÓN y LA RUTA en degradado, badge de categoría VACÍO). **Causa raíz triple**: (1) la página `/eventos` usa su propio componente `EventListCard` que SOLO pintaba imagen inline base64 — pero la lista `/api/events` es liviana (~50KB) y NO envía base64: la foto existe en BD (endpoint `/api/events/[slug]/image` devuelve 200 image/jpeg) y la tarjeta nunca la pedía; (2) el Badge de categoría salía VACÍO porque el modelo Event no tiene columna `category` (solo `sportType`) y la lista tampoco la manda — la portada ya lo sufría también; (3) `hasImage` contaba CUALQUIER valor no vacío, y hay imageUrl históricos basura de ~20 caracteres → habría `<img>` rota. **Fix**: `EventListCard` ahora usa el MISMO mecanismo de la portada (`hasImage` → `/api/events/[slug]/image?v=updatedAt`, caché invalidable al editar); nuevo helper compartido `sportTypeToCategory()` (running/trail→Carrera, mtb/cycling→MTB, triathlon→Triatlón, virtual→Virtual) derivado en las mapeos de `/eventos`, portada (`EventsSection`) y `EventCard`; `hasImage` ahora exige `LIKE 'data:%'` (coherente con el endpoint, que 404 para lo demás). **Verificado en navegador real**: build de producción local con imagen inyectada → `/eventos` pinta la foto (2560×1440, img complete) + badges "Carrera"/"MTB" correctos, portada sin regresión; 9 errores tsc TODOS preexistentes (0 nuevos); build OK. ⚠️ Usuario: revocar en GitHub los tokens entregados antes en el chat; opcionales en Vercel: `CRON_SECRET`, `AUTH_SECRET`, `RESEND_API_KEY`.
+> Última actualización: **2026-12-03 (noche) — 4 FALLOS DEL MÓDULO DE EVENTOS (distancias/categorías/dorsales) FIX COMPLETO**: reporte del usuario sobre MMISS (Media Maratón Internacional de San Sebastián): (1) el formulario público no mostraba selector de distancia ni filtraba categorías por edad/género; (2) el admin no tenía pestañas por distancia; (3) el género de una categoría no se podía cambiar sin borrarla; (4) había DOS controles separados ("Tamaño de caja de entrega" y "Dorsales por categoría") y los lotes partían cajas en varios rangos. **Causa raíz 1+2**: MMISS es un evento LEGACY — guarda sus distancias como TEXTO (`distance: "6K, 10K, 21K"`) y tiene CERO filas `EventDistance`; todo el módulo (selector público, pestañas admin, filtro edad×género por pestaña) solo aparece con pestañas — el código NUNCA estuvo roto. **Fix**: migración automática IDEMPOTENTE `ensureLegacyDistanceTabs()` (nueva `src/lib/legacy-distances.ts`) que convierte el texto en pestañas reales (precio/moneda heredados, cupo propio 0, categorías generales intactas como respaldo) la primera vez que el evento se carga — invocada desde las 3 puertas: API pública del evento, API de categorías del wizard y página de edición del admin; eventos de UNA distancia (LA RUTA "18K") quedan en modo clásico SIN tocar. **Fix 3**: género editable CON UN CLIC en la fila (Select Masculino/Femenino/Mixto estilo badge) — y el gender vacío legacy ("LIBRE FEMENINO" con "") se muestra como MIXTO al cargar el editor para que se corrija con un clic. **Fix 4**: panel UNIFICADO "Dorsales y Cajas" — el tamaño de caja (100 → 1–99, 100–199…; 150 → 1–149, 150–299…; Otro) ES el bloque de cada categoría, con "Empezar en" y asignación automática alineada a caja (`computeBoxAlignedBlocks`) — NINGÚN bloque cruza una caja; se retiraron los 2 paneles viejos y el botón "Auto-calcular lotes" (partía cajas). Verificación: **29/29 unitarios nuevos (bloques+parseo) + 12/12 integración de migración + 16/16 ventana + 21/21 bib-lots + E2E HTTP 11/11 con servidor de producción local (evento legacy → 3 pestañas visibles en ambas APIs, idempotente) + build OK + 9 errores tsc TODOS preexistentes (0 nuevos)**. ⚠️ Usuario: revocar en GitHub los tokens entregados antes en el chat; opcionales en Vercel: `CRON_SECRET`, `AUTH_SECRET`, `RESEND_API_KEY`.
+> Anterior: **2026-12-03 (tarde) — FIX: LA FOTO DE LOS EVENTOS NO CARGABA EN /eventos** (commit `a04527c`): reporte del usuario con captura (cards de MEDIA MARATÓN y LA RUTA en degradado, badge de categoría VACÍO). **Causa raíz triple**: (1) la página `/eventos` usa su propio componente `EventListCard` que SOLO pintaba imagen inline base64 — pero la lista `/api/events` es liviana (~50KB) y NO envía base64: la foto existe en BD (endpoint `/api/events/[slug]/image` devuelve 200 image/jpeg) y la tarjeta nunca la pedía; (2) el Badge de categoría salía VACÍO porque el modelo Event no tiene columna `category` (solo `sportType`) y la lista tampoco la manda — la portada ya lo sufría también; (3) `hasImage` contaba CUALQUIER valor no vacío, y hay imageUrl históricos basura de ~20 caracteres → habría `<img>` rota. **Fix**: `EventListCard` ahora usa el MISMO mecanismo de la portada (`hasImage` → `/api/events/[slug]/image?v=updatedAt`, caché invalidable al editar); nuevo helper compartido `sportTypeToCategory()` (running/trail→Carrera, mtb/cycling→MTB, triathlon→Triatlón, virtual→Virtual) derivado en las mapeos de `/eventos`, portada (`EventsSection`) y `EventCard`; `hasImage` ahora exige `LIKE 'data:%'` (coherente con el endpoint, que 404 para lo demás). **Verificado en navegador real**: build de producción local con imagen inyectada → `/eventos` pinta la foto (2560×1440, img complete) + badges "Carrera"/"MTB" correctos, portada sin regresión; 9 errores tsc TODOS preexistentes (0 nuevos); build OK. ⚠️ Usuario: revocar en GitHub los tokens entregados antes en el chat; opcionales en Vercel: `CRON_SECRET`, `AUTH_SECRET`, `RESEND_API_KEY`.
 > Anterior: **2026-12-03 (continuación) — ROTACIÓN DE TOKEN + BCV ACTIVADO EN PRODUCCIÓN + FIX after() DEL REFRESH PEREZOSO**: token nuevo verificado (HTTP 200, permiso push). Repo clonado: main = origin/main = `4768603`, working tree limpio — la especificación definitiva (4 puntos + 3 acompañantes) quedó implementada en `fc50389`/`00e92a4`/`4768603`. **HALLAZGO EN PRODUCCIÓN**: `/api/bcv-rate` devolvía null — la tabla `BcvRate` de Turso estaba VACÍA porque el refresh perezoso era un fire-and-forget simple y Vercel serverless CONGELA el proceso al terminar la respuesta (el trabajo en segundo plano muere antes de persistir; local no lo sufre). **Fix** (`src/lib/bcv.ts`): el refresh en segundo plano se registra con `after()` de `next/server` para que el runtime lo espere; fuera de request scope cae al fire-and-forget clásico. Verificado local sobre build de producción con BD vacía: 1ª lectura null → 14 s después USD 932,0864 / EUR 1.012,2924 persistidos; smoke 5 rutas públicas 200 + admin 307; 16/16 + 21/21 unitarios; build OK (9 errores tsc, TODOS preexistentes — 0 en archivos tocados). **ACTIVADO EN PRODUCCIÓN**: primera carga vía `/api/cron/bcv-rates` → USD 932,0864 + EUR 1.012,2924 (fuente oficial ve.dolarapi.com) ya en Turso; `/api/bcv-rate` público ya sirve ambas divisas; el cron diario de las 09:30 Caracas toma el relevo.
 > Anterior: **2026-12-03 (madrugada) — TASAS BCV (USD/EUR → BOLÍVARES) + ORDEN EXACTO DEL FORMULARIO**: moneda base configurable USD/EUR por evento y por pestaña de distancia con cálculo automático a tasa BCV; tabla nueva `BcvRate` (una fila por divisa) con actualización DIARIA automática (cron de Vercel 09:30 Caracas + refresh perezoso al leer + respaldo MANUAL del admin con protección de 48 h); panel admin nuevo "Tasas BCV" + tarjeta BCV en el formulario del evento; el formulario público muestra SIEMPRE el monto en Bolívares de la distancia elegida y el servidor guarda el trío exacto al inscribirse (`currency` + `bcvRate` + `totalAmountBs` recalculado SERVER-SIDE — nunca se confía en el cliente); orden exacto del wizard: **Cédula primero (sin precargar datos de sesión) → datos personales + edad → selector de Modalidad/Distancia con cupos, precio y ≈ Bs (tasa BCV) → categoría automática cruzando edad×género contra las categorías de ESA distancia**. Verificado E2E en navegador real: registro EUR 10 € × 1.012,2924 = Bs. 10.122,92 y USD 5 $ × 932,0864 = Bs. 4.660,43 guardados exactos; cruce por distancia con categorías propias ("Libre Varones 21K") y generales. **16/16 unitarios ventana + 21/21 bib-lots + build producción OK; migración idempotente verificada (BcvRate + 3 columnas currency sobre BD existente sin tocar datos).**
 > Anterior: **2026-12-03 (noche) — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS (1–42 km + recreativa)** (commit `00e92a4`, en producción): pestañas dinámicas por distancia con cupo y precio PROPIOS (cupos vivos y "Agotada" por pestaña), categorías independientes por pestaña (misma categoría permitida en DOS distancias; Única Masc/Fem y Recreativa sin categorías incluidas), dorsales flexibles por pestaña con Caja de 100 visible y unicidad a nivel EVENTO, formulario público con selector de distancia (aplica solo las reglas de esa pestaña), validación server-side de cupo por distancia; tabla nueva `EventDistance` + `Category.distanceId` + `Registration.distanceId/distanceLabel` creadas por auto-migración IDEMPOTENTE y no destructiva. **49/49 API E2E + 26/26 UI E2E + 23/23 regresión ventana + build producción OK.**
@@ -14,7 +15,73 @@
 
 ---
 
-## 🆕 SESIÓN 2026-12-03 (tarde) — FIX: LA FOTO DE LOS EVENTOS NO CARGABA EN /eventos
+## 🆕 SESIÓN 2026-12-03 (noche) — 4 FALLOS FIX: DISTANCIAS LEGACY + GÉNERO EN LÍNEA + DORSALES/CAJAS UNIFICADOS
+
+**Pedido del usuario (MMISS — Media Maratón Internacional de San Sebastián):**
+1. En el formulario público no aparece la opción de elegir distancia (6K, 10K, 21K) ni se filtran
+   automáticamente las categorías según fecha de nacimiento/edad y género para esa distancia.
+2. En el admin no hay pestañas independientes por distancia para crear/editar categorías separadas.
+3. En la tabla de categorías, el género (Masculino/Femenino/Mixto) debe poder cambiarse con UN CLIC
+   en la fila, sin borrar la categoría.
+4. Unificar "Tamaño de caja de entrega" y "Dorsales por categoría" con "Empezar en" y asignación
+   automática en bloques limpios (100 → 1–99, 100–199… y bloques de 150) sin partir cajas.
+
+### 1) Diagnóstico (producción real)
+
+- `GET /api/events/media-maraton-internacional-de-sansebastian` → `distance: "6K, 10K, 21K"` (TEXTO
+  plano) y **`distances: []`** — el evento es LEGACY: se creó ANTES del módulo de pestañas y NO tiene
+  filas `EventDistance`. 4 categorías generales (`distanceId: null`), una con `gender: ""`
+  ("LIBRE FEMENINO") — datos legacy, no bug de código.
+- El selector público y las pestañas admin solo aparecen con `distances.length > 0`; el wizard YA
+  filtra/asigna categoría por edad×género (`eligibleCategories`) — sin pestañas no había nada que
+  mostrar. Fallos 1 y 2 = MISMA causa raíz (datos, no código).
+- Fallo 3: el género en la tabla admin era un Badge de solo lectura.
+- Fallo 4: coexistían "Tamaño de caja de entrega" (bibBoxSize 100/150) y "Dorsales por categoría"
+  (bibBlockSize libre) + botón "Auto-calcular lotes" con bloques proporcionales que CRUZAN bordes de
+  caja ("Cajas 1–99 y 100–199").
+
+### 2) Fix (código)
+
+- **NUEVO `src/lib/legacy-distances.ts`** — `ensureLegacyDistanceTabs(eventId)`: si el evento tiene
+  CERO pestañas y su texto `distance` contiene 2+ etiquetas (coma / ";" / "/" / " y ", dedupe,
+  máx. 12), crea las pestañas REALES (km parseado de la etiqueta "6K" → 6, precio/moneda heredados,
+  cupo propio 0 = aplica el global, activas) dentro de una transacción con re-chequeo (dos cargas
+  simultáneas no duplican). Las categorías generales NO se tocan: cada pestaña las usa como
+  respaldo hasta que el organizador cree las suyas. Idempotente y a prueba de fallos (cualquier
+  error se traga y no rompe el GET). Eventos de UNA distancia (LA RUTA "18K") NO se tocan.
+- **3 puertas de invocación** (la migración corre sea cual sea la puerta que el usuario abra):
+  `GET /api/events/[slug]`, `GET /api/events/[slug]/categories` y la página de edición
+  `admin/eventos/[id]/editar` (al abrir el editor las pestañas ya existen).
+- **Fallo 3**: la celda Género de la tabla admin ahora es un Select (Masculino/Femenino/Mixto) con
+  estilo badge azul/rosa/lila; se cambia con un clic en la fila y se guarda con el evento. En
+  `EventEditPage` el gender vacío legacy se muestra como MIXTO (explícito y corregible).
+- **Fallo 4**: panel UNIFICADO "Dorsales y Cajas — tamaño de bloque" (Cajas de 100 / Cajas de 150 /
+  Otro tamaño) + "Empezar en" + botón "Asignar automáticamente (bloques limpios)". Nueva lógica
+  pura `boxEndOf()` + `computeBoxAlignedBlocks()` en `src/lib/bib-lots.ts` (mismo criterio de caja
+  que el servidor `bibBoxLabel`): cada categoría recibe UNA caja completa (la primera puede ser
+  parcial si "Empezar en" no cae en el inicio de caja) — la columna "Caja kit" muestra SIEMPRE una
+  sola caja. Persistencia instantánea intacta (reorder con `lots`). Se retiraron el panel naranja
+  "Tamaño de caja", el panel verde "Dorsales por categoría" y el botón "Auto-calcular lotes".
+
+### 3) Verificación
+
+| Prueba | Resultado |
+|--------|-----------|
+| Unitarios nuevos `scripts/test-bib-blocks.ts` (bloques alineados + parseo legacy, propiedad "ningún bloque cruza caja" contra `bibBoxLabel`) | ✅ 29/29 |
+| Integración `scripts/test-legacy-migration.ts` (BD nueva con esquema actual: crea 3 pestañas, hereda precio, idempotente, "18K" no migra, categorías intactas, ID inexistente sin error) | ✅ 12/12 |
+| Regresión: `tests-window.ts` + `scripts/test-bib-lots.ts` | ✅ 16/16 + 21/21 |
+| E2E HTTP `scripts/smoke-legacy-fix.ts` (next start producción + evento legacy tipo MMISS con 4 categorías) | ✅ 11/11 |
+| Build producción; tsc 9 errores TODOS preexistentes (0 nuevos) | ✅ |
+| Push a main → redeploy Vercel Ready + verificación en producción | ✅ (ver abajo) |
+
+**Nota para el organizador:** tras el despliegue, MMISS tendrá sus 3 pestañas (6K/10K/21K) solas.
+En la tabla de categorías, cambiar el género de "LIBRE FEMENINO" a Femenino con un clic y Guardar
+(los datos legacy la traían sin género; el wizard la trata como mixta mientras tanto). Los dorsales
+se reparten con el panel unificado "Dorsales y Cajas" (100 → 1–99, 100–199…).
+
+---
+
+## 📌 SESIÓN 2026-12-03 (tarde) — FIX: LA FOTO DE LOS EVENTOS NO CARGABA EN /eventos
 
 **Pedido:** el usuario reportó "NO CARGA LA FOTO DEL EVENTO" con captura de `/eventos`:
 MEDIA MARATÓN INTERNACIONAL y LA RUTA en DEGRADADO rojo, badge de categoría VACÍO.

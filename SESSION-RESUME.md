@@ -32,7 +32,48 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-12-03 tarde — FIX: FOTO DE EVENTOS NO CARGABA EN /eventos) ==
+== LO ÚLTIMO QUE SE HIZO (2026-12-03 noche — 4 FALLOS FIX: DISTANCIAS LEGACY + GÉNERO EN LÍNEA + DORSALES/CAJAS UNIFICADOS) ==
+
+El usuario reportó 4 fallos sobre MMISS (Media Maratón Internacional de San Sebastián):
+(1) el formulario público no muestra selector de distancia (6K/10K/21K) ni filtra categorías por
+edad/género; (2) el admin no tiene pestañas por distancia; (3) el género de la tabla de categorías
+debe poder cambiarse con UN CLIC en la fila; (4) unificar "Tamaño de caja de entrega" y "Dorsales
+por categoría" con "Empezar en" en bloques limpios (100 → 1–99, 100–199… y 150) sin partir cajas.
+
+DIAGNÓSTICO (producción real): MMISS es un evento LEGACY — guarda las distancias como TEXTO
+(`distance: "6K, 10K, 21K"`) y tiene CERO filas EventDistance (`distances: []` en ambas APIs).
+El selector público y las pestañas admin solo aparecen con pestañas; el wizard YA filtra/asigna
+categoría por edad×género. Fallos 1 y 2 = MISMA causa raíz (datos, no código). Además "LIBRE
+FEMENINO" tiene gender "" (legacy). Fallo 3: el género era un Badge de solo lectura. Fallo 4:
+coexistían 2 controles y el botón "Auto-calcular lotes" generaba bloques que CRUZAN bordes de caja.
+
+FIX (src/lib/legacy-distances.ts NUEVO + bib-lots.ts + EventFormPage/EventEditPage + 3 puertas):
+- ensureLegacyDistanceTabs(eventId): migración automática IDEMPOTENTE — si 0 pestañas y el texto
+  tiene 2+ etiquetas (coma / ";" / "/" / " y ", dedupe, máx. 12), crea pestañas reales (km parseado,
+  precio/moneda heredados, cupo propio 0, activas) en transacción con re-chequeo. Categorías
+  generales intactas (respaldo de cada pestaña). Eventos de UNA distancia ("18K" LA RUTA) sin tocar.
+  Invocada desde GET /api/events/[slug], GET /api/events/[slug]/categories y admin/eventos/[id]/editar.
+- Género editable con un clic (Select Masculino/Femenino/Mixto estilo badge en la fila; el gender
+  vacío legacy se muestra como MIXTO al cargar el editor).
+- Panel UNIFICADO "Dorsales y Cajas — tamaño de bloque" (Cajas de 100 / Cajas de 150 / Otro) +
+  "Empezar en" + "Asignar automáticamente (bloques limpios)" — computeBoxAlignedBlocks() alinea
+  cada bloque a caja (mismo criterio que bibBoxLabel del servidor): cada categoría vive en UNA
+  caja, la columna "Caja kit" muestra una sola caja. Se retiraron los 2 paneles viejos y
+  "Auto-calcular lotes". Persistencia instantánea (reorder/lots) intacta.
+
+VERIFICACIÓN: 29/29 unitarios nuevos (test-bib-blocks.ts: alineación + propiedad "ningún bloque
+cruza caja" contra bibBoxLabel + parseo) · 12/12 integración migración (test-legacy-migration.ts,
+BD con esquema actual) · 16/16 ventana + 21/21 bib-lots (regresión) · E2E HTTP 11/11
+(smoke-legacy-fix.ts: next start producción + evento legacy → 3 pestañas en ambas APIs,
+idempotente, categorías generales intactas) · build OK · tsc 9 errores TODOS preexistentes.
+Push a main → redeploy Vercel Ready; verificar en producción:
+GET /api/events/media-maraton-internacional-de-sansebastian debe traer distances[3] (6K,10K,21K).
+⚠️ NOTA ORGANIZADOR: en la tabla de categorías de MMISS, cambiar "LIBRE FEMENINO" a Femenino con
+un clic y Guardar (legacy la traía sin género; mientras tanto el wizard la trata como mixta).
+⚠️ PENDIENTE DEL USUARIO: revocar los tokens anteriores en GitHub; opcionales en Vercel:
+CRON_SECRET, AUTH_SECRET, RESEND_API_KEY.
+
+== ANTERIOR (2026-12-03 tarde — FIX: FOTO DE EVENTOS NO CARGABA EN /eventos) ==
 
 El usuario reportó "NO CARGA LA FOTO DEL EVENTO" con captura de /eventos (cards en degradado,
 badge de categoría vacío). Diagnóstico sobre producción real:

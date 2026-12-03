@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import EventEditPage from "./EventEditPage";
 import { computeTakenByDistance } from "@/lib/distances";
+import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
 
 export default async function EditarEventoPage({
   params,
@@ -9,6 +10,11 @@ export default async function EditarEventoPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+
+  // Migración automática de eventos legacy (distancias en texto plano
+  // "6K, 10K, 21K" sin pestañas): al abrir el editor, las pestañas ya
+  // existen y el módulo de distancias/categorías aparece completo.
+  await ensureLegacyDistanceTabs(id);
 
   const event = await db.event.findUnique({
     where: { id },

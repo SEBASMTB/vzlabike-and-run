@@ -118,7 +118,9 @@ export default function EventEditPage({
     name: cat.name,
     minAge: cat.minAge,
     maxAge: cat.maxAge,
-    gender: cat.gender,
+    // Género explícito: "" (datos legacy sin género) se muestra como MIXTO
+    // en el editor — el organizador lo corrige con un clic en la fila.
+    gender: cat.gender === "M" || cat.gender === "F" ? cat.gender : "MIXTO",
     distanceKm: cat.distanceKm != null ? String(cat.distanceKm) : "",
     price: String(cat.price),
     bibStart: cat.bibStart != null ? String(cat.bibStart) : "",

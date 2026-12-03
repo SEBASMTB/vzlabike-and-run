@@ -52,6 +52,55 @@ export interface OrderedLot<T extends LotCategoryLike> {
   end: number;
 }
 
+// ============================================================
+// Bloques LIMPIOS alineados a cajas (módulo unificado de dorsales)
+// ============================================================
+
+/**
+ * Último dorsal de la CAJA FÍSICA que contiene `n`, con cajas de `size`
+ * números. Mismo criterio que el servidor (`bibBoxLabel` en
+ * payment-accounts): con 100 → caja 1: 1–99, caja 2: 100–199…; con 150 →
+ * caja 1: 1–149, caja 2: 150–299…
+ */
+export function boxEndOf(n: number, size: number): number {
+  const s = size > 0 ? Math.floor(size) : 100;
+  if (n < s) return s - 1;
+  return (Math.floor(n / s) + 1) * s - 1;
+}
+
+export interface CleanBlock {
+  start: number;
+  end: number;
+}
+
+/**
+ * Reparte `count` bloques CORRELATIVOS y alineados a cajas empezando en
+ * `start`: cada categoría recibe un rango que VIVE EN UNA SOLA CAJA
+ * (nunca parte una caja en varios rangos ni cruza el borde de caja).
+ *
+ * Ejemplos (size 100):
+ *   start 1  → 1–99, 100–199, 200–299…
+ *   start 50 → 50–99, 100–199, 200–299…   (la 1ª es el resto de su caja)
+ *   start 100 → 100–199, 200–299…
+ * Ejemplos (size 150):
+ *   start 1 → 1–149, 150–299, 300–449…
+ */
+export function computeBoxAlignedBlocks(
+  start: number,
+  size: number,
+  count: number
+): CleanBlock[] {
+  const s0 = Math.max(1, Math.floor(start) || 1);
+  const blocks: CleanBlock[] = [];
+  let cursor = s0;
+  for (let i = 0; i < Math.max(0, Math.floor(count)); i++) {
+    const end = Math.max(cursor, boxEndOf(cursor, size));
+    blocks.push({ start: cursor, end });
+    cursor = end + 1;
+  }
+  return blocks;
+}
+
 /**
  * Calcula los lotes correlativos del evento en el orden canónico
  * (Élite → Juvenil → menor a mayor edad), con bloque base

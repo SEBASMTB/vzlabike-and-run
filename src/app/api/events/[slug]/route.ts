@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { computeTakenByDistance, computeDistanceSlots } from "@/lib/distances";
+import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
 
 // Nunca cachear: el evento se edita desde el admin y la web pública debe
 // reflejar los cambios al instante (sin caché de build ni de CDN).
@@ -26,6 +27,11 @@ export async function GET(
         { status: 404 }
       );
     }
+
+    // Migración automática de eventos legacy (distancias en texto plano
+    // "6K, 10K, 21K" sin pestañas): crea las pestañas la primera vez para
+    // que el formulario público muestre el selector de distancia.
+    await ensureLegacyDistanceTabs(event.id);
 
     let registrationCount = 0;
     try {

@@ -73,8 +73,7 @@ import {
   type CategoryOption,
 } from "@/lib/categories";
 import {
-  computeOrderedLotRanges,
-  RESERVA_PRESENCIAL,
+  computeBoxAlignedBlocks,
 } from "@/lib/bib-lots";
 import {
   MIN_DISTANCE_KM,
@@ -450,12 +449,12 @@ export default function EventFormPage({
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [orderSaving, setOrderSaving] = useState(false);
-  // Asignación automática de dorsales POR BLOQUE: tamaño elegido por el
-  // organizador (10/25/50/99/100… o "custom" con cualquier número, sin límite
-  // de rango), número inicial y botón que reparte bloques correlativos en el
-  // orden ACTUAL de la tabla.
-  const [bibBlockSize, setBibBlockSize] = useState<string>("100");
-  const [bibBlockCustom, setBibBlockCustom] = useState<string>("");
+  // Asignación automática de dorsales UNIFICADA (bloques limpios): el
+  // TAMAÑO DE CAJA de entrega (100 → 1–99, 100–199…; 150 → 1–149,
+  // 150–299…) ES el tamaño del bloque de cada categoría, el dorsal inicial
+  // es "Empezar en", y un clic reparte bloques alineados a cajas en el
+  // orden ACTUAL de la tabla — cada categoría vive en UNA sola caja.
+  const [bibBoxCustomMode, setBibBoxCustomMode] = useState(false);
   const [bibStartFrom, setBibStartFrom] = useState<string>("1");
   const [newSpecialCat, setNewSpecialCat] = useState<Omit<CategoryRow, "id">>({
     name: "",
@@ -749,65 +748,27 @@ export default function EventFormPage({
   };
 
   /**
-   * Auto-calcular lotes correlativos: reparte el cupo del evento en bloques
-   * consecutivos por categoría en el orden canónico (Élite → Juvenil → menor
-   * a mayor edad) y añade un MARGEN de RESERVA_PRESENCIAL (10) números por
-   * categoría para las inscripciones presenciales del sábado. Ejemplo con 500
-   * cupos y 16 categorías: bloques de 41 (31 + 10) — Élite M 1–41, Juvenil 42–82…
-   */
-  const handleAutoCalcBibs = () => {
-    // Lotes DENTRO de la pestaña activa: cada distancia reparte sus propios
-    // bloques (el cupo base es el de la distancia si tiene, o el del evento)
-    const subset = visibleCategories;
-    if (subset.length === 0) {
-      toast({
-        title: "Sin categorías",
-        description: "Agrega categorías antes de calcular los lotes",
-        variant: "destructive",
-      });
-      return;
-    }
-    const activeTab = distances.find((d) => d.key === activeCatKey);
-    const distCupo = activeTab ? parseInt(activeTab.maxParticipants, 10) || 0 : 0;
-    const total = distCupo > 0 ? distCupo : parseInt(formData.maxParticipants) || 500;
-
-    // Lotes ordenados con margen de reserva (mismo código que usa el motor
-    // de asignación en el servidor → lo que ves aquí es lo que se aplica)
-    const lots = computeOrderedLotRanges(subset, total, RESERVA_PRESENCIAL);
-
-    // Mapear por referencia a los índices ORIGINALES del estado completo
-    const indexByRef = new Map(categories.map((cat, idx) => [cat, idx]));
-    const next = [...categories];
-    for (const { cat, start, end } of lots) {
-      const idx = indexByRef.get(cat);
-      if (idx != null) {
-        next[idx] = { ...next[idx], bibStart: String(start), bibEnd: String(end) };
-      }
-    }
-
-    setCategories(next);
-    const block = lots[0] ? lots[0].end - lots[0].start + 1 : 0;
-    toast({
-      title: "Lotes calculados",
-      description: `${subset.length} bloques correlativos de ${block} dorsales (${block - RESERVA_PRESENCIAL} + ${RESERVA_PRESENCIAL} de reserva del sábado) — Élite primero, luego de menor a mayor edad`,
-    });
-  };
-
-  /**
-   * Asignación automática de dorsales POR BLOQUE FIJO elegido por el
-   * organizador (ej. 99 por categoría → 1ª fila 1–99, 2ª 100–198…).
+   * Asignación automática UNIFICADA de dorsales en BLOQUES LIMPIOS.
+   *
+   * Un solo control (el tamaño de caja de entrega) decide TODO:
+   *  - Cajas de 100 → cada categoría recibe 1–99, 100–199, 200–299…
+   *  - Cajas de 150 → cada categoría recibe 1–149, 150–299, 300–449…
+   *  - "Otro" → cajas del tamaño exacto que escriba el organizador.
+   * Con "Empezar en" la primera caja puede ser parcial (ej. empezar en 50
+   * con cajas de 100 → la 1ª categoría recibe 50–99, la 2ª 100–199…).
    *
    * - Recorre las categorías EN EL ORDEN ACTUAL DE LA TABLA (el que el
    *   organizador acomodó con drag & drop / ↑↓): la fila 1 recibe los
-   *   números más bajos. Sin límite de rango: el tamaño del bloque es
-   *   libre (10, 25, 50, 99, 100, 200… o cualquier número en "Otro").
-   * - Los bloques son CORRELATIVOS y consecutivos, sin solaparse.
+   *   números más bajos.
+   * - Cada bloque está ALINEADO A CAJA: una categoría NUNCA cruza el borde
+   *   de una caja ni la parte en varios rangos — la columna "Caja kit"
+   *   siempre muestra UNA sola caja por categoría.
    * - Persistencia instantánea en modo edición cuando TODAS las filas
    *   están guardadas en BD (tienen id): usa el endpoint de reorder con
    *   `lots`, que SOLO actualiza bibStart/bibEnd por ID en la misma
    *   transacción del orden — nunca toca inscripciones ni dorsales ya
    *   asignados. Si algo falla, los lotes quedan en el formulario y se
-   *   aplican al guardar el evento (mismo comportamiento que Auto-calcular).
+   *   aplican al guardar el evento.
    */
   const handleAssignBibBlocks = async () => {
     // Bloques DENTRO de la pestaña activa: el organizador puede empezar los
@@ -822,29 +783,26 @@ export default function EventFormPage({
       });
       return;
     }
-    const n = parseInt(
-      bibBlockSize === "custom" ? bibBlockCustom : bibBlockSize,
-      10
-    );
-    if (!Number.isFinite(n) || n < 1) {
+    const size = parseInt(formData.bibBoxSize, 10) || 100;
+    if (!Number.isFinite(size) || size < 1) {
       toast({
-        title: "Bloque inválido",
+        title: "Tamaño de caja inválido",
         description:
-          "Indica cuántos dorsales tendrá cada categoría (mínimo 1)",
+          "Indica cuántos números tiene cada caja de entrega (mínimo 1)",
         variant: "destructive",
       });
       return;
     }
     const start = Math.max(1, parseInt(bibStartFrom, 10) || 1);
 
-    // Bloques correlativos en el orden visible de la pestaña activa
-    let cursor = start;
-    const subsetNext = subset.map((cat) => {
-      const s = cursor;
-      const e = cursor + n - 1;
-      cursor = e + 1;
-      return { ...cat, bibStart: String(s), bibEnd: String(e) };
-    });
+    // Bloques alineados a caja (uno por categoría, sin partir cajas)
+    const blocks = computeBoxAlignedBlocks(start, size, subset.length);
+    const subsetNext = subset.map((cat, i) => ({
+      ...cat,
+      bibStart: String(blocks[i].start),
+      bibEnd: String(blocks[i].end),
+    }));
+    const lastBib = blocks[blocks.length - 1].end;
 
     // Aplicar al array completo (por referencia de objeto) sin tocar las
     // filas de otras pestañas
@@ -853,7 +811,6 @@ export default function EventFormPage({
     setCategories(next);
 
     const first = subsetNext[0];
-    const lastBib = cursor - 1;
 
     // Persistencia instantánea solo si el evento existe y TODAS las filas
     // de la pestaña tienen id (una fila nueva sin guardar aún no existe en BD)
@@ -881,7 +838,7 @@ export default function EventFormPage({
         if (!res.ok) throw new Error("lots");
         toast({
           title: "Dorsales asignados y guardados",
-          description: `${subsetNext.length} bloques de ${n} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guardado al instante.`,
+          description: `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guardado al instante.`,
         });
         return;
       } catch {
@@ -898,7 +855,7 @@ export default function EventFormPage({
 
     toast({
       title: "Dorsales asignados",
-      description: `${subsetNext.length} bloques de ${n} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guarda el evento para aplicarlos.`,
+      description: `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guarda el evento para aplicarlos.`,
     });
   };
 
@@ -2381,9 +2338,9 @@ export default function EventFormPage({
 
           <div className="space-y-5">
             {/* Cuentas de destino de pago (visibles solo en el Paso 3 del wizard).
-                NOTA: el "Tamaño de caja de entrega" (Bloques de 100/150) ahora vive
-                dentro del Módulo y Generador de Categorías, junto a los lotes de
-                dorsales, que es donde se usa. */}
+                NOTA: el tamaño de caja de entrega vive en el panel unificado
+                "Dorsales y Cajas" del Módulo y Generador de Categorías, que es
+                donde define también los bloques de dorsales por categoría. */}
             <div className="space-y-2">
               <Label className="flex items-center gap-1 text-sm font-semibold">
                 <HandCoins className="size-3.5" /> Cuentas para pagar (Pago Móvil, Zelle, Binance…)
@@ -2666,7 +2623,7 @@ export default function EventFormPage({
           {/* Action buttons */}
           <div className="flex flex-wrap gap-3 mb-2 items-center">
             <p className="text-xs text-muted-foreground basis-full">
-              Los dorsales se asignan por lote de categoría en orden canónico: <strong>Élite primero (números más bajos)</strong>, luego Juvenil y de menor a mayor edad. El auto-cálculo deja <strong>+{RESERVA_PRESENCIAL} números de reserva por categoría</strong> para las inscripciones del sábado, sin cruzar rangos. Si una categoría no tiene lote, el sistema calcula uno implícito con este mismo orden.
+              Ordena la tabla con <strong>drag & drop / ↑↓</strong> (la fila 1 lleva los dorsales más bajos: pon primero Élite, luego Juvenil y de menor a mayor edad) y usa el panel <strong>Dorsales y Cajas</strong> para repartir bloques limpios. Si una categoría no tiene lote, el servidor calcula uno implícito con ese mismo orden al aprobar inscripciones.
             </p>
             <Button
               type="button"
@@ -2694,15 +2651,6 @@ export default function EventFormPage({
               <Plus className="size-4" />
               Agregar Categoría Especial
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="border-emerald-200 text-emerald-600 hover:bg-emerald-50"
-              onClick={handleAutoCalcBibs}
-            >
-              <Hash className="size-4" />
-              Auto-calcular lotes (+{RESERVA_PRESENCIAL} reserva sábado)
-            </Button>
             {bibOverlapError(categories) && (
               <p className="text-xs text-red-600 font-medium self-center">
                 {bibOverlapError(categories)}
@@ -2710,30 +2658,77 @@ export default function EventFormPage({
             )}
           </div>
 
-          {/* Tamaño de caja de entrega — ahora en el módulo de categorías,
-              junto a los lotes de dorsales que define el bloque */}
-          <div className="border rounded-lg p-4 bg-orange-50/40 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
-            <div className="space-y-2 sm:w-64 shrink-0">
+          {/* ── Dorsales y Cajas de entrega — PANEL UNIFICADO ──
+              Un solo control: el tamaño de caja (100 → 1–99, 100–199…;
+              150 → 1–149, 150–299…) define TAMBIÉN el bloque de cada
+              categoría. Con "Empezar en" y un clic se reparten bloques
+              alineados a caja en el orden de la tabla — cada categoría
+              vive en UNA sola caja, sin partir cajas en varios rangos. */}
+          <div className="border rounded-lg p-4 bg-emerald-50/40 flex flex-col lg:flex-row lg:items-end gap-3 lg:gap-4">
+            <div className="space-y-2 lg:w-72 shrink-0">
               <Label className="flex items-center gap-1 text-sm font-semibold">
-                <Hash className="size-3.5" /> Tamaño de caja de entrega
+                <Hash className="size-3.5" /> Dorsales y Cajas — tamaño de bloque
               </Label>
               <Select
-                value={formData.bibBoxSize}
-                onValueChange={(v) => updateField("bibBoxSize", v)}
+                value={
+                  bibBoxCustomMode
+                    ? "custom"
+                    : formData.bibBoxSize === "150"
+                      ? "150"
+                      : "100"
+                }
+                onValueChange={(v) => {
+                  if (v === "custom") {
+                    setBibBoxCustomMode(true);
+                  } else {
+                    setBibBoxCustomMode(false);
+                    updateField("bibBoxSize", v);
+                  }
+                }}
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="100">Bloques de 100 (1–99, 100–199…)</SelectItem>
-                  <SelectItem value="150">Bloques de 150 (1–149, 150–299…)</SelectItem>
+                  <SelectItem value="100">Cajas de 100 (1–99, 100–199…)</SelectItem>
+                  <SelectItem value="150">Cajas de 150 (1–149, 150–299…)</SelectItem>
+                  <SelectItem value="custom">Otro tamaño (número libre)…</SelectItem>
                 </SelectContent>
               </Select>
+              {bibBoxCustomMode && (
+                <Input
+                  type="number"
+                  min="1"
+                  value={formData.bibBoxSize}
+                  onChange={(e) =>
+                    updateField("bibBoxSize", e.target.value.replace(/\D/g, ""))
+                  }
+                  placeholder="Ej. 120"
+                  className="h-9"
+                />
+              )}
             </div>
-            <p className="text-xs text-muted-foreground">
-              Al aprobar una inscripción, el corredor verá su dorsal y la caja
-              física donde retira su kit, número y chip. Los bloques se cortan
-              según el tamaño elegido y los lotes de cada categoría.
+            <div className="space-y-2 lg:w-28 shrink-0">
+              <Label className="text-xs">Empezar en</Label>
+              <Input
+                type="number"
+                min="1"
+                value={bibStartFrom}
+                onChange={(e) => setBibStartFrom(e.target.value)}
+                className="h-9 font-mono"
+              />
+            </div>
+            <Button
+              type="button"
+              className="gradient-primary text-white border-0 shrink-0"
+              onClick={handleAssignBibBlocks}
+              disabled={categories.length === 0}
+            >
+              <Hash className="size-4" />
+              Asignar automáticamente (bloques limpios)
+            </Button>
+            <p className="text-xs text-muted-foreground lg:max-w-sm">
+              Reparte <strong>una caja completa por categoría</strong> en el orden actual de la tabla, sin partir cajas en varios rangos: la columna "Caja kit" siempre muestra una sola caja. La primera caja puede ser parcial si "Empezar en" no es el inicio de una caja. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."}
             </p>
           </div>
 
@@ -2849,78 +2844,6 @@ export default function EventFormPage({
             </div>
           )}
 
-          {/* Asignación automática de dorsales POR BLOQUE — el organizador
-              ordena la tabla como quiera (drag & drop / ↑↓) y con un clic
-              reparte bloques correlativos del tamaño que elija. SIN límite
-              de rango: opciones rápidas + "Otro" con cualquier número. */}
-          <div className="border rounded-lg p-4 bg-emerald-50/40 flex flex-col lg:flex-row lg:items-end gap-3 lg:gap-4">
-            <div className="space-y-2 lg:w-60 shrink-0">
-              <Label className="flex items-center gap-1 text-sm font-semibold">
-                <Hash className="size-3.5" /> Dorsales por categoría
-              </Label>
-              <Select
-                value={bibBlockSize}
-                onValueChange={(v) => setBibBlockSize(v)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="10">10 dorsales</SelectItem>
-                  <SelectItem value="25">25 dorsales</SelectItem>
-                  <SelectItem value="50">50 dorsales</SelectItem>
-                  <SelectItem value="99">99 dorsales (1–99…)</SelectItem>
-                  <SelectItem value="100">100 dorsales (1–99, 100–199…)</SelectItem>
-                  <SelectItem value="150">150 dorsales</SelectItem>
-                  <SelectItem value="200">200 dorsales</SelectItem>
-                  <SelectItem value="500">500 dorsales</SelectItem>
-                  <SelectItem value="1000">1000 dorsales</SelectItem>
-                  <SelectItem value="custom">Otro (número libre)…</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {bibBlockSize === "custom" && (
-              <div className="space-y-2 lg:w-36 shrink-0">
-                <Label className="text-xs">Cantidad exacta</Label>
-                <Input
-                  type="number"
-                  min="1"
-                  value={bibBlockCustom}
-                  onChange={(e) => setBibBlockCustom(e.target.value)}
-                  placeholder="Ej. 80"
-                  className="h-9"
-                />
-              </div>
-            )}
-            <div className="space-y-2 lg:w-28 shrink-0">
-              <Label className="text-xs">Empezar en</Label>
-              <Input
-                type="number"
-                min="1"
-                value={bibStartFrom}
-                onChange={(e) => setBibStartFrom(e.target.value)}
-                className="h-9 font-mono"
-              />
-            </div>
-            <Button
-              type="button"
-              className="gradient-primary text-white border-0 shrink-0"
-              onClick={handleAssignBibBlocks}
-              disabled={categories.length === 0}
-            >
-              <Hash className="size-4" />
-              Asignar en orden de la tabla
-            </Button>
-            <p className="text-xs text-muted-foreground lg:max-w-sm">
-              Bloques correlativos siguiendo el orden <strong>actual de la
-              tabla</strong> (la fila 1 lleva los números más bajos), sin
-              límite de rango.{" "}
-              {eventId
-                ? "Se guarda al instante al hacer clic."
-                : "Se guarda con el evento al crearlo."}
-            </p>
-          </div>
-
           {/* Category Table (filas de la pestaña activa; con pestañas, cada
               distancia muestra SOLO sus categorías) */}
           {visibleCategories.length > 0 && (
@@ -3022,20 +2945,39 @@ export default function EventFormPage({
                           />
                         </TableCell>
                         <TableCell>
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              "text-xs",
-                              cat.gender === "M" &&
-                                "bg-blue-50 text-blue-700 border-blue-200",
-                              cat.gender === "F" &&
-                                "bg-pink-50 text-pink-700 border-pink-200",
-                              cat.gender === "MIXTO" &&
-                                "bg-purple-50 text-purple-700 border-purple-200"
-                            )}
+                          {/* GÉNERO EDITABLE CON UN CLIC: se cambia aquí
+                              mismo en la fila (sin borrar ni recrear la
+                              categoría). Se guarda con el evento. */}
+                          <Select
+                            value={
+                              cat.gender === "M" || cat.gender === "F" || cat.gender === "MIXTO"
+                                ? cat.gender
+                                : "MIXTO"
+                            }
+                            onValueChange={(v) =>
+                              handleUpdateCategory(idx, "gender", v)
+                            }
                           >
-                            {cat.gender}
-                          </Badge>
+                            <SelectTrigger
+                              className={cn(
+                                "h-8 w-[92px] text-xs font-semibold rounded-md border",
+                                cat.gender === "M"
+                                  ? "bg-blue-50 text-blue-700 border-blue-200"
+                                  : cat.gender === "F"
+                                    ? "bg-pink-50 text-pink-700 border-pink-200"
+                                    : "bg-purple-50 text-purple-700 border-purple-200"
+                              )}
+                              title="Clic para cambiar el género de la categoría"
+                              aria-label={`Género de ${cat.name}`}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="M">Masculino</SelectItem>
+                              <SelectItem value="F">Femenino</SelectItem>
+                              <SelectItem value="MIXTO">Mixto</SelectItem>
+                            </SelectContent>
+                          </Select>
                         </TableCell>
                         <TableCell className="text-sm text-muted-foreground">
                           {/* Edad abierta (>= 99, incl. el 999 que usa el

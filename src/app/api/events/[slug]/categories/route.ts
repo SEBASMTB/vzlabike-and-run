@@ -2,6 +2,7 @@ import { getDb } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { getCategoriesForSport } from "@/lib/categories";
 import { computeTakenByDistance, computeDistanceSlots } from "@/lib/distances";
+import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
 
 // Nunca cachear: el organizador reordena/agrega categorías en el admin y el
 // wizard debe mostrar el nuevo orden al instante.
@@ -44,6 +45,11 @@ export async function GET(
         { status: 404 }
       );
     }
+
+    // Migración automática de eventos legacy (distancias en texto plano
+    // "6K, 10K, 21K" sin pestañas): crea las pestañas la primera vez para
+    // que el wizard muestre el selector de distancia con sus cupos vivos.
+    await ensureLegacyDistanceTabs(event.id);
 
     // 1) Categorías definidas por el organizador (base de datos).
     //    El orden manual (sortOrder, drag & drop del panel) manda; el resto
