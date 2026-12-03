@@ -32,7 +32,53 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-12-03 noche — 4 FALLOS FIX: DISTANCIAS LEGACY + GÉNERO EN LÍNEA + DORSALES/CAJAS UNIFICADOS) ==
+== LO ÚLTIMO QUE SE HIZO (2026-12-03 noche II — DISTANCIAS LIBRES + FIX VISUAL DORSALES, commit b55673a) ==
+
+El usuario pidió 4 refinamientos sobre el módulo de distancias/categorías (admin + formulario
+público): (1) DISTANCIAS LIBRES — poder escribir y agregar CUALQUIER distancia ("1 Milla",
+"2K", "3K", "6K", "10K", "21K", la que escriba) sin lista cerrada ni nombres predefinidos, cada
+una con su pestaña/bloque independiente; (2) categorías y plantillas (cada 5/10 años) aisladas
+POR DISTANCIA — nunca en bloque común, y género (Masculino/Femenino/Mixto) cambiable con un clic
+en la fila sin borrar; (3) corregir el bloque visual de dorsales/cajas (espacio vacío + texto
+aplastado a la derecha) unificando tamaño de caja (100/150/otro) + "Empezar en" con asignación
+limpia sin partir cajas; (4) en el formulario público el corredor elige distancia (pestañas/
+selector claro) y al ingresar fecha de nacimiento + género el sistema calcula la edad y le asigna
+ÚNICAMENTE la categoría que corresponde a esa distancia y rango de edad.
+
+DIAGNÓSTICO: la sesión anterior (c4499d1) ya dejó pestañas por distancia, género en línea y
+bloques alineados a caja. Lo que faltaba: el km competitivo era OBLIGATORIO y estaba limitado
+1–42 (bloqueaba "1 Milla" sin km y ultras >42K) — la "lista cerrada" percibida; y el panel
+unificado de dorsales tenía el párrafo descriptivo en la MISMA fila flex de los controles
+(lg:max-w-sm) → texto aplastado a la derecha con espacio vacío.
+
+FIX (commit b55673a — src/lib/distances.ts + legacy-distances.ts + EventFormPage):
+- DISTANCIAS LIBRES: normalizeDistanceKm acepta cualquier valor positivo (cota anti-typo 999,
+  2 decimales, ej. 1.61 = 1 Milla; 50K/100K ok); el km es OPCIONAL en TODAS las pestañas —
+  validateDistancesPayload ya NO exige km en competitivas (la etiqueta es lo que ve el público).
+  kmFromLabel del parseo legacy sin tope 42. Se retiraron MIN/MAX_DISTANCE_KM.
+- EventFormPage: validación cliente alineada; intro "Distancias libres — escribe cualquier
+  nombre"; placeholder 'Ej: "21K", "1 Milla", "2K"'; campo km "— opcional" con hint; toast del
+  generador nombra la pestaña activa; pista visible "las plantillas y los botones Generar SOLO
+  llenan la pestaña seleccionada arriba".
+- FIX VISUAL panel "Dorsales y Cajas": reestructurado en 2 filas (controles arriba: select
+  100/150/otro + Empezar en + botón; explicación debajo a TODO el ancho) — medido en navegador:
+  paraWidth 812/846 y paraBelowControls true. Lógica de bloques limpios intacta.
+- (2) y (4) quedaron cubiertos por c4499d1 + verificación E2E en navegador real: admin muestra
+  pestañas "Estás editando las categorías de: 1 Milla (1) · 2K (1) · 50K Ultra (2) · General (0)";
+  wizard público (tras el gate de sesión de atleta) muestra tarjetas por distancia con USD+Bs y
+  asigna UNA categoría: born 1995-06-15 + Masculino + 50K Ultra → "ELITE 18-39" bloqueada.
+
+VERIFICACIÓN: 24/24 unitarios nuevos (scripts/test-free-distances.ts) · 21/21 E2E HTTP nuevo
+(scripts/smoke-free-distances-e2e.ts: pestañas libres con "1 Milla" km null y 50K >42 guardadas,
+categorías bulk por distanceId sin fuga entre pestañas, wizard asigna única por edad×género,
+15 años fuera de rango → null, género PUT M→F en línea, idempotencia) · regresión verde:
+bib-lots 21/21 + bib-blocks 29/29 + legacy-migration 12/12 + window 16/16 + smoke-legacy 11/11 ·
+build OK · tsc 9 errores TODOS preexistentes (0 en archivos tocados) · verificación VISUAL con
+navegador real (admin + wizard público, capturas en scripts/shots/). Push b55673a → Vercel.
+⚠️ PENDIENTE DEL USUARIO: revocar tokens anteriores en GitHub; opcionales en Vercel:
+CRON_SECRET, AUTH_SECRET, RESEND_API_KEY.
+
+== ANTERIOR (2026-12-03 noche — 4 FALLOS FIX: DISTANCIAS LEGACY + GÉNERO EN LÍNEA + DORSALES/CAJAS UNIFICADOS) ==
 
 El usuario reportó 4 fallos sobre MMISS (Media Maratón Internacional de San Sebastián):
 (1) el formulario público no muestra selector de distancia (6K/10K/21K) ni filtra categorías por
