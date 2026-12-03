@@ -142,7 +142,15 @@ function IniciarSesionForm() {
             </Button>
           </form>
 
-          <div className="mt-6 text-center text-sm">
+          <div className="mt-6 text-center text-sm space-y-2">
+            <p>
+              <Link
+                href="/olvidar-contrasena"
+                className="text-white/60 hover:text-red-300 transition-colors"
+              >
+                ¿Olvidaste tu contraseña?
+              </Link>
+            </p>
             <p className="text-white/60">
               ¿No tienes cuenta?{" "}
               <Link

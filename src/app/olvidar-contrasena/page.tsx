@@ -1,0 +1,146 @@
+"use client";
+
+import { useState, Suspense } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Header } from "@/components/Header";
+import { Footer } from "@/components/Footer";
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { Loader2, Mail, KeyRound, AlertCircle, MailCheck } from "lucide-react";
+
+function OlvidarContrasenaForm() {
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [sentMessage, setSentMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSentMessage("");
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/recuperar-contrasena", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "No pudimos procesar la solicitud");
+        setLoading(false);
+        return;
+      }
+      // Mensaje público idéntico exista o no el correo (anti-enumeración)
+      setSentMessage(data?.message || "Solicitud recibida.");
+      setEmail("");
+    } catch {
+      setError("Error de conexión. Intenta de nuevo.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <main className="flex-1 pt-24 pb-16 px-4">
+      <div className="max-w-md mx-auto">
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center justify-center size-14 rounded-2xl gradient-primary mb-4">
+            <KeyRound className="size-7 text-white" />
+          </div>
+          <h1 className="text-2xl md:text-3xl font-bold text-white">
+            ¿Olvidaste tu contraseña?
+          </h1>
+          <p className="text-white/60 text-sm mt-2">
+            Escribe tu correo y te enviamos un enlace para crear una nueva
+          </p>
+        </div>
+
+        <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6 md:p-8">
+          {error && (
+            <div className="mb-4 flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-lg p-3 text-sm text-red-400">
+              <AlertCircle className="size-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {sentMessage && (
+            <div className="mb-4 flex items-start gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3 text-sm text-emerald-300">
+              <MailCheck className="size-4 shrink-0 mt-0.5" />
+              <span>{sentMessage}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="email" className="text-white/80 text-sm">
+                Correo electrónico
+              </Label>
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-white/40" />
+                <Input
+                  id="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="tucorreo@ejemplo.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="pl-9 bg-black/40 border-white/15 text-white placeholder:text-white/30"
+                />
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              disabled={loading}
+              className="w-full gradient-primary text-white border-0 h-11 text-base"
+            >
+              {loading ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <>
+                  Enviar enlace de recuperación
+                  <Mail className="size-4 ml-1" />
+                </>
+              )}
+            </Button>
+          </form>
+
+          <div className="mt-6 text-center text-sm space-y-2">
+            <p className="text-white/60">
+              ¿Ya recordaste tu contraseña?{" "}
+              <Link href="/iniciar-sesion" className="text-red-400 hover:text-red-300 font-semibold">
+                Inicia sesión
+              </Link>
+            </p>
+            <p className="text-white/40 text-xs">
+              El enlace de recuperación expira en 1 hora y solo puede usarse una vez.
+            </p>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+export default function OlvidarContrasenaPage() {
+  return (
+    <div className="min-h-screen flex flex-col bg-zinc-950">
+      <Header />
+      <Suspense
+        fallback={
+          <main className="flex-1 flex items-center justify-center pt-24">
+            <Loader2 className="size-8 animate-spin text-red-500" />
+          </main>
+        }
+      >
+        <OlvidarContrasenaForm />
+      </Suspense>
+      <Footer />
+      <WhatsAppButton />
+    </div>
+  );
+}

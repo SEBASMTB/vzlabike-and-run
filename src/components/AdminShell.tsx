@@ -15,6 +15,7 @@ import {
   Lock,
   ShieldAlert,
   TrendingUp,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +42,11 @@ const sidebarLinks = [
     label: "Inscripciones",
     href: "/admin/inscripciones",
     icon: ClipboardList,
+  },
+  {
+    label: "Usuarios",
+    href: "/admin/usuarios",
+    icon: Users,
   },
   {
     label: "Tasas BCV",

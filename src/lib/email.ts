@@ -984,3 +984,141 @@ export async function sendOrganizerNotificationEmail(
     return { sent: false, error: String(error).slice(0, 200) };
   }
 }
+
+// ============================================================
+// CORREO DE RECUPERACIÓN DE CONTRASEÑA ("¿Olvidaste tu contraseña?")
+// Enlace con token de 1 hora → /restablecer-contrasena?token=…
+// Mismo patrón de degradación: sin RESEND_API_KEY no lanza, solo reporta.
+// ============================================================
+
+export interface PasswordResetEmailData {
+  email: string;
+  nombre: string;
+  resetUrl: string;
+}
+
+function generatePasswordResetHTML(data: PasswordResetEmailData): string {
+  const saludo = data.nombre ? `Hola <strong>${data.nombre}</strong>` : "Hola";
+  return `
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Recuperar contraseña - VzlaBike and Run</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f5f5f5; padding: 40px 20px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.08);">
+
+          <!-- Header Banner -->
+          <tr>
+            <td style="background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); padding: 30px 40px; text-align: center;">
+              <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: bold;">
+                VzlaBike and Run
+              </h1>
+              <p style="margin: 8px 0 0 0; color: rgba(255,255,255,0.7); font-size: 14px;">
+                Recuperar tu contraseña
+              </p>
+            </td>
+          </tr>
+
+          <!-- Main Content -->
+          <tr>
+            <td style="padding: 40px;">
+              <p style="margin: 0 0 16px 0; font-size: 16px; color: #333333;">
+                ${saludo},
+              </p>
+              <p style="margin: 0 0 24px 0; font-size: 15px; color: #555555; line-height: 1.6;">
+                Recibimos una solicitud para restablecer la contraseña de tu cuenta.
+                Haz clic en el botón de abajo para crear una nueva. El enlace expira
+                en <strong>1 hora</strong> y solo puede usarse una vez.
+              </p>
+
+              <!-- Botón -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom: 24px;">
+                <tr>
+                  <td align="center" style="padding: 0 20px;">
+                    <a href="${data.resetUrl}"
+                       style="display: inline-block; background: linear-gradient(135deg, #0f3460 0%, #16213e 100%); color: #ffffff; text-decoration: none; font-weight: bold; font-size: 16px; padding: 16px 40px; border-radius: 10px;">
+                      Crear nueva contraseña
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Alternativa copiable -->
+              <p style="margin: 0 0 8px 0; font-size: 13px; color: #666666;">
+                Si el botón no funciona, copia y pega este enlace en tu navegador:
+              </p>
+              <p style="margin: 0 0 24px 0; font-size: 12px; color: #0f3460; word-break: break-all;">
+                ${data.resetUrl}
+              </p>
+
+              <!-- Aviso seguridad -->
+              <div style="background-color: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; padding: 14px 16px; margin-bottom: 8px;">
+                <p style="margin: 0; font-size: 13px; color: #9a3412; line-height: 1.5;">
+                  ¿No solicitaste este cambio? Puedes ignorar este correo: tu
+                  contraseña actual sigue funcionando y nadie más podrá usar el enlace.
+                </p>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #f8f8f8; padding: 20px 40px; text-align: center; border-top: 1px solid #eeeeee;">
+              <p style="margin: 0 0 4px 0; font-size: 14px; color: #333333; font-weight: 600;">
+                VzlaBike and Run
+              </p>
+              <p style="margin: 0 0 4px 0; font-size: 12px; color: #999999;">
+                ${FROM_EMAIL}
+              </p>
+              <p style="margin: 0; font-size: 12px; color: #bbb;">
+                <a href="${SITE_URL}" style="color: #0f3460; text-decoration: none;">${SITE_URL}</a>
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export async function sendPasswordResetEmail(
+  data: PasswordResetEmailData
+): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
+  try {
+    if (!process.env.RESEND_API_KEY) {
+      console.log(
+        `Email: RESEND_API_KEY no configurada — enlace de recuperación para ${data.email} NO enviado (el flujo continúa, el usuario debe pedir la clave temporal al admin)`
+      );
+      return { sent: false, skipped: true, error: "RESEND_API_KEY no configurada" };
+    }
+
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    const { error } = await resend.emails.send({
+      from: `${FROM_NAME} <${FROM_EMAIL}>`,
+      to: [data.email],
+      subject: "Recuperar tu contraseña - VzlaBike and Run",
+      html: generatePasswordResetHTML(data),
+    });
+
+    if (error) {
+      console.error(`Resend rechazó el correo de recuperación a ${data.email}:`, error);
+      return { sent: false, error: `${error.name || "error"}: ${error.message}`.slice(0, 200) };
+    }
+
+    console.log(`Email de recuperación enviado a ${data.email}`);
+    return { sent: true };
+  } catch (error) {
+    // JAMÁS propagar: la respuesta pública es igual haya key o no
+    console.error("Error enviando email de recuperación:", error);
+    return { sent: false, error: String(error).slice(0, 200) };
+  }
+}

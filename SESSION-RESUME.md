@@ -32,7 +32,55 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-12-03 noche II — DISTANCIAS LIBRES + FIX VISUAL DORSALES, commit b55673a) ==
+== LO ÚLTIMO QUE SE HIZO (2026-12-04 — RECUPERACIÓN DE CONTRASEÑA "¿OLVIDASTE TU CONTRASEÑA?", Task C) ==
+
+Pedido del usuario (español original): implementar el flujo de recuperación de contraseña en la
+pantalla de inicio de sesión para los usuarios registrados en la base de datos: (1) enlace
+"¿Olvidaste tu contraseña?" en el login → formulario de correo; (2) token seguro con expiración
+de 1 hora guardado en Turso, sin revelar si el correo existe, y envío del enlace con Resend
+(RESEND_API_KEY); si la key no está configurada, mensaje claro de "envío en configuración" y
+permitir que un administrador restablezca o asigne clave temporal desde el panel de usuarios;
+(3) pantalla de nueva contraseña: validar token, ingresar y confirmar, guardar cifrada (hash) en
+Turso e invalidar el token usado; (4) mantener el acceso administrativo SEPARADO (ADMIN_PASSWORD)
+sin exponerlo en el flujo público.
+
+IMPLEMENTACIÓN:
+- Schema: modelo `PasswordResetToken` (userId FK→User CASCADE, tokenHash @unique, expiresAt,
+  usedAt) + DDL idempotente en db.ts (CREATE TABLE IF NOT EXISTS + índices; db push NO usado —
+  protege mtbProfile). En la BD SOLO se guarda el hash SHA-256 del token: el crudo (32 bytes
+  base64url) vive únicamente en el enlace del correo.
+- src/lib/password-reset.ts: generateResetToken / hashResetToken / resetTokenExpiry (1 h) /
+  generateTemporaryPassword (8 chars legibles sin 0/O/1/I).
+- API pública: POST /api/auth/recuperar-contrasena (anti-abuso 5/15 min; invalida tokens previos
+  sin usar; envía email con enlace {origin}/restablecer-contrasena?token=…; RESPUESTA IDÉNTICA
+  exista o no el correo — el texto cambia SOLO según RESEND_API_KEY) y POST
+  /api/auth/restablecer-contrasena (10/15 min; genérico si inválido/expirado/usado; mínimo 6
+  chars igual que el registro; scrypt hashPassword; usedAt + invalida los demás pendientes).
+- src/lib/email.ts: sendPasswordResetEmail (HTML branding VBR, botón + enlace copiable, aviso
+  "no solicitaste este cambio"; patrón de degradación: sin RESEND_API_KEY no lanza).
+- Páginas públicas: /olvidar-contrasena (email → mensaje verde) y /restablecer-contrasena?token=
+  (sin token → "Enlace incompleto"; con token → nueva + confirmación → éxito + "Ir a iniciar
+  sesión"); enlace "¿Olvidaste tu contraseña?" añadido en iniciar-sesion.
+- Panel admin NUEVO: /admin/usuarios (tabla con búsqueda por correo/nombre, cédula Runner
+  vinculada, badge rol, fecha) + API /api/admin/users (GET, requireAuth, nunca expone
+  passwordHash) + PATCH /api/admin/users/[id] (clave escrita por el admin o temporal generada,
+  se muestra UNA sola vez con botón copiar; invalida tokens pendientes). Sidebar: "Usuarios"
+  (icono Users) tras Inscripciones. El admin (ADMIN_PASSWORD) sigue 100% separado del flujo
+  público.
+
+VERIFICACIÓN: 41/41 E2E nuevos (scripts/test-password-reset.ts contra handlers reales: roundtrip
+hash/expiry, anti-enumeración byte a byte, re-solicitud invalida, usado/expirado/falsificado →
+400 genérico, corta → 400, scrypt valida nueva y rechaza vieja, admin 401/temporal/manual/404,
+cascade) · regresión verde (category-sync 20/20, bib-lots 21/21, bib-blocks 29/29,
+free-distances 24/24, legacy 12/12) · build OK · 9 errores tsc TODOS preexistentes (0 nuevos) ·
+navegador real 4 fases (solicitud → mensaje "envío en configuración", reset sin token → Enlace
+incompleto, token válido → Contraseña actualizada, login con la nueva → /mi-perfil).
+⚠️ Nota sandbox: los scripts tsx y el servidor local pueden apuntar a DB distintas
+(DATABASE_URL global file:/home/z/my-project/db/custom.db vs /tmp/vzlabike.db en producción sin
+env) — para E2E HTTP local arranca el servidor con DATABASE_URL apuntando al MISMO archivo que
+ven los scripts; en producción Vercel es Turso (libsql://) y no aplica.
+
+== ANTERIOR (2026-12-03 noche II — DISTANCIAS LIBRES + FIX VISUAL DORSALES, commit b55673a) ==
 
 El usuario pidió 4 refinamientos sobre el módulo de distancias/categorías (admin + formulario
 público): (1) DISTANCIAS LIBRES — poder escribir y agregar CUALQUIER distancia ("1 Milla",

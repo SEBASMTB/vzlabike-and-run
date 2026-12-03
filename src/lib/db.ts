@@ -451,6 +451,21 @@ CREATE TABLE IF NOT EXISTS "CategoryTemplate" (
     "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS "CategoryTemplate_sportType_idx" ON "CategoryTemplate"("sportType");
+
+-- Tokens de recuperación de contraseña ("¿Olvidaste tu contraseña?").
+-- Solo se guarda el hash SHA-256 del token (el crudo viaja únicamente en el
+-- enlace del correo). Vigencia 1 h, un solo uso (usedAt).
+CREATE TABLE IF NOT EXISTS "PasswordResetToken" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "userId" TEXT NOT NULL,
+    "tokenHash" TEXT NOT NULL,
+    "expiresAt" DATETIME NOT NULL,
+    "usedAt" DATETIME,
+    FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "PasswordResetToken_tokenHash_key" ON "PasswordResetToken"("tokenHash");
+CREATE INDEX IF NOT EXISTS "PasswordResetToken_userId_idx" ON "PasswordResetToken"("userId");
 `;
 
 // ── Expected schema per table (column name → SQLite type for ALTER TABLE) ──

@@ -121,4 +121,8 @@ export const RATE_LIMITS = {
   userRegister: { windowMs: 60, maxRequests: 8, keyPrefix: "user-register" } as RateLimitConfig,
   /** Runner profile lookup: 10 per 60s per IP (returns personal data) */
   lookup: { windowMs: 60, maxRequests: 10, keyPrefix: "lookup" } as RateLimitConfig,
+  /** Password recovery request: 5 per 15 min per IP (anti spam/abuso de envío) */
+  passwordRecovery: { windowMs: 900, maxRequests: 5, keyPrefix: "password-recovery" } as RateLimitConfig,
+  /** Password reset consume: 10 per 15 min per IP (anti fuerza bruta de tokens) */
+  passwordReset: { windowMs: 900, maxRequests: 10, keyPrefix: "password-reset" } as RateLimitConfig,
 } as const;

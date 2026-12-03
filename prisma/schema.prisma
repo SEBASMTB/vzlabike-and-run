@@ -70,6 +70,28 @@ model User {
   // --- Vinculación con el historial deportivo ---
   runnerId String? @unique
   runner   Runner? @relation(fields: [runnerId], references: [id], onDelete: SetNull)
+
+  // --- Recuperación de contraseña ("¿Olvidaste tu contraseña?") ---
+  passwordResetTokens PasswordResetToken[]
+}
+
+/// Token de recuperación de contraseña — 1 hora de vigencia, de un solo uso.
+/// En la BD solo se guarda el hash SHA-256 del token: el token crudo vive
+/// únicamente en el enlace enviado por correo (ninguna fuga de BD permite
+/// usarlo). Al usarse se marca usedAt; solicitar uno nuevo invalida los
+/// anteriores sin usar del mismo usuario.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  createdAt DateTime  @default(now())
+
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tokenHash String    @unique // SHA-256 hex del token crudo (32 bytes base64url)
+  expiresAt DateTime  // createdAt + 1 h
+  usedAt    DateTime? // null = aún válido; se fija al consumirlo
+
+  @@index([userId])
 }
 
 /// Evento Deportivo — Carrera, triatlón, ciclismo, etc.
