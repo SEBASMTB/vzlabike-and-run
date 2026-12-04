@@ -40,6 +40,8 @@ export interface DistanceLike {
   sortOrder?: number | null;
   /** Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR' */
   currency?: string | null;
+  /** Categoría Discapacidad habilitada en esta pestaña */
+  discapacidadEnabled?: boolean | null;
 }
 
 /** Etiqueta estándar a partir de los km: 21 → "21K", 5.5 → "5.5K" */
@@ -67,6 +69,8 @@ export interface DistanceValidationResult {
     priceBs: number;
     active: boolean;
     currency: string;
+    /** Categoría Discapacidad habilitada en esta pestaña (independiente) */
+    discapacidadEnabled: boolean;
   }>;
 }
 
@@ -118,6 +122,8 @@ export function validateDistancesPayload(
       priceBs: Math.max(0, Number(raw?.priceBs) || 0),
       active: raw?.active !== false && raw?.active !== 0,
       currency: normalizeDistanceCurrency(raw?.currency),
+      // Discapacidad: se activa por pestaña (true solo si viene explícitamente)
+      discapacidadEnabled: raw?.discapacidadEnabled === true || raw?.discapacidadEnabled === 1,
     });
   }
 

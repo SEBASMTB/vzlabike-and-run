@@ -49,6 +49,11 @@ import {
 } from "@/components/ui/dialog";
 import { OrderSummary } from "./OrderSummary";
 import {
+  defaultDiscapacidadRow,
+  DISCAPACIDAD_LABEL,
+  poolForRunner,
+} from "@/lib/discapacidad";
+import {
   User,
   MapPin,
   Users,
@@ -73,6 +78,7 @@ import {
   Route,
   Heart,
   PartyPopper,
+  Accessibility,
   Calendar,
   Trophy,
   Phone,
@@ -119,6 +125,8 @@ interface RegCategory {
   price: number;
   /** Pestaña de distancia a la que pertenece (null = general del evento) */
   distanceId?: string | null;
+  /** Categoría Discapacidad de su pestaña (solo se asigna si el corredor la declara) */
+  isDiscapacidad?: boolean;
 }
 
 /** Pestaña de distancia del evento (con cupos vivos y "agotada") */
@@ -136,6 +144,8 @@ export interface RegDistance {
   remaining?: number | null;
   soldOut?: boolean;
   categoryCount?: number;
+  /** Categoría Discapacidad habilitada en esta pestaña → el Paso 2 muestra la casilla */
+  discapacidad?: boolean;
 }
 
 /** Perfil del atleta devuelto por /api/runners/lookup */
@@ -174,6 +184,8 @@ interface RegFormData {
   clubOtro: string;
   distanceId: string; // Pestaña de distancia elegida (vacío si el evento no tiene)
   categoryId: string;
+  /** Persona con discapacidad (solo si la distancia elegida la tiene habilitada) */
+  discapacidad: boolean;
   shirtSize: string;
   jerseySize: string; // Talla del maillot/jersey (Ajuste FIT) cuando el evento lo incluye
   paymentMethod: string;
@@ -237,6 +249,7 @@ const EMPTY_FORM: RegFormData = {
   clubOtro: "",
   distanceId: "",
   categoryId: "",
+  discapacidad: false,
   shirtSize: "",
   jerseySize: "",
   paymentMethod: "",
@@ -265,6 +278,8 @@ interface ReceiptData {
   fechaNacimiento: string; // DD/MM/YYYY
   edad: number | null;
   genero: string;
+  /** Inscrito en la categoría Discapacidad de su distancia (edad real intacta) */
+  discapacidad: boolean;
   estado: string;
   ciudad: string;
   club: string;
@@ -553,17 +568,46 @@ export function RegistrationWizard({
    * categorías), las generales del evento; si tampoco hay, una categoría
    * sintética "General" con el precio de la distancia — el flujo nunca se
    * bloquea y el servidor resuelve categoryId real (o null) sin problema.
+   *
+   * DISCAPACIDAD (Task B): las categorías Discapacidad de la pestaña SOLO
+   * entran en el pool cuando el corredor marcó la casilla; sin marcarla,
+   * nadie cae en ellas por error. Con la casilla marcada el pool es SOLO
+   * Discapacidad (una categoría para esa persona) y, si el organizador
+   * eliminó la fila, una categoría sintética evita bloquear la inscripción
+   * (el servidor la marca como Discapacidad sin categoría enlazada).
    */
   const categoriesForDistance = useMemo(() => {
-    if (eventDistances.length === 0) return categories;
+    if (eventDistances.length === 0) {
+      return poolForRunner(categories, formData.discapacidad);
+    }
     if (!formData.distanceId) return [];
     const own = categories.filter(
       (c) => (c.distanceId || null) === formData.distanceId
     );
-    if (own.length > 0) return own;
-    const general = categories.filter((c) => !c.distanceId);
-    if (general.length > 0) return general;
+    let base = own;
+    if (base.length === 0) {
+      const general = categories.filter((c) => !c.distanceId);
+      if (general.length > 0) base = general;
+    }
     const d = eventDistances.find((x) => x.id === formData.distanceId);
+    const pooled = poolForRunner(base, formData.discapacidad);
+    if (pooled.length > 0) return pooled;
+    if (formData.discapacidad) {
+      // Pestaña con Discapacidad habilitada pero sin fila guardada:
+      // categoría sintética (el servidor resuelve categoryId real o null)
+      return [
+        {
+          ...defaultDiscapacidadRow(d?.price ?? event.price ?? 0),
+          minAge: 0,
+          maxAge: 999,
+          id: `__disc_${formData.distanceId}__`,
+          gender: "",
+          price: d?.price ?? event.price ?? 0,
+          distanceId: formData.distanceId,
+          isDiscapacidad: true,
+        },
+      ];
+    }
     return [
       {
         id: `__dist_${formData.distanceId}__`,
@@ -575,12 +619,22 @@ export function RegistrationWizard({
         distanceId: formData.distanceId,
       },
     ];
-  }, [categories, eventDistances, formData.distanceId, event.price]);
+  }, [categories, eventDistances, formData.distanceId, formData.discapacidad, event.price]);
 
   const selectedCategory = useMemo(() => {
     const pool = categoriesForDistance;
     return pool.find((c) => c.id === formData.categoryId) || null;
   }, [categoriesForDistance, formData.categoryId]);
+
+  // ── Discapacidad: la casilla solo existe mientras la distancia elegida la
+  // tenga habilitada. Si el corredor cambia a otra distancia, se limpia.
+  const discapacidadAvailable = selectedDistance?.discapacidad === true;
+  useEffect(() => {
+    if (!discapacidadAvailable && formData.discapacidad) {
+      update("discapacidad", false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discapacidadAvailable]);
 
   // Auto-selección de distancia: la primera disponible (no agotada); si la
   // elegida se agota mientras llena el formulario, pasa a la siguiente libre.
@@ -814,6 +868,8 @@ export function RegistrationWizard({
         shirtSize: showShirtSection ? formData.shirtSize : "",
         jerseySize: event.includesJersey ? formData.jerseySize : "",
         category: selectedCategory?.name || "",
+        // Persona con discapacidad (Task B): solo si la distancia la tiene habilitada
+        discapacidad: formData.discapacidad && discapacidadAvailable,
         // Pestaña de distancia elegida (el servidor valida cupo y reglas)
         distanceId: formData.distanceId || undefined,
         team: finalTeam || "",
@@ -897,6 +953,7 @@ export function RegistrationWizard({
         fechaNacimiento: dobStr,
         edad: calculatedAge,
         genero: formData.genero,
+        discapacidad: formData.discapacidad && discapacidadAvailable,
         estado: formData.estado,
         ciudad: formData.ciudad.trim(),
         club: finalTeam || "",
@@ -1068,9 +1125,16 @@ export function RegistrationWizard({
                   )}
                   <div className="flex items-center justify-between gap-3 text-sm">
                     <span className="shrink-0 text-gray-500">Categoría</span>
-                    <Badge className="bg-red-50 text-red-700 hover:bg-red-50">
-                      {successData.categoryName || "—"}
-                    </Badge>
+                    <span className="flex items-center gap-1.5">
+                      {successData.discapacidad && (
+                        <Badge className="bg-purple-600 text-[10px] text-white hover:bg-purple-600">
+                          <Accessibility className="mr-1 size-3" /> Discapacidad
+                        </Badge>
+                      )}
+                      <Badge className="bg-red-50 text-red-700 hover:bg-red-50">
+                        {successData.categoryName || "—"}
+                      </Badge>
+                    </span>
                   </div>
                   {successData.shirtSize && (
                     <div className="flex items-center justify-between gap-3 text-sm">
@@ -1313,6 +1377,7 @@ export function RegistrationWizard({
                         errors,
                         update,
                         selectedCategory,
+                        selectedDistance,
                         calculatedAge,
                         showShirtSection,
                         event,
@@ -1898,6 +1963,8 @@ interface Step2Props {
   errors: Partial<Record<keyof RegFormData | "waiverAccepted", string>>;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   selectedCategory: RegCategory | null;
+  /** Distancia elegida (muestra la casilla Discapacidad si la tiene habilitada) */
+  selectedDistance?: RegDistance | null;
   calculatedAge: number | null;
   showShirtSection: boolean;
   event: RegEvent;
@@ -1912,6 +1979,7 @@ function renderStep2({
   errors,
   update,
   selectedCategory,
+  selectedDistance,
   calculatedAge,
   showShirtSection,
   event,
@@ -1920,6 +1988,11 @@ function renderStep2({
 }: Step2Props) {
   const showClubOtro = formData.club === CLUB_OPCIONES_ESPECIALES[0];
   const dists = event.distances || [];
+  // Discapacidad (Task B): la casilla SOLO aparece en distancias que la tienen
+  // habilitada. Con la casilla marcada, la categoría asignada es la Discapacidad
+  // de esa pestaña y la edad/fecha de nacimiento reales se conservan.
+  const discapacidadAvailable = selectedDistance?.discapacidad === true;
+  const isDiscapacidadCategory = formData.discapacidad && discapacidadAvailable;
 
   return (
     <div className="space-y-6">
@@ -2136,6 +2209,30 @@ function renderStep2({
           </p>
         </div>
 
+        {/* ── Persona con discapacidad (Task B) ──
+            Solo cuando la distancia elegida tiene la categoría habilitada. */}
+        {discapacidadAvailable && (
+          <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition-colors bg-white hover:border-purple-300 border-purple-200 ring-1 ring-purple-100">
+            <Checkbox
+              checked={formData.discapacidad}
+              onCheckedChange={(checked) => update("discapacidad", !!checked)}
+              aria-label={DISCAPACIDAD_LABEL}
+              className="mt-0.5 border-purple-400 data-[state=checked]:bg-purple-600"
+            />
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+                <Accessibility className="size-4 text-purple-600" />
+                {DISCAPACIDAD_LABEL}
+              </span>
+              <span className="mt-0.5 block text-xs text-gray-500">
+                Compite en la categoría <strong>Discapacidad</strong> de esta
+                distancia. Tu fecha de nacimiento y tu edad se conservan tal
+                cual en tu ficha; solo cambia la categoría.
+              </span>
+            </span>
+          </label>
+        )}
+
         {calculatedAge === null ? (
           <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center">
             <Info className="mx-auto size-6 text-gray-400" />
@@ -2168,6 +2265,11 @@ function renderStep2({
                   <Badge className="bg-red-600 text-[10px] text-white hover:bg-red-600">
                     Asignada automáticamente
                   </Badge>
+                  {isDiscapacidadCategory && (
+                    <Badge className="bg-purple-600 text-[10px] text-white hover:bg-purple-600">
+                      <Accessibility className="mr-1 size-3" /> Discapacidad
+                    </Badge>
+                  )}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-gray-500">
                   <span className="flex items-center gap-1">
@@ -2180,15 +2282,24 @@ function renderStep2({
                   </span>
                   <span className="flex items-center gap-1">
                     <Calendar className="size-3" />
-                    {selectedCategory.minAge}
-                    {selectedCategory.maxAge && selectedCategory.maxAge < 100
-                      ? `–${selectedCategory.maxAge}`
-                      : "+"}{' '}años
+                    {isDiscapacidadCategory ? (
+                      "Todas las edades (fecha de nacimiento real)"
+                    ) : (
+                      <>
+                        {selectedCategory.minAge}
+                        {selectedCategory.maxAge && selectedCategory.maxAge < 100
+                          ? `–${selectedCategory.maxAge}`
+                          : "+"}{" "}
+                        años
+                      </>
+                    )}
                   </span>
                 </div>
                 <p className="mt-2 flex items-center gap-1 text-[11px] text-gray-400">
                   <Lock className="size-3" />
-                  Calculada con tu edad actual: {calculatedAge} años
+                  {isDiscapacidadCategory
+                    ? `Categoría Discapacidad de ${selectedDistance?.label || "esta distancia"} · tu edad real: ${calculatedAge} años`
+                    : `Calculada con tu edad actual: ${calculatedAge} años`}
                 </p>
               </div>
               <div className="shrink-0 text-right">

@@ -32,7 +32,39 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-12-04 — RECUPERACIÓN DE CONTRASEÑA "¿OLVIDASTE TU CONTRASEÑA?", Task C) ==
+== LO MÁS RECIENTE (2026-12-04 — CATEGORÍA DISCAPACIDAD POR DISTANCIA, Task B) ==
+
+Pedido: categoría Discapacidad (personas con discapacidad) activable por distancia desde el admin,
+casilla en el formulario público, identificable en inscritos y conservando la edad/fecha de
+nacimiento reales (depende de las reglas de aislamiento por pestaña y de UNA categoría por corredor
+de Task A, ya implementadas).
+
+IMPLEMENTACIÓN (3 columnas nuevas vía DDL idempotente en db.ts, sin db push):
+- EventDistance.discapacidadEnabled (toggle por pestaña) · Category.isDiscapacidad (fila Discapacidad)
+  · Registration.discapacidad (marcador explícito en la inscripción).
+- src/lib/discapacidad.ts (helpers puros): splitByDiscapacidad, pickDiscapacidadCategory (género
+  exacto > Mixto), poolForRunner (sin declarar → excluye Discapacidad), canRegisterDiscapacidad,
+  discapacidadRejectionMessage, defaultDiscapacidadRow, DISCAPACIDAD_LABEL.
+- Admin (EventFormPage): checkbox "Categoría Discapacidad en esta distancia" por pestaña +
+  withGuaranteedDiscapacidadRows (garantiza la fila al cargar/activar/aplicar presets y plantillas),
+  chip en la pestaña, insignia en la tabla; payload discapacidadEnabled / isDiscapacidad.
+- Wizard (RegistrationWizard): casilla "Persona con discapacidad" solo si la distancia elegida la
+  tiene; poolForRunner; tarjeta con edad real; payload discapacidad; reset al cambiar de distancia.
+- API: /categories expone flags; /register valida y resuelve la categoría Discapacidad de la pestaña
+  (fila borrada → marcada sin bloquear); register-group y quick marcan el flag; admin /distances y
+  /categories/bulk persisten flags y los conservan si un cliente viejo no los envía; lista admin
+  devuelve discapacidad; export Excel con columna "Discapacidad".
+- Fix colateral: registro grupal repartía la misma paymentRef a todas las fichas (chocaba con el
+  índice único eventId+paymentRef) → sufijo -1, -2… por participante.
+
+VERIFICACIÓN: bun scripts/test-discapacidad.ts 59/59 (correr con bun, no tsx: exceljs) + regresión
+(category-sync 20/20, bib-lots 21/21, bib-blocks 29/29, free-distances 24/24, legacy 12/12,
+password-reset 41/41) + bun run build OK + tsc 9 errores preexistentes (0 nuevos) + navegador real.
+
+PENDIENTE CONOCIDO: el envío real de correos con Resend requiere que el dominio del remitente
+esté verificado en Resend (FROM_EMAIL). Ver sección de Task C.
+
+== ANTERIOR (2026-12-04 — RECUPERACIÓN DE CONTRASEÑA "¿OLVIDASTE TU CONTRASEÑA?", Task C) ==
 
 Pedido del usuario (español original): implementar el flujo de recuperación de contraseña en la
 pantalla de inicio de sesión para los usuarios registrados en la base de datos: (1) enlace

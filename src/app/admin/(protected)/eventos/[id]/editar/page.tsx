@@ -80,6 +80,8 @@ export default async function EditarEventoPage({
         bibEnd: cat.bibEnd,
         // Pestaña de distancia a la que pertenece (null = general)
         distanceId: cat.distanceId,
+        // Categoría Discapacidad de su pestaña (Task B)
+        isDiscapacidad: cat.isDiscapacidad === true,
       }))}
       distances={event.distances.map((d) => ({
         id: d.id,
@@ -92,6 +94,8 @@ export default async function EditarEventoPage({
         // Moneda de la pestaña ('' = hereda la del evento)
         currency: (d as { currency?: string }).currency || "",
         active: d.active,
+        // Categoría Discapacidad habilitada en esta pestaña (Task B)
+        discapacidadEnabled: d.discapacidadEnabled === true,
         sortOrder: d.sortOrder,
         taken: takenByDistance.get(d.id) || 0,
       }))}

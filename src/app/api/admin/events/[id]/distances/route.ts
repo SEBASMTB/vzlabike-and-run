@@ -21,7 +21,8 @@ import { validateDistancesPayload, computeTakenByDistance } from "@/lib/distance
  *
  * Body: {
  *   distances: Array<{ id?, tempKey?, label, distanceKm?, isRecreativa?,
- *                      maxParticipants?, price?, priceBs?, active?, sortOrder? }>,
+ *                      maxParticipants?, price?, priceBs?, active?, sortOrder?,
+ *                      discapacidadEnabled? }>,
  *   deleteIds?: string[]
  * }
  * Respuesta: { distances: [{ id, tempKey, label, ... }], deleted: number,
@@ -52,6 +53,11 @@ export async function POST(
     // IDs actuales del evento (protección contra ids ajenos)
     const existing = await db.eventDistance.findMany({ where: { eventId } });
     const ownedIds = new Set(existing.map((d) => d.id));
+    // Valor guardado del toggle Discapacidad por distancia: si un cliente viejo
+    // (JS en caché) no envía el campo, se CONSERVA el actual en vez de apagarlo.
+    const savedDiscapacidad = new Map(
+      existing.map((d) => [d.id, d.discapacidadEnabled === true])
+    );
 
     const deleteIds: string[] = Array.isArray(body?.deleteIds)
       ? (body.deleteIds as unknown[]).filter(
@@ -121,14 +127,19 @@ export async function POST(
         const tempKey = typeof raw.tempKey === "string" ? raw.tempKey : null;
 
         if (rawId && ownedIds.has(rawId)) {
+          // Discapacidad: ausente en el payload (cliente viejo) → se conserva
+          const discapacidadEnabled =
+            raw.discapacidadEnabled === undefined
+              ? savedDiscapacidad.get(rawId) === true
+              : row.discapacidadEnabled;
           const updated = await tx.eventDistance.update({
             where: { id: rawId },
-            data,
+            data: { ...data, discapacidadEnabled },
           });
           out.push({ ...serializeDistance(updated), tempKey });
         } else {
           const created = await tx.eventDistance.create({
-            data: { eventId, ...data },
+            data: { eventId, ...data, discapacidadEnabled: row.discapacidadEnabled },
           });
           out.push({ ...serializeDistance(created), tempKey });
         }
@@ -177,6 +188,7 @@ function serializeDistance(d: {
   active: boolean;
   sortOrder: number;
   currency?: string | null;
+  discapacidadEnabled?: boolean | null;
 }) {
   return {
     id: d.id,
@@ -189,5 +201,7 @@ function serializeDistance(d: {
     active: d.active,
     sortOrder: d.sortOrder,
     currency: d.currency || "", // '' = hereda la moneda del evento
+    // Categoría Discapacidad habilitada en esta pestaña
+    discapacidad: d.discapacidadEnabled === true,
   };
 }

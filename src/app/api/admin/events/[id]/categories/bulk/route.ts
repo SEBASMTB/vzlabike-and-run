@@ -25,6 +25,7 @@ import { requireAuth } from "@/lib/auth";
  *     bibStart?: number | null;  // Lote de dorsales: inicio (opcional)
  *     bibEnd?: number | null;    // Lote de dorsales: fin (opcional)
  *     orden?: number;            // Orden manual (visual) → sortOrder
+ *     isDiscapacidad?: boolean;  // Categoría Discapacidad de la pestaña (Task B)
  *   }>
  * }
  *
@@ -108,6 +109,13 @@ export async function POST(
           price: cat.price ?? event.price ?? 0,
           bibStart: cleanBib(cat.bibStart),
           bibEnd: cleanBib(cat.bibEnd),
+          // Discapacidad: solo true si viene explícitamente. Si el campo NO
+          // viene (cliente antiguo con JS en caché) se conserva el valor de la
+          // fila existente — un guardado no debe apagar la categoría por error.
+          isDiscapacidad:
+            cat.isDiscapacidad === undefined
+              ? match?.isDiscapacidad === true
+              : cat.isDiscapacidad === true,
           // Orden manual del organizador (drag & drop / ↑↓ en el panel).
           // Índice seguro: si no viene, se mantiene al final del listado.
           sortOrder:

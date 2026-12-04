@@ -34,6 +34,7 @@ import {
   KeyRound,
   ClipboardList,
   MessageCircle,
+  Accessibility,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -117,6 +118,8 @@ interface Registration {
   } | null;
   category: { id: string; name: string } | null;
   categoryId: string;
+  /** Categoría Discapacidad de su distancia (Task B): edad/fecha real intactas */
+  discapacidad?: boolean | null;
   bibNumber: number | null;
   bibBoxLabel?: string | null;
   rejectReason?: string | null;
@@ -1297,9 +1300,21 @@ export default function AdminInscripcionesPage() {
                             {getRunnerCedula(reg)}
                           </TableCell>
                           <TableCell className="hidden lg:table-cell">
-                            <Badge variant="secondary" className="text-xs">
-                              {reg.category?.name || "—"}
-                            </Badge>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge variant="secondary" className="text-xs">
+                                {reg.category?.name || "—"}
+                              </Badge>
+                              {/* Discapacidad (Task B): insignia visible en la lista;
+                                  la fecha de nacimiento del atleta es la real */}
+                              {reg.discapacidad && (
+                                <Badge
+                                  className="bg-purple-600 text-[10px] text-white hover:bg-purple-600"
+                                  title="Persona con discapacidad — categoría Discapacidad de su distancia"
+                                >
+                                  <Accessibility className="mr-1 size-3" /> Discapacidad
+                                </Badge>
+                              )}
+                            </div>
                           </TableCell>
                           <TableCell className="hidden lg:table-cell text-sm text-muted-foreground max-w-[150px] truncate">
                             {reg.event?.title || "—"}
@@ -2239,7 +2254,10 @@ export default function AdminInscripcionesPage() {
                   />
                   <DetailField
                     label="Categoría"
-                    value={selectedReg.category?.name || ""}
+                    value={
+                      (selectedReg.category?.name || "") +
+                      (selectedReg.discapacidad ? "  ·  Discapacidad" : "")
+                    }
                   />
                   <DetailField
                     label="Fecha de Registro"

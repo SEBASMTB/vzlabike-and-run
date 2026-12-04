@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
               r.estado, r.ciudad,
               r.emergName, r.emergPhone, r.emergRelation,
               r.emergencyContact, r.emergencyPhone,
-              r.waiverAccepted,
+              r.waiverAccepted, r.discapacidad,
               c.name AS categoryName,
               e.title AS eventTitle, e.slug AS eventSlug
        FROM Registration r
@@ -125,6 +125,7 @@ export async function GET(request: NextRequest) {
       "Género",
       "F. Nacimiento",
       "Categoría",
+      "Discapacidad",
       "Equipo",
       "Talla Franela",
       "Camiseta",
@@ -170,6 +171,9 @@ export async function GET(request: NextRequest) {
         r.gender || "",
         formatDateDDMMYYYY(r.dateOfBirth),
         nombreCat,
+        // Discapacidad (Task B): columna explícita para filtros/listados del
+        // organizador; la fecha de nacimiento de arriba es la REAL.
+        r.discapacidad ? "Sí" : "No",
         r.team || r.club || "",
         r.shirtSize || "",
         r.hasShirt ? "Sí" : "No",
@@ -206,7 +210,7 @@ export async function GET(request: NextRequest) {
       // Fecha de nacimiento y fecha de inscripción como texto (evita
       // que Excel las reinterprete como fechas seriales)
       row.getCell(7).numFmt = "@";
-      row.getCell(25).numFmt = "@";
+      row.getCell(26).numFmt = "@";
     }
 
     // Ancho automático (tope 34) y encabezado congelado

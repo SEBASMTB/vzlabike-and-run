@@ -72,11 +72,15 @@ export async function POST(request: NextRequest) {
     // Resolver categoría (id → snapshot de nombre)
     let categorySnapshot = "";
     let resolvedCategoryId: string | null = null;
+    // Discapacidad (Task B): si el organizador elige la categoría Discapacidad
+    // del evento, la inscripción queda marcada (fecha de nacimiento real intacta)
+    let discapacidad = false;
     if (categoryId) {
       const cat = await db.category.findUnique({ where: { id: String(categoryId) } });
       if (cat && cat.eventId === event.id) {
         resolvedCategoryId = cat.id;
         categorySnapshot = cat.name;
+        discapacidad = cat.isDiscapacidad === true;
       }
     }
 
@@ -93,6 +97,7 @@ export async function POST(request: NextRequest) {
         email: email ? String(email).trim() : "",
         categoryId: resolvedCategoryId,
         category: categorySnapshot,
+        discapacidad,
         shirtSize: shirtSize ? String(shirtSize) : "",
         team: team ? String(team).trim() : "",
         club: team ? String(team).trim() : "",

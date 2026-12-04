@@ -223,7 +223,12 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     // Pestañas de distancia (con cupos vivos y "agotada") — del endpoint de
     // categorías (fuente fresca) o del evento como respaldo
     distances: Array.isArray(distances) && distances.length > 0
-      ? distances
+      ? distances.map((d: any) => ({
+          ...d,
+          // Flag Discapacidad de la pestaña (Task B): el wizard muestra la
+          // casilla solo si la distancia la tiene habilitada
+          discapacidad: d.discapacidad === true,
+        }))
       : Array.isArray(event.distances)
         ? event.distances
         : [],
@@ -238,6 +243,8 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     price: c.price || event.price || 0,
     // Pestaña de distancia a la que pertenece (null/undefined = general)
     distanceId: c.distanceId ?? null,
+    // Categoría Discapacidad de su pestaña (Task B)
+    isDiscapacidad: c.isDiscapacidad === true,
   }));
 
   return (

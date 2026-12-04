@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
               r.team, r.club, r.ciudad, r.estado, r.hasShirt,
               r.emergencyContact, r.emergencyPhone,
               r.emergName, r.emergPhone, r.emergRelation,
+              r.discapacidad,
               e.title as eventTitle, e.date as eventDate,
               e.slug as eventSlug, e.location as eventLocation,
               c.name as categoryName

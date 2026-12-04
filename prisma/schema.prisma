@@ -211,6 +211,13 @@ model EventDistance {
   sortOrder Int     @default(0)
   active    Boolean @default(true)
 
+  // --- Categoría Discapacidad (personas con discapacidad) ---
+  // Se activa de forma INDEPENDIENTE por distancia. Al activarla, el formulario
+  // del evento garantiza una categoría marcada isDiscapacidad en esta pestaña
+  // y el wizard público muestra la casilla "Persona con discapacidad" SOLO
+  // cuando la distancia elegida la tiene habilitada.
+  discapacidadEnabled Boolean @default(false)
+
   // --- Relaciones ---
   categories Category[]
 
@@ -235,6 +242,13 @@ model Category {
   // null = categoría general del evento (modo clásico, sin distancias)
   distanceId String?
   distance   EventDistance? @relation(fields: [distanceId], references: [id], onDelete: SetNull)
+
+  // --- Categoría Discapacidad ---
+  // true = categoría para personas con discapacidad de su pestaña (se activa
+  // por distancia con EventDistance.discapacidadEnabled). El wizard público
+  // SOLO la asigna cuando el corredor marca la casilla; la edad/fecha de
+  // nacimiento real se conserva intacta (rango 0–99, sin ajustar edades).
+  isDiscapacidad Boolean @default(false)
 
   // --- Precio ---
   price    Float   @default(0)  // Precio de inscripción para esta categoría
@@ -279,6 +293,13 @@ model Registration {
   // --- Distancia elegida (módulo de distancias, snapshot) ---
   distanceId    String?
   distanceLabel String  @default("") // Ej. "21K" — congelado al inscribirse
+
+  // --- Discapacidad (categoría por distancia) ---
+  // true = el corredor declaró discapacidad y compite en la categoría Discapacidad
+  // de SU distancia. Marcador explícito: sigue identificando a la persona aunque
+  // el organizador renombre o elimine la categoría. La fecha de nacimiento y
+  // edad reales se conservan (nunca se ajustan a la categoría).
+  discapacidad Boolean @default(false)
 
   // --- Tipo de Inscripción ---
   registrationType  String  @default("self") // self | other

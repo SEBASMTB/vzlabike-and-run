@@ -266,6 +266,7 @@ CREATE TABLE IF NOT EXISTS "EventDistance" (
     "priceBs" REAL NOT NULL DEFAULT 0,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "active" BOOLEAN NOT NULL DEFAULT 1,
+    "discapacidadEnabled" BOOLEAN NOT NULL DEFAULT 0,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
@@ -348,6 +349,7 @@ CREATE TABLE IF NOT EXISTS "Category" (
     "gender" TEXT NOT NULL DEFAULT 'MIXTO',
     "distanceKm" REAL,
     "price" REAL NOT NULL DEFAULT 0,
+    "isDiscapacidad" BOOLEAN NOT NULL DEFAULT 0,
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "Category_eventId_idx" ON "Category"("eventId");
@@ -540,6 +542,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     currency: "TEXT NOT NULL DEFAULT ''",
     sortOrder: 'INTEGER NOT NULL DEFAULT 0',
     active: 'BOOLEAN NOT NULL DEFAULT 1',
+    // Categoría Discapacidad habilitada en ESTA pestaña (independiente por distancia)
+    discapacidadEnabled: 'BOOLEAN NOT NULL DEFAULT 0',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
   },
@@ -595,6 +599,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     distanceLabel: "TEXT NOT NULL DEFAULT ''",
     // Divisa del monto al inscribirse (tasa BCV): 'USD' | 'EUR'
     currency: "TEXT NOT NULL DEFAULT ''",
+    // Discapacidad: el corredor compite en la categoría Discapacidad de su distancia
+    discapacidad: 'BOOLEAN NOT NULL DEFAULT 0',
     updatedAt: 'DATETIME',
   },
   Runner: {
@@ -666,6 +672,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // Pestaña de distancia a la que pertenece (módulo de distancias);
     // NULL = categoría general del evento (modo clásico, sin distancias)
     distanceId: 'TEXT',
+    // Categoría Discapacidad de su pestaña (se activa por distancia)
+    isDiscapacidad: 'BOOLEAN NOT NULL DEFAULT 0',
   },
   Product: {
     id: 'TEXT NOT NULL PRIMARY KEY',

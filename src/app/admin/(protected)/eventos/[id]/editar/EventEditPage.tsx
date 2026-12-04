@@ -16,6 +16,7 @@ interface EventEditPageProps {
     bibStart?: number | null;
     bibEnd?: number | null;
     distanceId?: string | null; // Pestaña de distancia (null = general)
+    isDiscapacidad?: boolean; // Categoría Discapacidad (Task B)
   }>;
   distances?: Array<{
     id: string;
@@ -29,6 +30,7 @@ interface EventEditPageProps {
     active: boolean;
     sortOrder?: number;
     taken?: number; // Inscripciones vivas de esta distancia
+    discapacidadEnabled?: boolean; // Categoría Discapacidad activada (Task B)
   }>;
 }
 
@@ -107,6 +109,8 @@ export default function EventEditPage({
     currency: String(d.currency || "").toUpperCase() === "EUR" ? "EUR" : String(d.currency || "").toUpperCase() === "USD" ? "USD" : "",
     active: d.active !== false,
     taken: Number(d.taken || 0),
+    // Categoría Discapacidad activada en esta pestaña (Task B)
+    discapacidad: d.discapacidadEnabled === true,
     categoryCount: (distances || []).length
       ? categories.filter((c) => c.distanceId === d.id).length
       : 0,
@@ -127,6 +131,8 @@ export default function EventEditPage({
     bibEnd: cat.bibEnd != null ? String(cat.bibEnd) : "",
     // La pestaña de la categoría es su distanceId real ("" = general)
     distanceKey: cat.distanceId ? String(cat.distanceId) : "",
+    // Categoría Discapacidad de su pestaña (Task B)
+    isDiscapacidad: cat.isDiscapacidad === true,
   }));
 
   return (

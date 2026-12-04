@@ -331,6 +331,7 @@ export async function POST(
       category: string;
       idNumber?: string;
       shirtSize?: string;
+      paymentRef?: string;
       totalAmount?: number;
       totalAmountBs?: number;
       currency?: string;
@@ -339,6 +340,11 @@ export async function POST(
 
     for (let i = 0; i < participants.length; i++) {
       const p = participants[i];
+      // Referencia ÚNICA por inscripción: el índice único (eventId, paymentRef)
+      // rechazaba la 2ª ficha del grupo (todas llevaban la misma referencia).
+      // Cada participante conserva la referencia del grupo con sufijo -1, -2…
+      // (un solo pago del responsable, fichas individuales identificables).
+      const participantRef = paymentRef ? `${paymentRef}-${i + 1}` : "";
 
       // Get fresh count for bib assignment
       const latestCount = await db.registration.count({ where: { eventId: event.id } });
@@ -357,6 +363,7 @@ export async function POST(
       // ── Montos SERVER-SIDE (tasa BCV congelada por participante) ──
       // Categoría real del participante → precio de la pestaña → precio del evento
       let pCategoryId: string | null = null;
+      let pDiscapacidad = false;
       let pCategoryPrice: number | null = null;
       let pHasCategoryPrice = false;
       try {
@@ -366,12 +373,15 @@ export async function POST(
             name: p.category,
             ...(pDist ? { distanceId: pDist.id } : {}),
           },
-          select: { id: true, price: true },
+          select: { id: true, price: true, isDiscapacidad: true },
         });
         if (catMatch) {
           pCategoryId = catMatch.id;
           pCategoryPrice = catMatch.price;
           pHasCategoryPrice = true;
+          // Discapacidad (Task B): si la categoría del participante es la
+          // Discapacidad de la pestaña, la inscripción queda marcada.
+          pDiscapacidad = catMatch.isDiscapacidad === true;
         }
       } catch {
         pCategoryId = null;
@@ -403,7 +413,7 @@ export async function POST(
           emergencyContact: emergencyContact || "",
           emergencyPhone: emergencyPhone || "",
           paymentMethod: paymentMethod || "",
-          paymentRef: paymentRef || "",
+          paymentRef: participantRef,
           waiverAccepted: waiverAccepted || false,
           status: "pending",
           bibNumber,
@@ -415,6 +425,8 @@ export async function POST(
           categoryId: pCategoryId,
           distanceId: pDist?.id ?? null,
           distanceLabel: pDist?.label ?? "",
+          // Discapacidad: marcador explícito (fecha de nacimiento real intacta)
+          discapacidad: pDiscapacidad,
         },
       });
 
@@ -426,6 +438,7 @@ export async function POST(
         category: registration.category,
         idNumber: registration.idNumber,
         shirtSize: registration.shirtSize ?? undefined,
+        paymentRef: registration.paymentRef,
         totalAmount: registration.totalAmount,
         totalAmountBs: registration.totalAmountBs,
         currency: registration.currency,
@@ -465,7 +478,7 @@ export async function POST(
         category: r.category,
         shirtSize: r.shirtSize,
         paymentMethod: paymentMethod,
-        paymentRef: paymentRef,
+        paymentRef: r.paymentRef || paymentRef,
         totalAmount: r.totalAmount ?? 0,
         totalAmountBs: r.totalAmountBs ?? 0,
         currency: r.currency || undefined,

@@ -94,6 +94,9 @@ export async function GET(
         priceBs: d.priceBs,
         // Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR'
         currency: (d as { currency?: string }).currency || "",
+        // Categoría Discapacidad habilitada en ESTA pestaña → el wizard muestra
+        // la casilla "Persona con discapacidad" solo si es true
+        discapacidad: d.discapacidadEnabled === true,
         taken: slots.taken,
         remaining: slots.remaining,
         soldOut: slots.soldOut,
@@ -109,6 +112,8 @@ export async function GET(
       maxAge: number;
       price: number;
       distanceId: string | null;
+      // Categoría Discapacidad de su pestaña (solo se asigna si el corredor la declara)
+      isDiscapacidad: boolean;
     }>;
     let source: "db" | "defaults";
 
@@ -124,6 +129,7 @@ export async function GET(
         price: c.price,
         // Pestaña de distancia a la que pertenece (null = general del evento)
         distanceId: c.distanceId ?? null,
+        isDiscapacidad: c.isDiscapacidad === true,
       }));
     } else {
       // 2) Fallback: categorías estándar del deporte
@@ -145,6 +151,7 @@ export async function GET(
         maxAge: c.maxAge,
         price: event.price || 0,
         distanceId: null,
+        isDiscapacidad: false,
       }));
     }
 

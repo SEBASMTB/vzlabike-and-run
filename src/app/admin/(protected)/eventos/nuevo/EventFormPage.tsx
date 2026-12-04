@@ -36,6 +36,7 @@ import {
   TrendingUp,
   RefreshCw,
   Calculator,
+  Accessibility,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,6 +81,10 @@ import {
 import {
   MAX_DISTANCE_KM_INPUT,
 } from "@/lib/distances";
+import {
+  defaultDiscapacidadRow,
+  DISCAPACIDAD_LABEL,
+} from "@/lib/discapacidad";
 
 // ============================================================
 // Types
@@ -97,6 +102,8 @@ interface TemplateRow {
   gender: string;
   distanceKm: string;
   price: string;
+  /** La fila es la categoría Discapacidad de la pestaña (Task B) */
+  isDiscapacidad?: boolean;
 }
 
 /**
@@ -130,6 +137,8 @@ interface CategoryRow {
    * temporal de la pestaña y se resuelve al guardar el evento.
    */
   distanceKey?: string;
+  /** Categoría Discapacidad (personas con discapacidad) de su pestaña — Task B */
+  isDiscapacidad?: boolean;
 }
 
 /**
@@ -151,6 +160,8 @@ interface DistanceTab {
   active: boolean;          // Visible al público
   taken: number;            // Inscripciones vivas (edición)
   categoryCount?: number;   // Categorías de la pestaña
+  /** Categoría Discapacidad habilitada en ESTA pestaña (Task B) */
+  discapacidad: boolean;
 }
 
 interface EventFormData {
@@ -346,6 +357,37 @@ function distancesFormError(rows: DistanceTab[]): string | null {
   return null;
 }
 
+/**
+ * DISCAPACIDAD (Task B) — garantiza la fila Discapacidad en cada pestaña que
+ * tiene la categoría habilitada. Devuelve el mismo array si nada falta.
+ * Pura (sin estado): se usa al cargar el formulario de edición, al activar el
+ * toggle y al aplicar presets/plantillas (que reemplazan las filas de la
+ * pestaña activa). Nunca toca las otras pestañas.
+ */
+export function withGuaranteedDiscapacidadRows(
+  rows: CategoryRow[],
+  dists: Array<{ key: string; discapacidad?: boolean; price?: string | number }>
+): CategoryRow[] {
+  const missing = dists.filter(
+    (d) =>
+      d.discapacidad === true &&
+      !rows.some(
+        (r) => (r.distanceKey || "") === d.key && r.isDiscapacidad === true
+      )
+  );
+  if (missing.length === 0) return rows;
+  return [
+    ...rows,
+    ...missing.map((d) => ({
+      ...defaultDiscapacidadRow(d.price ?? 0),
+      distanceKm: "",
+      bibStart: "",
+      bibEnd: "",
+      distanceKey: d.key,
+    })),
+  ];
+}
+
 // ============================================================
 // Helper: Generate categories by interval
 // ============================================================
@@ -487,14 +529,17 @@ export default function EventFormPage({
     ...initialData,
   });
   const [categories, setCategories] = useState<CategoryRow[]>(
-    initialCategories || []
+    () => withGuaranteedDiscapacidadRows(initialCategories || [], initialDistances || [])
   );
 
   // ── Pestañas de distancia (módulo definitivo) ──
   // En edición la key de cada pestaña es su ID real de BD; al crear se usan
   // keys temporales (d1, d2…) que se resuelven a IDs al guardar.
   const [distances, setDistances] = useState<DistanceTab[]>(
-    (initialDistances || []).map(({ sortOrder: _so, ...d }) => d)
+    (initialDistances || []).map(({ sortOrder: _so, ...d }) => ({
+      ...d,
+      discapacidad: d.discapacidad === true,
+    }))
   );
   const [activeDistanceKey, setActiveDistanceKey] = useState<string>(
     (initialDistances && initialDistances[0]?.key) || ""
@@ -681,6 +726,7 @@ export default function EventFormPage({
         currency: "", // hereda la moneda del evento
         active: true,
         taken: 0,
+        discapacidad: false,
       },
     ]);
     setActiveDistanceKey(key);
@@ -746,6 +792,37 @@ export default function EventFormPage({
     ]);
   };
 
+  /**
+   * Discapacidad (Task B): activa/desactiva la categoría en UNA pestaña.
+   * Al activar, garantiza la fila "Discapacidad" (Mixto, 0–99, precio de la
+   * pestaña, sin lote) en la tabla de esa pestaña — el organizador la edita,
+   * clona para variantes M/F o cambia su precio. Al desactivar NO se borra nada:
+   * las filas quedan (con su insignia) y el público deja de ver la casilla.
+   */
+  const handleToggleDiscapacidad = (key: string, enabled: boolean) => {
+    setDistances((prev) =>
+      prev.map((d) => (d.key === key ? { ...d, discapacidad: enabled } : d))
+    );
+    if (!enabled) {
+      toast({
+        title: "Categoría Discapacidad desactivada",
+        description:
+          "El público ya no verá la casilla en esta distancia. Las filas marcadas Discapacidad se conservan en la tabla (puedes borrarlas si quieres).",
+      });
+      return;
+    }
+    const tab = distances.find((d) => d.key === key);
+    setCategories((prev) =>
+      withGuaranteedDiscapacidadRows(prev, [
+        { key, discapacidad: true, price: tab?.price ?? formData.price },
+      ])
+    );
+    toast({
+      title: "Categoría Discapacidad activada",
+      description: `"${tab?.label || "Esta distancia"}" ya tiene la fila Discapacidad en su tabla de categorías. Edítala si quieres variantes M/F o un precio distinto.`,
+    });
+  };
+
   // Available presets based on selected sport type
   const availablePresets: CategoryPreset[] = useMemo(
     () => getCategoryPresets(formData.sportType),
@@ -775,7 +852,16 @@ export default function EventFormPage({
       bibEnd: "",
       distanceKey: activeCatKey,
     }));
-    replaceActiveCatRows(rows);
+    // Si la pestaña activa tiene Discapacidad activada, la plantilla del
+    // deporte no la trae → se vuelve a garantizar la fila (Task B).
+    const activeTab = distances.find((d) => d.key === activeCatKey);
+    replaceActiveCatRows(
+      activeTab?.discapacidad
+        ? withGuaranteedDiscapacidadRows(rows, [
+            { key: activeCatKey, discapacidad: true, price: activeTab.price ?? basePrice },
+          ])
+        : rows
+    );
     toast({
       title: "Plantilla cargada",
       description: `${preset.label}: ${rows.length} categorías${
@@ -878,6 +964,7 @@ export default function EventFormPage({
         gender: c.gender,
         distanceKm: c.distanceKm,
         price: c.price,
+        ...(c.isDiscapacidad ? { isDiscapacidad: true } : {}),
       }));
       const res = await fetch("/api/admin/category-templates", {
         method: "POST",
@@ -921,8 +1008,18 @@ export default function EventFormPage({
       price: String(r.price ?? "0"),
       bibStart: "",
       bibEnd: "",
+      ...(r.isDiscapacidad ? { isDiscapacidad: true } : {}),
     }));
-    replaceActiveCatRows(rows);
+    // La pestaña con Discapacidad activada conserva su fila aunque la
+    // plantilla no la trajera (Task B)
+    const activeTab = distances.find((d) => d.key === activeCatKey);
+    replaceActiveCatRows(
+      activeTab?.discapacidad
+        ? withGuaranteedDiscapacidadRows(rows, [
+            { key: activeCatKey, discapacidad: true, price: activeTab.price ?? formData.price },
+          ])
+        : rows
+    );
     toast({
       title: "Plantilla aplicada",
       description: `"${tpl.name}": ${rows.length} categorías${
@@ -1286,6 +1383,8 @@ export default function EventFormPage({
         priceBs: parseFloat(d.priceBs) || 0,
         currency: d.currency || "", // '' = hereda la moneda del evento
         active: d.active,
+        // Categoría Discapacidad habilitada en esta pestaña (Task B)
+        discapacidadEnabled: d.discapacidad === true,
       }));
 
       const payload = {
@@ -1460,6 +1559,8 @@ export default function EventFormPage({
                 // Pestaña de distancia ya resuelta a ID real ("" → null =
                 // categoría general del evento, modo clásico)
                 distanceId: distKeyToId.get(cat.distanceKey || "") || null,
+                // Categoría Discapacidad de su pestaña (Task B)
+                isDiscapacidad: cat.isDiscapacidad === true,
               })),
             }),
           }
@@ -2011,6 +2112,14 @@ export default function EventFormPage({
                         Recreativa
                       </span>
                     )}
+                    {d.discapacidad && (
+                      <span
+                        className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-purple-700"
+                        title="Categoría Discapacidad activada en esta distancia"
+                      >
+                        <Accessibility className="size-3" /> Discapacidad
+                      </span>
+                    )}
                     {soldOut ? (
                       <Badge className="bg-red-600 text-[10px] text-white hover:bg-red-600">
                         Agotada
@@ -2296,26 +2405,49 @@ export default function EventFormPage({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox
-                      checked={activeTab.active}
-                      onCheckedChange={(checked) =>
-                        handleUpdateDistance(
-                          activeTab.key,
-                          "active",
-                          !!checked
-                        )
-                      }
-                    />
-                    <span>
-                      Activa (visible al público){" "}
-                      {!activeTab.active && (
-                        <span className="text-[11px] text-amber-600">
-                          — el público NO podrá inscribirse en esta distancia
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-2 text-sm cursor-pointer">
+                      <Checkbox
+                        checked={activeTab.active}
+                        onCheckedChange={(checked) =>
+                          handleUpdateDistance(
+                            activeTab.key,
+                            "active",
+                            !!checked
+                          )
+                        }
+                      />
+                      <span>
+                        Activa (visible al público){" "}
+                        {!activeTab.active && (
+                          <span className="text-[11px] text-amber-600">
+                            — el público NO podrá inscribirse en esta distancia
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                    {/* ── Discapacidad (Task B): activación INDEPENDIENTE por pestaña ── */}
+                    <label className="flex items-start gap-2 text-sm cursor-pointer">
+                      <Checkbox
+                        checked={activeTab.discapacidad}
+                        onCheckedChange={(checked) =>
+                          handleToggleDiscapacidad(activeTab.key, !!checked)
+                        }
+                        aria-label={`Categoría Discapacidad en ${activeTab.label || "esta distancia"}`}
+                      />
+                      <span>
+                        <span className="inline-flex items-center gap-1 font-medium text-purple-700">
+                          <Accessibility className="size-3.5" />
+                          Categoría Discapacidad en esta distancia
                         </span>
-                      )}
-                    </span>
-                  </label>
+                        <span className="text-[11px] text-muted-foreground block">
+                          {activeTab.discapacidad
+                            ? "Activa: el público ve la casilla «Persona con discapacidad» al elegir esta distancia y la categoría se asigna sin tocar la fecha de nacimiento."
+                            : "Actívala para que el público pueda declararse persona con discapacidad en esta distancia (se crea la categoría «Discapacidad» en su tabla)."}
+                        </span>
+                      </span>
+                    </label>
+                  </div>
                   <p className="text-[11px] text-muted-foreground">
                     {catCount} categoría(s) en esta pestaña · los dorsales y
                     lotes se configuran en el módulo de categorías con esta
@@ -3303,6 +3435,7 @@ export default function EventFormPage({
                           </div>
                         </TableCell>
                         <TableCell>
+                          <div className="flex items-center gap-1.5">
                           <Input
                             value={cat.name}
                             onChange={(e) =>
@@ -3318,6 +3451,15 @@ export default function EventFormPage({
                               width: `${Math.max(14, cat.name.length + 3)}ch`,
                             }}
                           />
+                          {cat.isDiscapacidad && (
+                            <Badge
+                              className="shrink-0 bg-purple-600 text-[10px] text-white hover:bg-purple-600"
+                              title="Categoría Discapacidad (personas con discapacidad) de esta pestaña"
+                            >
+                              <Accessibility className="mr-1 size-3" /> Discapacidad
+                            </Badge>
+                          )}
+                          </div>
                         </TableCell>
                         <TableCell>
                           {/* GÉNERO EDITABLE CON UN CLIC: se cambia aquí

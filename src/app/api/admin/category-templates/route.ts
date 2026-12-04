@@ -9,7 +9,7 @@ import { requireAuth } from "@/lib/auth";
  * futuros eventos o distancias sin volver a armarlas desde cero.
  *
  *  GET   → { templates: [{ id, name, sportType, rowCount, rows, updatedAt }] }
- *  POST  → body { name, sportType?, rows: [{name,minAge,maxAge,gender,distanceKm,price}] }
+ *  POST  → body { name, sportType?, rows: [{name,minAge,maxAge,gender,distanceKm,price,isDiscapacidad?}] }
  *
  * Las filas se guardan SIN lotes de dorsales ni ids: al aplicar una plantilla
  * SOLO se escriben las categorías de la pestaña/distance activa del evento
@@ -23,6 +23,9 @@ interface TemplateRowInput {
   gender?: unknown;
   distanceKm?: unknown;
   price?: unknown;
+  /** Categoría Discapacidad (Task B): se conserva en la plantilla para que al
+   *  aplicarla la pestaña vuelva a tener su fila Discapacidad. */
+  isDiscapacidad?: unknown;
 }
 
 interface NormalizedRow {
@@ -32,6 +35,7 @@ interface NormalizedRow {
   gender: string;
   distanceKm: string;
   price: string;
+  isDiscapacidad?: boolean;
 }
 
 /** Valida y normaliza una fila de plantilla (estricto, sin basura histórica) */
@@ -54,6 +58,7 @@ function normalizeRow(r: TemplateRowInput): NormalizedRow | null {
     gender,
     distanceKm,
     price,
+    ...(r.isDiscapacidad === true ? { isDiscapacidad: true } : {}),
   };
 }
 

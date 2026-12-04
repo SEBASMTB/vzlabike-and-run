@@ -8,6 +8,11 @@ import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { computeTakenByDistance } from "@/lib/distances";
 import { computeRegistrationAmounts } from "@/lib/bcv";
+import {
+  DISCAPACIDAD_CATEGORY_NAME,
+  discapacidadRejectionMessage,
+  pickDiscapacidadCategory,
+} from "@/lib/discapacidad";
 
 /**
  * POST /api/events/[slug]/register
@@ -25,6 +30,10 @@ import { computeRegistrationAmounts } from "@/lib/bcv";
  *   6. Si la referencia coincide con un pago sin ficha del evento
  *      (bandeja de conciliación), lo marca MATCHED para aprobación
  *      de un clic en /admin.
+ *   7. DISCAPACIDAD (Task B): si el corredor declara discapacidad, la
+ *      inscripción va a la categoría Discapacidad de SU pestaña (que debe
+ *      tenerla habilitada); la fecha de nacimiento y la edad reales se
+ *      conservan y Registration.discapacidad queda en true.
  */
 
 export async function POST(
@@ -90,9 +99,13 @@ export async function POST(
       totalBs,
       registrationType,
       distanceId,
+      discapacidad,
     } = body;
 
-    if (!firstName || !lastName || !email || !phone || !idNumber || !gender || !dateOfBirth || !category) {
+    // `category` es obligatorio salvo cuando el corredor declara discapacidad
+    // (Task B): en ese caso el servidor resuelve la categoría Discapacidad de
+    // la pestaña y no depende del nombre que envíe el cliente.
+    if (!firstName || !lastName || !email || !phone || !idNumber || !gender || !dateOfBirth || (!category && discapacidad !== true)) {
       return NextResponse.json(
         { error: "Faltan campos requeridos" },
         { status: 400 }
@@ -193,6 +206,7 @@ export async function POST(
       active: boolean;
       price: number;
       currency: string; // '' = hereda la moneda del evento
+      discapacidadEnabled: boolean; // Categoría Discapacidad habilitada en esta pestaña
     }
     let distRows: DistRow[] = [];
     try {
@@ -205,6 +219,7 @@ export async function POST(
           active: true,
           price: true,
           currency: true,
+          discapacidadEnabled: true,
         },
       });
     } catch {
@@ -253,6 +268,7 @@ export async function POST(
       label: string;
       price: number;
       currency: string;
+      discapacidadEnabled: boolean;
     } | null = null;
     const wantedDistanceId = typeof distanceId === "string" ? distanceId : "";
     if (wantedDistanceId) {
@@ -274,9 +290,21 @@ export async function POST(
         label: match.label,
         price: match.price,
         currency: match.currency,
+        discapacidadEnabled: match.discapacidadEnabled === true,
       };
       const blocked = await assertDistanceHasSlots(match);
       if (blocked) return blocked;
+    }
+
+    // ── Discapacidad (Task B): la casilla solo es válida en una distancia
+    // que tenga la categoría habilitada. Se refuerza server-side aunque la UI
+    // pública nunca la muestre en otras distancias.
+    const wantsDiscapacidad = discapacidad === true;
+    if (wantsDiscapacidad) {
+      const rejected = discapacidadRejectionMessage(chosenDistance, discapacidad);
+      if (rejected) {
+        return NextResponse.json({ error: rejected }, { status: 400 });
+      }
     }
 
     // Check duplicate idNumber (cédula) for the same event
@@ -326,7 +354,7 @@ export async function POST(
         skipCategoryValidation = false;
       }
     }
-    if (event.sportType === "mtb" && !skipCategoryValidation) {
+    if (event.sportType === "mtb" && !skipCategoryValidation && !wantsDiscapacidad) {
       const age = calculateAge(dateOfBirth, event.date.toISOString(), event.ageCalcMode || "calendar_year");
       const legacyCats: CategoryOption[] = parseEventCategories(event.categories, "mtb");
 
@@ -364,27 +392,56 @@ export async function POST(
     // ESA pestaña (permite la misma categoría en dos distancias distintas);
     // si no se eligió y la categoría pertenece a una, esa es la distancia.
     let categoryId: string | null = null;
-    try {
-      const base = { eventId: event.id, name: category };
-      const match = chosenDistance
-        ? await db.category.findFirst({ where: { ...base, distanceId: chosenDistance.id } })
-        : await db.category.findFirst({ where: base });
-      if (!chosenDistance && match?.distanceId) {
-        const d = distRows.find((x) => x.id === match.distanceId);
-        if (d && d.active) {
-          chosenDistance = {
-            id: d.id,
-            label: d.label,
-            price: d.price,
-            currency: d.currency,
-          };
-          const blocked = await assertDistanceHasSlots(d);
-          if (blocked) return blocked;
+    // Nombre final de la categoría (snapshot de texto en la inscripción)
+    let categoryName = String(category || "");
+    if (wantsDiscapacidad && chosenDistance) {
+      // ── Discapacidad: categoría Discapacidad de ESTA pestaña ──
+      // Preferencia: la que venga por nombre si es Discapacidad de la pestaña
+      // (variantes M/F); si no, género exacto > mixto. Si el organizador
+      // eliminó la fila, la inscripción NO se bloquea: queda marcada como
+      // Discapacidad (categoryId null) para que el admin la reasigne.
+      try {
+        const own = await db.category.findMany({
+          where: { eventId: event.id, distanceId: chosenDistance.id, isDiscapacidad: true },
+        });
+        const byName = categoryName
+          ? own.find((c) => c.name.trim().toUpperCase() === categoryName.trim().toUpperCase())
+          : undefined;
+        const picked = byName ?? pickDiscapacidadCategory(own, String(gender || ""));
+        if (picked) {
+          categoryId = picked.id;
+          categoryName = picked.name;
+        } else {
+          categoryName = DISCAPACIDAD_CATEGORY_NAME;
         }
+      } catch {
+        categoryId = null;
+        categoryName = DISCAPACIDAD_CATEGORY_NAME;
       }
-      categoryId = match?.id ?? null;
-    } catch {
-      categoryId = null;
+    } else {
+      try {
+        const base = { eventId: event.id, name: categoryName };
+        const match = chosenDistance
+          ? await db.category.findFirst({ where: { ...base, distanceId: chosenDistance.id } })
+          : await db.category.findFirst({ where: base });
+        if (!chosenDistance && match?.distanceId) {
+          const d = distRows.find((x) => x.id === match.distanceId);
+          if (d && d.active) {
+            chosenDistance = {
+              id: d.id,
+              label: d.label,
+              price: d.price,
+              currency: d.currency,
+              discapacidadEnabled: d.discapacidadEnabled === true,
+            };
+            const blocked = await assertDistanceHasSlots(d);
+            if (blocked) return blocked;
+          }
+        }
+        categoryId = match?.id ?? null;
+      } catch {
+        categoryId = null;
+      }
     }
 
     // Evento con pestañas activas donde TODAS las categorías pertenecen a
@@ -532,7 +589,7 @@ export async function POST(
         dateOfBirth,
         shirtSize: shirtSize || "",
         jerseySize: jerseySize || "",
-        category,
+        category: categoryName,
         team: team || "",
         club: team || "",
         // Snapshot geográfico y de emergencia del wizard
@@ -561,6 +618,8 @@ export async function POST(
         // Distancia elegida (snapshot congelado al inscribirse)
         distanceId: chosenDistance?.id ?? null,
         distanceLabel: chosenDistance?.label ?? "",
+        // Discapacidad (Task B): marcador explícito; fecha de nacimiento y edad reales intactas
+        discapacidad: wantsDiscapacidad,
       },
     });
 
