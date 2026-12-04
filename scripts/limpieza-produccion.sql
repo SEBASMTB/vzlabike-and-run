@@ -1,28 +1,27 @@
 -- ============================================================
--- LIMPIEZA DE PRODUCCIÓN — BD "vzlabikeandrun" (Turso/libSQL)
+-- LIMPIEZA DE PRODUCCIÓN — BD "vzlabikeandrun" (Turso/libSQL) · v2
 -- Generado: 2026-12-05 · Zeta · para Vicente Hernández (VBR)
 --
--- OBJETIVO: eliminar todos los registros y datos de prueba
--- dejando la plataforma lista para arrancar de cero.
+-- OBJETIVO: eliminar los datos de prueba dejando la plataforma
+-- lista para arrancar de cero.
 --
--- SE CONSERVA:
---   · Tu cuenta de administrador (User role='admin', renombrada
---     a "Vicente Hernández").
---   · Tabla BcvRate (tasas BCV: configuración del sistema,
---     se auto-actualiza a diario).
---   · Los 2 eventos reales (SECCIÓN 3 decide si se conservan).
+-- SE CONSERVA SIEMPRE:
+--   · TU cuenta de comunidad (el borrado de usuarios solo aplica a
+--     las cuentas de prueba identificadas por patrón único).
+--   · Tu acceso al PANEL ADMIN: /admin/login usa ADMIN_PASSWORD
+--     (variable de entorno en Vercel) y NO vive en la tabla User —
+--     es imposible perderlo limpiando la base de datos.
+--   · Tabla BcvRate (configuración del sistema, se auto-actualiza).
+--   · Los 2 eventos reales (Sección 3 decide si se conservan).
 --
--- NO SE TOCA: variables de entorno, Resend, FROM_EMAIL,
---             ADMIN_PASSWORD ni ninguna configuración de Vercel.
+-- NO SE TOCA: variables de entorno, Resend, FROM_EMAIL, ADMIN_PASSWORD.
 --
 -- EJECUCIÓN (elige una):
---   A) Consola web: console.turso.net → BD vzlabikeandrun →
---      Console → pegar y ejecutar por secciones.
+--   A) Consola web: console.turso.net → BD vzlabikeandrun → Console
+--      (pega y ejecuta sección por sección).
 --   B) CLI: turso db shell vzlabikeandrun < scripts/limpieza-produccion.sql
 --
--- El script es IDEMPOTENTE: se puede ejecutar más de una vez.
--- GUARDAS: si tu cuenta no quedó protegida en la SECCIÓN 1,
---          el borrado de usuarios NO ejecuta nada (0 filas).
+-- IDEMPOTENTE: se puede ejecutar más de una vez sin efecto doble.
 -- ============================================================
 
 
@@ -42,24 +41,44 @@ UNION ALL SELECT 'CategoryTemplate',  COUNT(*) FROM "CategoryTemplate"
 UNION ALL SELECT 'PasswordResetToken',COUNT(*) FROM "PasswordResetToken"
 UNION ALL SELECT 'BcvRate (se conserva)', COUNT(*) FROM "BcvRate";
 
--- Lista de cuentas: identifica AQUÍ tu correo antes de continuar
+-- Lista completa de cuentas: aquí ves cuál es tuya
 SELECT id, email, nombre, role, createdAt FROM "User" ORDER BY createdAt;
 
 
 -- ------------------------------------------------------------
--- SECCIÓN 1 · PROTEGER TU CUENTA   ⚠️ EDITA EL CORREO AQUÍ
+-- SECCIÓN 1 · CUENTAS — borrar SOLO las de prueba identificables
 -- ------------------------------------------------------------
--- Sustituye TU_CORREO@example.com por el correo exacto de tu
--- cuenta (lo ves en la Sección 0). Esto marca tu cuenta como
--- administrador Y corrige tu nombre en el mismo paso.
+-- Las cuentas creadas por los tests E2E de correo tienen huella
+-- única (email empieza por "vbrprueba" y/o nombre exacto
+-- "Prueba Correos VBR"). Ninguna cuenta real coincide con esto.
+DELETE FROM "PasswordResetToken"
+WHERE userId IN (
+  SELECT id FROM "User"
+  WHERE email LIKE 'vbrprueba%' OR nombre LIKE 'Prueba Correos VBR'
+);
+DELETE FROM "User"
+WHERE email LIKE 'vbrprueba%' OR nombre LIKE 'Prueba Correos VBR';
+
+-- Si tras la limpieza TU cuenta quedó como la ÚNICA del sistema,
+-- se corrige el nombre automáticamente:
 UPDATE "User"
-SET role = 'admin', nombre = 'Vicente Hernández'
-WHERE email = 'TU_CORREO@example.com';
+SET nombre = 'Vicente Hernández'
+WHERE (SELECT COUNT(*) FROM "User") = 1;
+
+-- Si hay MÁS de una cuenta real restante, el UPDATE no cambia nada:
+-- dime cuál es tu correo y lo dejo horneado, o ejecuta tú:
+-- UPDATE "User" SET nombre = 'Vicente Hernández' WHERE email = 'TU_CORREO@…';
+
+-- OPCIONAL ⚠️ "cero absoluto" de cuentas (borra TODAS las demás).
+-- Solo si quieres quedarte sin ninguna otra cuenta del sistema:
+-- UPDATE "User" SET role = 'admin' WHERE email = 'TU_CORREO@…';
+-- DELETE FROM "User"
+-- WHERE role <> 'admin'
+--   AND (SELECT COUNT(*) FROM "User" WHERE role = 'admin') >= 1;
 
 
 -- ------------------------------------------------------------
 -- SECCIÓN 2 · BORRADO de datos de prueba (hijos → padres)
--- Orden correcto por dependencias (FK). Cada línea es idempotente.
 -- ------------------------------------------------------------
 DELETE FROM "PasswordResetToken";   -- hijos de User (tokens de recuperación)
 DELETE FROM "ProductOrder";         -- hijos de Product (pedidos de tienda)
@@ -68,23 +87,11 @@ DELETE FROM "PaymentRecord";        -- bandeja de conciliación bancaria
 DELETE FROM "Registration";         -- TODAS las inscripciones
 DELETE FROM "CategoryTemplate";     -- MIS PLANTILLAS (se recrean desde el panel)
 
--- Usuarios de prueba: SOLO se borra si tu cuenta quedó protegida
--- en la Sección 1 (guarda de seguridad: sin role='admin' no borra nada).
-DELETE FROM "User"
-WHERE role <> 'admin'
-  AND (SELECT COUNT(*) FROM "User" WHERE role = 'admin') >= 1;
-
--- Runners (atletas): se conserva el vinculado a tu cuenta, si existe
+-- Runners (atletas): se conservan SOLO los vinculados a cuentas vivas
 DELETE FROM "Runner"
 WHERE id NOT IN (
-  SELECT runnerId FROM "User"
-  WHERE role = 'admin' AND runnerId IS NOT NULL
+  SELECT runnerId FROM "User" WHERE runnerId IS NOT NULL
 );
-
--- Ajuste final del nombre (descomenta solo si tu cuenta YA era
--- role='admin' y el nombre quedó distinto):
--- UPDATE "User" SET nombre = 'Vicente Hernández' WHERE role = 'admin';
-
 
 -- ------------------------------------------------------------
 -- SECCIÓN 3 · OPCIONAL ⚠️ BORRAR TAMBIÉN LOS EVENTOS
@@ -100,8 +107,6 @@ WHERE id NOT IN (
 
 -- ------------------------------------------------------------
 -- SECCIÓN 4 · VERIFICACIÓN (resultado esperado)
--- User = 1 (tu cuenta) · Runner/Registration/etc = 0
--- Event = 2 (o 0 si ejecutaste la Sección 3)
 -- ------------------------------------------------------------
 SELECT 'User' AS tabla, COUNT(*) AS filas FROM "User"
 UNION ALL SELECT 'Runner',             COUNT(*) FROM "Runner"
@@ -115,5 +120,5 @@ UNION ALL SELECT 'ProductOrder',       COUNT(*) FROM "ProductOrder"
 UNION ALL SELECT 'CategoryTemplate',   COUNT(*) FROM "CategoryTemplate"
 UNION ALL SELECT 'PasswordResetToken', COUNT(*) FROM "PasswordResetToken";
 
--- Debe mostrar UNA sola fila: tu cuenta como admin y con el nombre correcto
+-- Debe mostrar tu cuenta (y solo ella, si no había más cuentas reales)
 SELECT email, nombre, role FROM "User";
