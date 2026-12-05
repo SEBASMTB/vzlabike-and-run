@@ -38,6 +38,13 @@
 2. **Recuperación de contraseña**: token 1 h de un solo uso (solo hash en BD), Resend entrega real confirmada por E2E, anti-enumeración, admin independiente con `ADMIN_PASSWORD` (commit `bcee1fc`).
 3. **Discapacidad por distancia**: toggle por pestaña, casilla en el wizard, badge en inscritos, columna Excel, edad/fecha de nacimiento reales (commit `f4f445b`).
 4. **Anteriores**: distancias libres de texto, categorías aisladas por distancia, dorsales/cajas unificados, un solo servicio por inscripción.
+5. **Baja de cuenta propia**: Mi Perfil → Mi Cuenta — el usuario elimina su cuenta
+   con confirmación por contraseña (`DELETE /api/auth/mi-cuenta`, rate limit
+   5/15 min). Limpia sus PasswordResetToken y la cookie de sesión; el Runner
+   vinculado y las inscripciones SE CONSERVAN (historial deportivo). Sin correos.
+   La limpieza de la BD producción está en `scripts/limpieza-produccion.sql` (v3):
+   borra cuentas de prueba por patrón único (`vbrprueba…` / "Prueba Correos VBR")
+   y renombra la cuenta única restante a "Vicente Sebastián Hernández Díaz".
 
 ## Herramientas de mantenimiento (en `scripts/`)
 
@@ -51,7 +58,8 @@
 - Suite de regresión local (requiere BD local + servidor en :3100):
   `test-category-sync.ts` (20), `test-bib-lots.ts` (21), `test-bib-blocks.ts` (29),
   `test-free-distances.ts` (24), `test-legacy-migration.ts` (12),
-  `test-password-reset.ts` (41), `test-discapacidad.ts` (59, **con `bun`**).
+  `test-password-reset.ts` (41), `test-discapacidad.ts` (59, **con `bun`**),
+  `test-mi-cuenta.ts` (18 — baja de cuenta).
 
 ## Cómo reconstruir el entorno local (sandbox desechable)
 

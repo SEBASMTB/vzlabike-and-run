@@ -6,6 +6,17 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
@@ -38,6 +49,7 @@ import {
   Shirt,
   Dumbbell,
   Ticket,
+  UserCog,
 } from "lucide-react";
 
 // ============================================================
@@ -99,13 +111,14 @@ interface MyRegistration {
   } | null;
 }
 
-type SectionId = "personal" | "medica" | "emergencia" | "inscripciones";
+type SectionId = "personal" | "medica" | "emergencia" | "inscripciones" | "cuenta";
 
 const SECTIONS: { id: SectionId; label: string; icon: typeof User }[] = [
   { id: "personal", label: "Información Personal", icon: User },
   { id: "medica", label: "Información Médica", icon: HeartPulse },
   { id: "emergencia", label: "Contacto de Emergencia", icon: Phone },
   { id: "inscripciones", label: "Mis Inscripciones", icon: Ticket },
+  { id: "cuenta", label: "Mi Cuenta", icon: UserCog },
 ];
 
 // ============================================================
@@ -298,6 +311,7 @@ export default function MiPerfilPage() {
                 <EmergencySection runner={runner} onSaved={loadSession} />
               )}
               {section === "inscripciones" && <InscripcionesSection />}
+              {section === "cuenta" && <CuentaSection user={user} />}
             </div>
           </div>
         </div>
@@ -1129,6 +1143,171 @@ function GrupoInscripciones({
             )}
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// Mi Cuenta — datos de la sesión + zona de peligro (baja de cuenta)
+// ============================================================
+
+function CuentaSection({ user }: { user: SessionUser }) {
+  const router = useRouter();
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  const handleDeleteAccount = async () => {
+    setError("");
+    if (!password) {
+      setError("Escribe tu contraseña para confirmar la baja.");
+      return;
+    }
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/auth/mi-cuenta", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.error || "No pudimos dar de baja la cuenta.");
+        setDeleting(false);
+        return;
+      }
+      // El servidor cerró la sesión (cookie eliminada). Al inicio.
+      setDialogOpen(false);
+      router.push("/");
+    } catch {
+      setError("No pudimos dar de baja la cuenta. Intenta de nuevo.");
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Datos de la cuenta */}
+      <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6">
+        <div className="flex items-center gap-3 mb-4">
+          <UserCog className="size-5 text-red-400" />
+          <h3 className="text-white font-semibold">Datos de tu cuenta</h3>
+        </div>
+        <dl className="space-y-3 text-sm">
+          <div className="flex justify-between gap-4">
+            <dt className="text-white/50">Nombre mostrado</dt>
+            <dd className="text-white font-medium text-right">
+              {user.nombre || "Atleta VBR"}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-white/50">Correo de acceso</dt>
+            <dd className="text-white font-medium text-right break-all">
+              {user.email}
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      {/* Zona de peligro */}
+      <div className="bg-zinc-900 border border-red-500/30 rounded-2xl p-6">
+        <div className="flex items-center gap-3 mb-2">
+          <AlertCircle className="size-5 text-red-400" />
+          <h3 className="text-red-400 font-semibold">Zona de peligro</h3>
+        </div>
+        <p className="text-white/60 text-sm leading-relaxed">
+          Dar de baja tu cuenta elimina tu acceso a la comunidad y tu ficha de
+          acceso, y <strong className="text-white">no se puede deshacer</strong>
+          . Tus inscripciones e historial deportivo permanecen en los eventos
+          (son datos de la organización) y tu acceso como organizador no se ve
+          afectado. Para volver a participar necesitarás crear una cuenta nueva.
+        </p>
+        <AlertDialog
+          open={dialogOpen}
+          onOpenChange={(open) => {
+            setDialogOpen(open);
+            if (!open) {
+              setError("");
+              setPassword("");
+            }
+          }}
+        >
+          <AlertDialogTrigger asChild>
+            <Button
+              variant="outline"
+              className="mt-4 border-red-500/40 text-red-400 hover:bg-red-500/10 hover:text-red-300"
+            >
+              <Ban className="size-4 mr-1.5" />
+              Dar de baja mi cuenta
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent className="bg-zinc-900 border-white/10 max-w-md">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="text-white">
+                ¿Seguro que quieres dar de baja tu cuenta?
+              </AlertDialogTitle>
+              <AlertDialogDescription asChild>
+                <div className="text-white/60 text-sm space-y-3">
+                  <p>
+                    La cuenta{" "}
+                    <span className="text-white font-medium">{user.email}</span>{" "}
+                    se eliminará de forma permanente junto con tu ficha de
+                    acceso. Tus inscripciones e historial deportivo permanecen
+                    en los eventos.
+                  </p>
+                  <p>
+                    Escribe tu contraseña para confirmar. Esta acción no se
+                    puede deshacer.
+                  </p>
+                </div>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="space-y-2">
+              <Label htmlFor="baja-password" className="text-white/70 text-sm">
+                Tu contraseña
+              </Label>
+              <Input
+                id="baja-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Confirma con tu contraseña"
+                className="bg-black/40 border-white/10 text-white"
+                autoComplete="current-password"
+              />
+              {error && (
+                <p className="text-red-400 text-xs flex items-center gap-1.5">
+                  <AlertCircle className="size-3.5 shrink-0" />
+                  {error}
+                </p>
+              )}
+            </div>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="border-white/10 text-white/70 hover:text-white hover:bg-white/5">
+                Cancelar
+              </AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleDeleteAccount();
+                }}
+                disabled={deleting || !password}
+                className="bg-red-600 text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                {deleting ? (
+                  <>
+                    <Loader2 className="size-4 mr-1.5 animate-spin" />
+                    Dando de baja…
+                  </>
+                ) : (
+                  "Sí, dar de baja mi cuenta"
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </div>
   );

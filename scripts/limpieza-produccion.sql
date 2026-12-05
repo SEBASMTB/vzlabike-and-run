@@ -60,14 +60,14 @@ DELETE FROM "User"
 WHERE email LIKE 'vbrprueba%' OR nombre LIKE 'Prueba Correos VBR';
 
 -- Si tras la limpieza TU cuenta quedó como la ÚNICA del sistema,
--- se corrige el nombre automáticamente:
+-- se corrige el nombre automáticamente (nombre completo, sin cruces):
 UPDATE "User"
-SET nombre = 'Vicente Hernández'
+SET nombre = 'Vicente Sebastián Hernández Díaz'
 WHERE (SELECT COUNT(*) FROM "User") = 1;
 
 -- Si hay MÁS de una cuenta real restante, el UPDATE no cambia nada:
 -- dime cuál es tu correo y lo dejo horneado, o ejecuta tú:
--- UPDATE "User" SET nombre = 'Vicente Hernández' WHERE email = 'TU_CORREO@…';
+-- UPDATE "User" SET nombre = 'Vicente Sebastián Hernández Díaz' WHERE email = 'TU_CORREO@…';
 
 -- OPCIONAL ⚠️ "cero absoluto" de cuentas (borra TODAS las demás).
 -- Solo si quieres quedarte sin ninguna otra cuenta del sistema:

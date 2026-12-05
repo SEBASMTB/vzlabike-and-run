@@ -125,4 +125,6 @@ export const RATE_LIMITS = {
   passwordRecovery: { windowMs: 900, maxRequests: 5, keyPrefix: "password-recovery" } as RateLimitConfig,
   /** Password reset consume: 10 per 15 min per IP (anti fuerza bruta de tokens) */
   passwordReset: { windowMs: 900, maxRequests: 10, keyPrefix: "password-reset" } as RateLimitConfig,
+  /** Baja de cuenta propia: 5 per 15 min per IP (acción destructiva con confirmación) */
+  accountDeletion: { windowMs: 900, maxRequests: 5, keyPrefix: "account-deletion" } as RateLimitConfig,
 } as const;
