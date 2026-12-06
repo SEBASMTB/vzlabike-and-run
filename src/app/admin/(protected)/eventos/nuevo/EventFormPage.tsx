@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   Save,
@@ -37,6 +37,7 @@ import {
   RefreshCw,
   Calculator,
   Accessibility,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1619,13 +1620,13 @@ export default function EventFormPage({
         </div>
       </div>
 
-      {/* ─── General Info ──────────────────────────────────────── */}
       <motion.div {...fadeUp}>
-        <Card className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-            <Info className="size-5 text-red-500" />
-            Información General
-          </h2>
+        <FormSection
+          id="editar"
+          title="1 · Editar evento"
+          icon={<Info className="size-5 text-red-500" />}
+          defaultOpen
+        >
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Title */}
@@ -2025,18 +2026,6 @@ export default function EventFormPage({
             </div>
           </div>
 
-          {/* Description */}
-          <div className="space-y-2 mt-4">
-            <Label htmlFor="description">Descripción</Label>
-            <Textarea
-              id="description"
-              value={formData.description}
-              onChange={(e) => updateField("description", e.target.value)}
-              placeholder="Describe el evento..."
-              rows={3}
-            />
-          </div>
-
           {/* Checkboxes */}
           <div className="flex flex-wrap items-center gap-6 mt-4">
             <div className="flex items-center gap-2">
@@ -2064,24 +2053,25 @@ export default function EventFormPage({
               </Label>
             </div>
           </div>
-        </Card>
+        </FormSection>
       </motion.div>
 
-      {/* ─── Distancias del Evento (Pestañas dinámicas) ─────── */}
-      <motion.div {...fadeUp} transition={{ delay: 0.03 }}>
-        <Card className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-1 flex items-center gap-2">
-            <RouteIcon className="size-5 text-red-500" />
-            Distancias del Evento (Pestañas)
-          </h2>
+      <motion.div {...fadeUp} transition={{ delay: 0.02 }}>
+        <FormSection
+          id="distancias"
+          title="2 · Distancias del evento"
+          icon={<RouteIcon className="size-5 text-red-500" />}
+        >
           <p className="text-xs text-muted-foreground mb-4">
-            <strong>Distancias libres</strong> — escribe cualquier nombre
-            ("1 Milla", "2K", "3K", "6K", "10K", "21K", el que quieras).
-            Cada pestaña tiene <strong>cupo y precio propios</strong>, sus{" "}
-            <strong>categorías independientes</strong> y sus{" "}
+            <strong>Distancias libres</strong> — sin listas ni rangos cerrados:
+            crea o selecciona cualquier distancia escribiendo su nombre
+            ("500 m", "1 km", "2 km", "5 km", "10K", "21K", "1 Milla", la que
+            quieras). Cada pestaña tiene <strong>cupo y precio propios</strong>,
+            sus <strong>categorías independientes</strong> y sus{" "}
             <strong>dorsales</strong>. Los kilómetros son opcionales (útiles
-            para ordenar/mostrar). Sin pestañas el evento usa el modo
-            clásico (categorías generales) — todo sigue funcionando igual.
+            para ordenar/mostrar; ej. 500 m = 0.5). Sin pestañas el evento usa
+            el modo clásico (categorías generales) — todo sigue funcionando
+            igual.
           </p>
 
           {/* Barra de pestañas dinámicas */}
@@ -2223,7 +2213,7 @@ export default function EventFormPage({
                           e.target.value
                         )
                       }
-                      placeholder='Ej: "21K", "1 Milla", "2K", "Caminata 3K"'
+                      placeholder='Ej: "500 m", "1 km", "5K", "21K", "1 Milla"'
                     />
                   </div>
 
@@ -2247,8 +2237,9 @@ export default function EventFormPage({
                       placeholder="Ej. 21.5 — vacío si no aplica (ej. 1 Milla)"
                     />
                     <p className="text-[11px] text-muted-foreground">
-                      Opcional: cualquier valor positivo (ej. 21.5, 50, 1.61).
-                      El nombre de la pestaña es lo que ve el público.
+                      Opcional: cualquier valor positivo (ej. 0.5 = 500 m,
+                      1, 2, 5, 21.5). El nombre de la pestaña es lo que ve el
+                      público.
                     </p>
                   </div>
 
@@ -2450,295 +2441,29 @@ export default function EventFormPage({
                   </div>
                   <p className="text-[11px] text-muted-foreground">
                     {catCount} categoría(s) en esta pestaña · los dorsales y
-                    lotes se configuran en el módulo de categorías con esta
-                    pestaña activa
+                    cajas se reparten en «3 · Datos de pago y cajas de
+                    entrega» con esta pestaña activa
                   </p>
                 </div>
               </div>
             );
           })()}
-        </Card>
-      </motion.div>
-
-      {/* ─── Banner / Media ──────────────────────────────────── */}
-      <motion.div {...fadeUp} transition={{ delay: 0.05 }}>
-        <Card className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-            <ImageIcon className="size-5 text-red-500" />
-            Banners / Media
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Imagen Principal del Evento</Label>
-              <FileUpload
-                value={formData.imageUrl}
-                onChange={(base64) => updateField("imageUrl", base64)}
-                accept="image/*"
-                maxSize={5}
-                label="Subir imagen principal"
-                hint="Recomendado: 1920×640px (3:1 horizontal)"
-                aspectRatio="wide"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Banner del Evento</Label>
-              <FileUpload
-                value={formData.bannerImage}
-                onChange={(base64) => updateField("bannerImage", base64)}
-                accept="image/*"
-                maxSize={5}
-                label="Subir banner"
-                hint="Recomendado: 1920×640px (3:1 horizontal)"
-                aspectRatio="wide"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Banner Horizontal (Landing)</Label>
-              <FileUpload
-                value={formData.bannerHorizontalUrl || ""}
-                onChange={(base64) => updateField("bannerHorizontalUrl", base64)}
-                accept="image/*"
-                maxSize={5}
-                label="Subir banner horizontal"
-                hint="Para landing del evento"
-                aspectRatio="wide"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Banner Vertical (Móvil)</Label>
-              <FileUpload
-                value={formData.bannerVerticalUrl || ""}
-                onChange={(base64) => updateField("bannerVerticalUrl", base64)}
-                accept="image/*"
-                maxSize={5}
-                label="Subir banner vertical"
-                hint="Para vista móvil"
-                aspectRatio="tall"
-              />
-            </div>
-          </div>
-        </Card>
-      </motion.div>
-
-      {/* ─── Kit / Shirt Config ──────────────────────────────── */}
-      <motion.div {...fadeUp} transition={{ delay: 0.1 }}>
-        <Card className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-            <Shirt className="size-5 text-red-500" />
-            Configuración de Kit / Franela
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Opción de Franela</Label>
-              <Select
-                value={formData.hasShirtOption}
-                onValueChange={(v) => updateField("hasShirtOption", v)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="INCLUDED">Incluida</SelectItem>
-                  <SelectItem value="OPTIONAL">Opcional</SelectItem>
-                  <SelectItem value="NONE">Sin Franela</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {formData.hasShirtOption === "OPTIONAL" && (
-              <div className="space-y-2">
-                <Label htmlFor="shirtPrice">Precio Franela (USD)</Label>
-                <Input
-                  id="shirtPrice"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={formData.shirtPrice}
-                  onChange={(e) => updateField("shirtPrice", e.target.value)}
-                  placeholder="5.00"
-                />
-              </div>
-            )}
-
-            {/* ¿El evento incluye Maillot / Jersey? (Ajuste FIT) */}
-            <div className="space-y-2">
-              <Label className="flex items-center gap-1">
-                ¿El evento incluye Maillot / Jersey (Ajuste FIT)?
-              </Label>
-              <Select
-                value={formData.includesJersey ? "si" : "no"}
-                onValueChange={(v) =>
-                  updateField("includesJersey", v === "si")
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="si">Sí — incluye maillot/jersey</SelectItem>
-                  <SelectItem value="no">No</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {formData.includesJersey && (
-              <div className="md:col-span-2 border rounded-lg p-3 bg-indigo-50/50 text-xs text-indigo-900 flex items-start gap-2">
-                <Shirt className="size-4 shrink-0 mt-0.5 text-indigo-600" />
-                <p>
-                  Al guardar, el evento mostrará automáticamente la{" "}
-                  <strong>guía ilustrada de tallas del Jersey (Ajuste FIT)</strong>{" "}
-                  con las tablas de medidas para Hombre y Mujer (Pecho y Largo de
-                  talle, XS a 3XL) y los pasos de medición — tanto en la página
-                  pública del evento como en el paso de inscripción, donde el
-                  corredor podrá elegir su talla. Sube abajo la foto oficial del
-                  jersey para acompañar la guía.
-                </p>
-              </div>
-            )}
-
-            {/* Foto oficial de la franela/jersey */}
-            <div className="space-y-2 md:col-span-2">
-              <Label>Foto Oficial de la Franela / Jersey</Label>
-              <FileUpload
-                value={formData.shirtImage}
-                onChange={(base64) => updateField("shirtImage", base64)}
-                accept="image/*"
-                maxSize={5}
-                label="Subir foto de la franela"
-                hint="Recomendado: 600×800px (3:4 retrato) o 800×800px (1:1 cuadrada)"
-                aspectRatio="square"
-              />
-            </div>
-
-            {/* Contenido detallado del kit */}
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="kitInfoDetails">Contenido del Kit</Label>
-              <Textarea
-                id="kitInfoDetails"
-                value={formData.kitInfoDetails}
-                onChange={(e) => updateField("kitInfoDetails", e.target.value)}
-                placeholder="Detalle qué incluye el kit: medalla, número, chip de cronometraje, hidratación, etc."
-                rows={4}
-              />
-            </div>
-          </div>
-        </Card>
-      </motion.div>
-
-      {/* ─── Organizational Info ────────────────────────────── */}
-      <motion.div {...fadeUp} transition={{ delay: 0.15 }}>
-        <Card className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-            <HandCoins className="size-5 text-red-500" />
-            Información Organizacional, Premios y Reglas
-          </h2>
-
-          <div className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="organizer">Organizador</Label>
-              <Input
-                id="organizer"
-                value={formData.organizer}
-                onChange={(e) => updateField("organizer", e.target.value)}
-                placeholder="Nombre del organizador"
-              />
-            </div>
-
-            {/* === MÓDULO DE PREMIOS === */}
-            <div className="space-y-3 border rounded-lg p-4 bg-amber-50/30">
-              <Label className="flex items-center gap-1 text-base font-semibold">
-                <Trophy className="size-4 text-amber-600" /> Módulo de Premios
-              </Label>
-              <Textarea
-                value={formData.prizes}
-                onChange={(e) => updateField("prizes", e.target.value)}
-                placeholder="Describe los premios por categoría: 1er lugar $500, 2do lugar $300, etc."
-                rows={4}
-              />
-              <div>
-                <Label className="text-sm">Imágenes explicativas / Afiches de premios</Label>
-                <MultiImageUpload
-                  value={formData.prizesImages}
-                  onChange={(json) => updateField("prizesImages", json)}
-                  hint="Sube afiches o imágenes explicativas de los premios"
-                />
-              </div>
-            </div>
-
-            {/* === MÓDULO DE REGLAS / REGLAMENTO === */}
-            <div className="space-y-3 border rounded-lg p-4 bg-blue-50/30">
-              <Label className="flex items-center gap-1 text-base font-semibold">
-                <FileText className="size-4 text-blue-600" /> Módulo de Reglas / Reglamento
-              </Label>
-              <Textarea
-                value={formData.rules}
-                onChange={(e) => updateField("rules", e.target.value)}
-                placeholder="Escribe las reglas principales del evento o un resumen del reglamento"
-                rows={4}
-              />
-              <div>
-                <Label className="text-sm">Reglamento completo (PDF o imagen)</Label>
-                <FileUpload
-                  value={formData.rulesFile}
-                  onChange={(base64) => updateField("rulesFile", base64)}
-                  accept=".pdf,image/*"
-                  maxSize={10}
-                  label="Subir reglamento (PDF o imagen)"
-                  hint="Archivo descargable visible para los participantes"
-                  aspectRatio="auto"
-                />
-              </div>
-            </div>
-
-            {/* === INFO DEL KIT (legacy) === */}
-            <div className="space-y-2">
-              <Label htmlFor="kitInfo" className="flex items-center gap-1">
-                <Package className="size-3" /> Info del Kit (resumen)
-              </Label>
-              <Textarea
-                id="kitInfo"
-                value={formData.kitInfo}
-                onChange={(e) => updateField("kitInfo", e.target.value)}
-                placeholder="Resumen breve del kit"
-                rows={2}
-              />
-            </div>
-
-            {/* === MÓDULO DE PATROCINADORES === */}
-            <div className="space-y-3 border rounded-lg p-4 bg-green-50/30">
-              <Label className="flex items-center gap-1 text-base font-semibold">
-                <Users className="size-4 text-green-600" /> Módulo de Patrocinadores
-              </Label>
-              <SponsorsLogosEditor
-                value={formData.sponsorsLogos}
-                onChange={(json) => updateField("sponsorsLogos", json)}
-              />
-              <Textarea
-                value={formData.sponsors}
-                onChange={(e) => updateField("sponsors", e.target.value)}
-                placeholder="Información adicional de patrocinadores (texto)"
-                rows={2}
-              />
-            </div>
-          </div>
-        </Card>
+        </FormSection>
       </motion.div>
 
       {/* ─── Datos de Pago del Evento ───────────────────────── */}
-      <motion.div {...fadeUp} transition={{ delay: 0.15 }}>
-        <Card className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-            <Landmark className="size-5 text-red-500" />
-            Datos de Pago y Cajas de Entrega
-          </h2>
+      <motion.div {...fadeUp} transition={{ delay: 0.04 }}>
+        <FormSection
+          id="pago-cajas"
+          title="3 · Datos de pago y cajas de entrega"
+          icon={<Landmark className="size-5 text-red-500" />}
+        >
 
           <div className="space-y-5">
             {/* Cuentas de destino de pago (visibles solo en el Paso 3 del wizard).
-                NOTA: el tamaño de caja de entrega vive en el panel unificado
-                "Dorsales y Cajas" del Módulo y Generador de Categorías, que es
-                donde define también los bloques de dorsales por categoría. */}
+                El panel "Dorsales y Cajas de entrega" vive en esta misma sección:
+                el tamaño de caja define también los bloques de dorsales por
+                categoría (reparte en la pestaña de distancia seleccionada). */}
             <div className="space-y-2">
               <Label className="flex items-center gap-1 text-sm font-semibold">
                 <HandCoins className="size-3.5" /> Cuentas para pagar (Pago Móvil, Zelle, Binance…)
@@ -2752,17 +2477,143 @@ export default function EventFormPage({
                 onChange={(json) => updateField("paymentAccounts", json)}
               />
             </div>
+
+            {/* Selector de pestaña para las cajas (mismo estado que el
+                módulo de categorías: activeCatKey) */}
+            {distances.length > 0 && (
+              <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3">
+                <p className="text-xs font-semibold text-gray-700 mb-2 flex items-center gap-1.5">
+                  <RouteIcon className="size-3.5 text-red-500" />
+                  Cajas y dorsales de la pestaña de distancia:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {distances.map((d) => {
+                    const isActive = activeCatKey === d.key;
+                    return (
+                      <button
+                        key={d.key}
+                        type="button"
+                        onClick={() => setActiveCatKey(d.key)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                          isActive
+                            ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                            : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                        )}
+                      >
+                        {d.label || "(sin nombre)"}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setActiveCatKey("")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                      activeCatKey === ""
+                        ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                    )}
+                  >
+                    General (sin distancia)
+                  </button>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-2">
+                  Los bloques se reparten entre las categorías de la pestaña
+                  seleccionada, siguiendo el orden de la tabla del módulo de
+                  categorías (sección 4).
+                </p>
+              </div>
+            )}
+
+          {/* ── Dorsales y Cajas de entrega — PANEL UNIFICADO ──
+              Un solo control: el tamaño de caja (100 → 1–99, 100–199…;
+              150 → 1–149, 150–299…) define TAMBIÉN el bloque de cada
+              categoría. Con "Empezar en" y un clic se reparten bloques
+              alineados a caja en el orden de la tabla — cada categoría
+              vive en UNA sola caja, sin partir cajas en varios rangos. */}
+          {/* Layout en 2 filas: controles arriba (select + empezar + botón)
+              y la explicación debajo a TODO el ancho — así el texto nunca
+              queda aplastado a la derecha ni sobra espacio vacío. */}
+          <div className="border rounded-lg p-4 bg-emerald-50/40 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <div className="space-y-2 sm:w-72 shrink-0">
+                <Label className="flex items-center gap-1 text-sm font-semibold">
+                  <Hash className="size-3.5" /> Dorsales y Cajas — tamaño de bloque
+                </Label>
+                <Select
+                  value={
+                    bibBoxCustomMode
+                      ? "custom"
+                      : formData.bibBoxSize === "150"
+                        ? "150"
+                        : "100"
+                  }
+                  onValueChange={(v) => {
+                    if (v === "custom") {
+                      setBibBoxCustomMode(true);
+                    } else {
+                      setBibBoxCustomMode(false);
+                      updateField("bibBoxSize", v);
+                    }
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="100">Cajas de 100 (1–99, 100–199…)</SelectItem>
+                    <SelectItem value="150">Cajas de 150 (1–149, 150–299…)</SelectItem>
+                    <SelectItem value="custom">Otro tamaño (número libre)…</SelectItem>
+                  </SelectContent>
+                </Select>
+                {bibBoxCustomMode && (
+                  <Input
+                    type="number"
+                    min="1"
+                    value={formData.bibBoxSize}
+                    onChange={(e) =>
+                      updateField("bibBoxSize", e.target.value.replace(/\D/g, ""))
+                    }
+                    placeholder="Ej. 120"
+                    className="h-9"
+                  />
+                )}
+              </div>
+              <div className="space-y-2 sm:w-28 shrink-0">
+                <Label className="text-xs">Empezar en</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={bibStartFrom}
+                  onChange={(e) => setBibStartFrom(e.target.value)}
+                  className="h-9 font-mono"
+                />
+              </div>
+              <Button
+                type="button"
+                className="gradient-primary text-white border-0 shrink-0"
+                onClick={handleAssignBibBlocks}
+                disabled={categories.length === 0}
+              >
+                <Hash className="size-4" />
+                Asignar automáticamente (bloques limpios)
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Reparte <strong>una caja completa por categoría</strong> en el orden actual de la tabla, sin partir cajas en varios rangos: la columna "Caja kit" siempre muestra una sola caja. La primera caja puede ser parcial si "Empezar en" no es el inicio de una caja. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."}
+            </p>
           </div>
-        </Card>
+          </div>
+        </FormSection>
       </motion.div>
 
-      {/* ─── Smart Category Generator ───────────────────────── */}
-      <motion.div {...fadeUp} transition={{ delay: 0.2 }}>
-        <Card className="p-6">
-          <h2 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-            <Sparkles className="size-5 text-red-500" />
-            Módulo y Generador de Categorías
-          </h2>
+      <motion.div {...fadeUp} transition={{ delay: 0.06 }}>
+        <FormSection
+          id="categorias"
+          title="4 · Módulo generador de categorías"
+          icon={<Sparkles className="size-5 text-red-500" />}
+        >
 
           {/* Selector de pestaña del módulo de categorías: cada distancia
               tiene SUS categorías; "General" = categorías del evento sin
@@ -3158,85 +3009,6 @@ export default function EventFormPage({
                 {bibOverlapError(categories)}
               </p>
             )}
-          </div>
-
-          {/* ── Dorsales y Cajas de entrega — PANEL UNIFICADO ──
-              Un solo control: el tamaño de caja (100 → 1–99, 100–199…;
-              150 → 1–149, 150–299…) define TAMBIÉN el bloque de cada
-              categoría. Con "Empezar en" y un clic se reparten bloques
-              alineados a caja en el orden de la tabla — cada categoría
-              vive en UNA sola caja, sin partir cajas en varios rangos. */}
-          {/* Layout en 2 filas: controles arriba (select + empezar + botón)
-              y la explicación debajo a TODO el ancho — así el texto nunca
-              queda aplastado a la derecha ni sobra espacio vacío. */}
-          <div className="border rounded-lg p-4 bg-emerald-50/40 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-              <div className="space-y-2 sm:w-72 shrink-0">
-                <Label className="flex items-center gap-1 text-sm font-semibold">
-                  <Hash className="size-3.5" /> Dorsales y Cajas — tamaño de bloque
-                </Label>
-                <Select
-                  value={
-                    bibBoxCustomMode
-                      ? "custom"
-                      : formData.bibBoxSize === "150"
-                        ? "150"
-                        : "100"
-                  }
-                  onValueChange={(v) => {
-                    if (v === "custom") {
-                      setBibBoxCustomMode(true);
-                    } else {
-                      setBibBoxCustomMode(false);
-                      updateField("bibBoxSize", v);
-                    }
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="100">Cajas de 100 (1–99, 100–199…)</SelectItem>
-                    <SelectItem value="150">Cajas de 150 (1–149, 150–299…)</SelectItem>
-                    <SelectItem value="custom">Otro tamaño (número libre)…</SelectItem>
-                  </SelectContent>
-                </Select>
-                {bibBoxCustomMode && (
-                  <Input
-                    type="number"
-                    min="1"
-                    value={formData.bibBoxSize}
-                    onChange={(e) =>
-                      updateField("bibBoxSize", e.target.value.replace(/\D/g, ""))
-                    }
-                    placeholder="Ej. 120"
-                    className="h-9"
-                  />
-                )}
-              </div>
-              <div className="space-y-2 sm:w-28 shrink-0">
-                <Label className="text-xs">Empezar en</Label>
-                <Input
-                  type="number"
-                  min="1"
-                  value={bibStartFrom}
-                  onChange={(e) => setBibStartFrom(e.target.value)}
-                  className="h-9 font-mono"
-                />
-              </div>
-              <Button
-                type="button"
-                className="gradient-primary text-white border-0 shrink-0"
-                onClick={handleAssignBibBlocks}
-                disabled={categories.length === 0}
-              >
-                <Hash className="size-4" />
-                Asignar automáticamente (bloques limpios)
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Reparte <strong>una caja completa por categoría</strong> en el orden actual de la tabla, sin partir cajas en varios rangos: la columna "Caja kit" siempre muestra una sola caja. La primera caja puede ser parcial si "Empezar en" no es el inicio de una caja. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."}
-            </p>
           </div>
 
           {/* Special Category Form */}
@@ -3663,7 +3435,299 @@ export default function EventFormPage({
               </p>
             </div>
           )}
-        </Card>
+        </FormSection>
+      </motion.div>
+
+      <motion.div {...fadeUp} transition={{ delay: 0.08 }}>
+        <FormSection
+          id="banners"
+          title="5 · Banners / Media"
+          icon={<ImageIcon className="size-5 text-red-500" />}
+        >
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Imagen Principal del Evento</Label>
+              <FileUpload
+                value={formData.imageUrl}
+                onChange={(base64) => updateField("imageUrl", base64)}
+                accept="image/*"
+                maxSize={5}
+                label="Subir imagen principal"
+                hint="Recomendado: 1920×640px (3:1 horizontal)"
+                aspectRatio="wide"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Banner del Evento</Label>
+              <FileUpload
+                value={formData.bannerImage}
+                onChange={(base64) => updateField("bannerImage", base64)}
+                accept="image/*"
+                maxSize={5}
+                label="Subir banner"
+                hint="Recomendado: 1920×640px (3:1 horizontal)"
+                aspectRatio="wide"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Banner Horizontal (Landing)</Label>
+              <FileUpload
+                value={formData.bannerHorizontalUrl || ""}
+                onChange={(base64) => updateField("bannerHorizontalUrl", base64)}
+                accept="image/*"
+                maxSize={5}
+                label="Subir banner horizontal"
+                hint="Para landing del evento"
+                aspectRatio="wide"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Banner Vertical (Móvil)</Label>
+              <FileUpload
+                value={formData.bannerVerticalUrl || ""}
+                onChange={(base64) => updateField("bannerVerticalUrl", base64)}
+                accept="image/*"
+                maxSize={5}
+                label="Subir banner vertical"
+                hint="Para vista móvil"
+                aspectRatio="tall"
+              />
+            </div>
+          </div>
+        </FormSection>
+      </motion.div>
+
+      <motion.div {...fadeUp} transition={{ delay: 0.1 }}>
+        <FormSection
+          id="kit"
+          title="6 · Configuración del kit"
+          icon={<Shirt className="size-5 text-red-500" />}
+        >
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Opción de Franela</Label>
+              <Select
+                value={formData.hasShirtOption}
+                onValueChange={(v) => updateField("hasShirtOption", v)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="INCLUDED">Incluida</SelectItem>
+                  <SelectItem value="OPTIONAL">Opcional</SelectItem>
+                  <SelectItem value="NONE">Sin Franela</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {formData.hasShirtOption === "OPTIONAL" && (
+              <div className="space-y-2">
+                <Label htmlFor="shirtPrice">Precio Franela (USD)</Label>
+                <Input
+                  id="shirtPrice"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={formData.shirtPrice}
+                  onChange={(e) => updateField("shirtPrice", e.target.value)}
+                  placeholder="5.00"
+                />
+              </div>
+            )}
+
+            {/* ¿El evento incluye Maillot / Jersey? (Ajuste FIT) */}
+            <div className="space-y-2">
+              <Label className="flex items-center gap-1">
+                ¿El evento incluye Maillot / Jersey (Ajuste FIT)?
+              </Label>
+              <Select
+                value={formData.includesJersey ? "si" : "no"}
+                onValueChange={(v) =>
+                  updateField("includesJersey", v === "si")
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="si">Sí — incluye maillot/jersey</SelectItem>
+                  <SelectItem value="no">No</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {formData.includesJersey && (
+              <div className="md:col-span-2 border rounded-lg p-3 bg-indigo-50/50 text-xs text-indigo-900 flex items-start gap-2">
+                <Shirt className="size-4 shrink-0 mt-0.5 text-indigo-600" />
+                <p>
+                  Al guardar, el evento mostrará automáticamente la{" "}
+                  <strong>guía ilustrada de tallas del Jersey (Ajuste FIT)</strong>{" "}
+                  con las tablas de medidas para Hombre y Mujer (Pecho y Largo de
+                  talle, XS a 3XL) y los pasos de medición — tanto en la página
+                  pública del evento como en el paso de inscripción, donde el
+                  corredor podrá elegir su talla. Sube abajo la foto oficial del
+                  jersey para acompañar la guía.
+                </p>
+              </div>
+            )}
+
+            {/* Foto oficial de la franela/jersey */}
+            <div className="space-y-2 md:col-span-2">
+              <Label>Foto Oficial de la Franela / Jersey</Label>
+              <FileUpload
+                value={formData.shirtImage}
+                onChange={(base64) => updateField("shirtImage", base64)}
+                accept="image/*"
+                maxSize={5}
+                label="Subir foto de la franela"
+                hint="Recomendado: 600×800px (3:4 retrato) o 800×800px (1:1 cuadrada)"
+                aspectRatio="square"
+              />
+            </div>
+
+            {/* Contenido detallado del kit */}
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="kitInfoDetails">Contenido del Kit</Label>
+              <Textarea
+                id="kitInfoDetails"
+                value={formData.kitInfoDetails}
+                onChange={(e) => updateField("kitInfoDetails", e.target.value)}
+                placeholder="Detalle qué incluye el kit: medalla, número, chip de cronometraje, hidratación, etc."
+                rows={4}
+              />
+            </div>
+            {/* Info del Kit (resumen) — campo legacy conservado */}
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="kitInfo" className="flex items-center gap-1">
+                <Package className="size-3" /> Info del Kit (resumen)
+              </Label>
+              <Textarea
+                id="kitInfo"
+                value={formData.kitInfo}
+                onChange={(e) => updateField("kitInfo", e.target.value)}
+                placeholder="Resumen breve del kit"
+                rows={2}
+              />
+            </div>
+          </div>
+        </FormSection>
+      </motion.div>
+
+      {/* ─── 7 · Información del evento (acordeón) ──────────── */}
+      <motion.div {...fadeUp} transition={{ delay: 0.12 }}>
+        <FormSection
+          id="info-evento"
+          title="7 · Información del evento"
+          icon={<Trophy className="size-5 text-red-500" />}
+        >
+          <div className="space-y-6">
+            <div className="space-y-2">
+              <Label htmlFor="organizer">Organizador</Label>
+              <Input
+                id="organizer"
+                value={formData.organizer}
+                onChange={(e) => updateField("organizer", e.target.value)}
+                placeholder="Nombre del organizador"
+              />
+            </div>
+
+            {/* Description */}
+            <div className="space-y-2">
+              <Label htmlFor="description">Descripción</Label>
+              <Textarea
+                id="description"
+                value={formData.description}
+                onChange={(e) => updateField("description", e.target.value)}
+                placeholder="Describe el evento..."
+                rows={3}
+              />
+            </div>
+
+            {/* === MÓDULO DE PREMIOS === */}
+            <div className="space-y-3 border rounded-lg p-4 bg-amber-50/30">
+              <Label className="flex items-center gap-1 text-base font-semibold">
+                <Trophy className="size-4 text-amber-600" /> Módulo de Premios
+              </Label>
+              <Textarea
+                value={formData.prizes}
+                onChange={(e) => updateField("prizes", e.target.value)}
+                placeholder="Describe los premios por categoría: 1er lugar $500, 2do lugar $300, etc."
+                rows={4}
+              />
+              <div>
+                <Label className="text-sm">Imágenes explicativas / Afiches de premios</Label>
+                <MultiImageUpload
+                  value={formData.prizesImages}
+                  onChange={(json) => updateField("prizesImages", json)}
+                  hint="Sube afiches o imágenes explicativas de los premios"
+                />
+              </div>
+            </div>
+          </div>
+        </FormSection>
+      </motion.div>
+
+      {/* ─── 8 · Reglamento (acordeón) ──────────────────────── */}
+      <motion.div {...fadeUp} transition={{ delay: 0.14 }}>
+        <FormSection
+          id="reglamento"
+          title="8 · Reglamento"
+          icon={<FileText className="size-5 text-red-500" />}
+        >
+            {/* === MÓDULO DE REGLAS / REGLAMENTO === */}
+            <div className="space-y-3 border rounded-lg p-4 bg-blue-50/30">
+              <Label className="flex items-center gap-1 text-base font-semibold">
+                <FileText className="size-4 text-blue-600" /> Módulo de Reglas / Reglamento
+              </Label>
+              <Textarea
+                value={formData.rules}
+                onChange={(e) => updateField("rules", e.target.value)}
+                placeholder="Escribe las reglas principales del evento o un resumen del reglamento"
+                rows={4}
+              />
+              <div>
+                <Label className="text-sm">Reglamento completo (PDF o imagen)</Label>
+                <FileUpload
+                  value={formData.rulesFile}
+                  onChange={(base64) => updateField("rulesFile", base64)}
+                  accept=".pdf,image/*"
+                  maxSize={10}
+                  label="Subir reglamento (PDF o imagen)"
+                  hint="Archivo descargable visible para los participantes"
+                  aspectRatio="auto"
+                />
+              </div>
+            </div>
+        </FormSection>
+      </motion.div>
+
+      {/* ─── 9 · Patrocinantes (acordeón) ──────────────────── */}
+      <motion.div {...fadeUp} transition={{ delay: 0.16 }}>
+        <FormSection
+          id="patrocinantes"
+          title="9 · Patrocinantes"
+          icon={<Users className="size-5 text-red-500" />}
+        >
+            {/* === MÓDULO DE PATROCINADORES === */}
+            <div className="space-y-3 border rounded-lg p-4 bg-green-50/30">
+              <Label className="flex items-center gap-1 text-base font-semibold">
+                <Users className="size-4 text-green-600" /> Módulo de Patrocinadores
+              </Label>
+              <SponsorsLogosEditor
+                value={formData.sponsorsLogos}
+                onChange={(json) => updateField("sponsorsLogos", json)}
+              />
+              <Textarea
+                value={formData.sponsors}
+                onChange={(e) => updateField("sponsors", e.target.value)}
+                placeholder="Información adicional de patrocinadores (texto)"
+                rows={2}
+              />
+            </div>
+        </FormSection>
       </motion.div>
 
       {/* ─── Save Button ────────────────────────────────────── */}
@@ -3693,6 +3757,57 @@ export default function EventFormPage({
         </Button>
       </div>
     </div>
+  );
+}
+
+// ============================================================
+// FormSection — acordeón desplegable del editor de eventos.
+// Solo presentación: al colapsar el contenido queda MONTADO (atributo
+// hidden), así no se pierde ningún estado interno (borradores de
+// archivos, pestañas, formularios) y la lógica de guardado es la misma.
+// ============================================================
+function FormSection({
+  id,
+  title,
+  icon,
+  defaultOpen = false,
+  children,
+}: {
+  id: string;
+  title: string;
+  icon: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <Card className="overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={`form-section-${id}`}
+        className="w-full flex items-center justify-between gap-3 px-6 py-4 text-left hover:bg-muted/50 transition-colors"
+      >
+        <span className="text-lg font-semibold text-foreground flex items-center gap-2">
+          {icon}
+          {title}
+        </span>
+        <ChevronDown
+          className={cn(
+            "size-5 text-muted-foreground shrink-0 transition-transform",
+            open && "rotate-180"
+          )}
+        />
+      </button>
+      <div
+        id={`form-section-${id}`}
+        hidden={!open}
+        className="px-6 pb-6 border-t"
+      >
+        {children}
+      </div>
+    </Card>
   );
 }
 

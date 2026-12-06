@@ -64,6 +64,32 @@ FK activadas contra réplica del estado real — test `scripts/test-limpieza-v4.
   para seguir probando desde cero). Eventos/distancias/categorías/BcvRate
   NUNCA se tocan.
 
+## Bloque 2 · Panel admin con acordeones (CERRADO 2026-12-06)
+
+El editor de eventos (`EventFormPage.tsx`) quedó organizado en **9 acordeones
+desplegables en este orden exacto** (solo presentación: campos, handlers y
+lógica de guardado intactos; el contenido colapsado permanece montado con
+`hidden` para no perder estado interno):
+
+1. Editar evento (abierto por defecto)
+2. Distancias del evento — **libres, sin listas ni rangos cerrados** (500 m = 0.5 km, 1 km, 2 km, 5 km…)
+3. Datos de pago y cajas de entrega — **incluye el panel "Dorsales y Cajas"**
+   (movido desde el módulo de categorías; con selector de pestaña de distancia
+   sincronizado al mismo estado `activeCatKey`)
+4. Módulo generador de categorías (solo categorías/plantillas)
+5. Banners / Media
+6. Configuración del kit (incluye el campo legacy "Info del Kit (resumen)")
+7. Información del evento (organizador + descripción + módulo de premios)
+8. Reglamento (texto + PDF/imagen)
+9. Patrocinantes (logos + texto)
+
+Acordeón = componente local `FormSection` (Card + botón con chevron +
+`aria-expanded`; contenido siempre montado). Verificado en navegador local:
+orden exacto, abrir/cerrar, distancia libre "500 m" con km 0.5 aceptada,
+guardado del evento OK (redirect a /admin/eventos) y 0 errores de consola.
+`tsc` mantiene el baseline de **9 errores**. No se tocaron formulario público,
+panel de eventos/inscripciones ni correos.
+
 ## Herramientas de mantenimiento (en `scripts/`)
 
 - `limpieza-produccion.sql` — limpieza v4 FINAL de la BD producción en orden
