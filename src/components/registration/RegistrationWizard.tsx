@@ -200,6 +200,7 @@ interface RegFormData {
   partnerEmail: string;
   partnerTelefono: string;
   partnerShirtSize: string;
+  partnerJerseySize: string; // "" = no desea maillot (declinable en el Paso 2)
 }
 
 interface RegistrationWizardProps {
@@ -231,6 +232,18 @@ const GENDERS = [
   { value: "M", label: "Masculino" },
   { value: "F", label: "Femenino" },
 ];
+
+/**
+ * Categorías de dupla/pareja: se detectan por NOMBRE de la categoría
+ * (ej. "Dupla Mixta", "Dupla Familiar", "Pareja Elite"). En modalidad dupla
+ * el formulario SOLO ofrece estas categorías y las deja ELEGIR — jamás
+ * asigna categorías individuales (ej. "Organismos de Seguridad del Estado").
+ */
+const DUPLA_CATEGORY_RE = /dupla|pareja/i;
+
+function isDuplaCategoryName(name: string): boolean {
+  return DUPLA_CATEGORY_RE.test(name);
+}
 
 const PAYMENT_ICONS: Record<string, LucideIcon> = {
   transferencia: Banknote,
@@ -272,6 +285,7 @@ const EMPTY_FORM: RegFormData = {
   partnerEmail: "",
   partnerTelefono: "",
   partnerShirtSize: "",
+  partnerJerseySize: "",
 };
 
 /** Comprobante completo que muestra la pantalla de éxito */
@@ -637,6 +651,7 @@ export function RegistrationWizard({
         partnerEmail: "",
         partnerTelefono: "",
         partnerShirtSize: "",
+        partnerJerseySize: "",
       }));
       setPartnerLookupInfo(null);
       lastPartnerLookupCedula.current = "";
@@ -645,6 +660,24 @@ export function RegistrationWizard({
       // Discapacidad (incompatible con el flujo de dupla)
       setFormData((d) => ({ ...d, discapacidad: false }));
     }
+  };
+
+  /**
+   * Selector ÚNICO de modalidad (Paso 1): fusiona "¿Para quién es esta
+   * inscripción?" y la antigua "Modalidad" en 3 opciones — Para mí
+   * (Individual), Para otra persona (Individual) y Dupla / Pareja (2
+   * integrantes).
+   */
+  const handleModalityChange = (val: "self" | "other" | "dupla") => {
+    if (val === "dupla") {
+      // De individual a dupla: conserva los datos del titular ya cargados,
+      // limpia los del integrante 2 y desactiva la casilla Discapacidad.
+      handleDuplaModeChange(true);
+      return;
+    }
+    // A individual (para mí / para otra persona): reset completo del
+    // formulario y dupla desactivada.
+    handleRegistrationTypeChange(val);
   };
 
   // ─── Computed ──────────────────────────────────────────────
@@ -711,7 +744,7 @@ export function RegistrationWizard({
    * eliminó la fila, una categoría sintética evita bloquear la inscripción
    * (el servidor la marca como Discapacidad sin categoría enlazada).
    */
-  const categoriesForDistance = useMemo(() => {
+  const baseCategoryPool = useMemo(() => {
     if (eventDistances.length === 0) {
       return poolForRunner(categories, formData.discapacidad);
     }
@@ -755,6 +788,17 @@ export function RegistrationWizard({
       },
     ];
   }, [categories, eventDistances, formData.distanceId, formData.discapacidad, event.price]);
+
+  // ── Modalidad Dupla: SOLO categorías de dupla/pareja del evento ──
+  // El pool se filtra por NOMBRE ("Dupla", "Pareja") y la categoría la ELIGE
+  // el corredor del listado — nunca se ofrecen categorías individuales.
+  const categoriesForDistance = useMemo(
+    () =>
+      duplaMode
+        ? baseCategoryPool.filter((c) => isDuplaCategoryName(c.name))
+        : baseCategoryPool,
+    [baseCategoryPool, duplaMode]
+  );
 
   const selectedCategory = useMemo(() => {
     const pool = categoriesForDistance;
@@ -879,7 +923,10 @@ export function RegistrationWizard({
   // ─── Categoría: asignación automática y bloqueada ────────────────
   // Al cambiar la fecha de nacimiento o el género, el sistema recalcula y
   // reasigna solo la categoría que corresponde. El atleta NO la elige.
+  // EXCEPCIÓN — Dupla: la categoría de dupla la ELIGE el corredor del
+  // listado (Dupla Mixta, Dupla Familiar…), sin auto-asignación.
   useEffect(() => {
+    if (duplaMode) return;
     if (!calculatedAge || !formData.genero) return;
     if (eligibleCategories.length === 0) return;
     // Preferir género exacto y el rango de edad más estrecho que contenga la edad
@@ -893,7 +940,18 @@ export function RegistrationWizard({
     if (best && best.id !== formData.categoryId) {
       update("categoryId", best.id);
     }
-  }, [calculatedAge, formData.genero, formData.categoryId, eligibleCategories, update]);
+  }, [calculatedAge, formData.genero, formData.categoryId, eligibleCategories, duplaMode, update]);
+
+  // Dupla: si la categoría elegida deja de existir en el pool (cambio de
+  // pestaña de distancia, o el organizador quitó la dupla), se limpia para
+  // que el corredor elija otra del listado vigente.
+  useEffect(() => {
+    if (!duplaMode || !formData.categoryId) return;
+    if (!categoriesForDistance.some((c) => c.id === formData.categoryId)) {
+      update("categoryId", "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [duplaMode, categoriesForDistance, formData.categoryId]);
 
   const participantName = useMemo(() => {
     const n = formData.nombres.trim();
@@ -979,12 +1037,17 @@ export function RegistrationWizard({
       )
         newErrors.clubOtro = "Especifica el nombre del club";
       if (!formData.categoryId)
-        newErrors.categoryId =
-          "No se pudo asignar una categoría automáticamente — verifica tu fecha de nacimiento y género";
-      if (showShirtSection && !formData.shirtSize)
+        newErrors.categoryId = duplaMode
+          ? "Selecciona la categoría de la dupla — solo se listan las categorías para 2 integrantes"
+          : "No se pudo asignar una categoría automáticamente — verifica tu fecha de nacimiento y género";
+      // Franela Opcional: "No deseo franela ($0)" es una respuesta válida
+      // (sin talla elegida = sin cargo). Incluida/Sin opción: talla requerida.
+      if (
+        showShirtSection &&
+        !formData.shirtSize &&
+        event.hasShirtOption !== "OPTIONAL"
+      )
         newErrors.shirtSize = "Selecciona una talla";
-      if (event.includesJersey && !formData.jerseySize)
-        newErrors.jerseySize = "Selecciona la talla de tu maillot/jersey";
     }
 
     if (step === 3) {
@@ -1072,6 +1135,7 @@ export function RegistrationWizard({
               email: formData.email.trim(),
               phone: formData.telefono.trim(),
               shirtSize: showShirtSection ? formData.shirtSize : "",
+              jerseySize: event.includesJersey ? formData.jerseySize : "",
             },
             partner: {
               firstName: formData.partnerNombres.trim(),
@@ -1085,6 +1149,7 @@ export function RegistrationWizard({
               email: formData.partnerEmail.trim(),
               phone: formData.partnerTelefono.trim(),
               shirtSize: showShirtSection ? formData.partnerShirtSize : "",
+              jerseySize: event.includesJersey ? formData.partnerJerseySize : "",
             },
             category: selectedCategory?.name || "",
             distanceId: formData.distanceId || undefined,
@@ -1691,9 +1756,8 @@ export function RegistrationWizard({
                         errors,
                         update,
                         handleCedulaChange,
-                        handleRegistrationTypeChange,
+                        onModalityChange: handleModalityChange,
                         duplaMode,
-                        onDuplaModeChange: handleDuplaModeChange,
                         partnerAge,
                         partnerBirthDateIssue,
                         partnerLookupInfo,
@@ -1705,6 +1769,7 @@ export function RegistrationWizard({
                         errors,
                         update,
                         selectedCategory,
+                        categoryPool: categoriesForDistance,
                         selectedDistance,
                         calculatedAge,
                         showShirtSection,
@@ -1912,10 +1977,10 @@ interface Step1Props {
   errors: Partial<Record<keyof RegFormData | "waiverAccepted", string>>;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   handleCedulaChange: (value: string) => void;
-  handleRegistrationTypeChange: (val: "self" | "other") => void;
+  /** Selector ÚNICO de modalidad: self · other · dupla */
+  onModalityChange: (v: "self" | "other" | "dupla") => void;
   /** Modalidad dupla (2 integrantes que compiten juntos) */
   duplaMode: boolean;
-  onDuplaModeChange: (v: boolean) => void;
   /** Integrante 2: edad en vivo + diagnóstico de fecha + lookup */
   partnerAge: number | null;
   partnerBirthDateIssue: string | null;
@@ -1931,16 +1996,13 @@ function renderStep1({
   errors,
   update,
   handleCedulaChange,
-  handleRegistrationTypeChange,
+  onModalityChange,
   duplaMode,
-  onDuplaModeChange,
   partnerAge,
   partnerBirthDateIssue,
   partnerLookupInfo,
   handlePartnerCedulaChange,
 }: Step1Props) {
-  const selfMode = formData.registrationType === "self";
-
   // ── Inicio limpio: primero la CÉDULA ──
   // El formulario NO despliega los datos personales hasta que hay una cédula
   // escrita (≥ 4 dígitos) o el perfil ya vino cargado (sesión / lookup).
@@ -1950,20 +2012,24 @@ function renderStep1({
 
   return (
     <div className="space-y-6">
-      {/* Registration type */}
+      {/* ── Modalidad de inscripción (selector ÚNICO fusionado) ──
+          Fusiona el antiguo "¿Para quién es esta inscripción?" y
+          "Modalidad" en UN solo selector de 3 opciones. */}
       <div>
         <Label className="mb-2 block text-sm font-semibold text-gray-700">
-          ¿Para quién es esta inscripción?
+          Modalidad de inscripción
         </Label>
         <RadioGroup
-          value={formData.registrationType}
-          onValueChange={(v) => handleRegistrationTypeChange(v as "self" | "other")}
-          className="grid gap-3 sm:grid-cols-2"
+          value={duplaMode ? "dupla" : formData.registrationType}
+          onValueChange={(v) =>
+            onModalityChange(v as "self" | "other" | "dupla")
+          }
+          className="grid gap-3 sm:grid-cols-3"
         >
           <label
             htmlFor="reg-self"
             className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
-              selfMode
+              !duplaMode && formData.registrationType === "self"
                 ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
                 : "border-gray-200 bg-white hover:border-gray-300"
             }`}
@@ -1973,6 +2039,9 @@ function renderStep1({
               <div className="flex items-center gap-2">
                 <User className="size-4 text-red-600" />
                 <span className="font-semibold text-gray-900">Para mí</span>
+                <span className="text-[10px] font-semibold uppercase text-gray-400">
+                  Individual
+                </span>
               </div>
               <p className="mt-1 text-xs text-gray-500">
                 Cargaré automáticamente los datos de tu perfil.
@@ -1983,7 +2052,7 @@ function renderStep1({
           <label
             htmlFor="reg-other"
             className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
-              !selfMode
+              !duplaMode && formData.registrationType === "other"
                 ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
                 : "border-gray-200 bg-white hover:border-gray-300"
             }`}
@@ -1995,9 +2064,38 @@ function renderStep1({
                 <span className="font-semibold text-gray-900">
                   Para otra persona
                 </span>
+                <span className="text-[10px] font-semibold uppercase text-gray-400">
+                  Individual
+                </span>
               </div>
               <p className="mt-1 text-xs text-gray-500">
                 Completa manualmente los datos del participante.
+              </p>
+            </div>
+          </label>
+
+          <label
+            htmlFor="reg-dupla"
+            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
+              duplaMode
+                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
+                : "border-gray-200 bg-white hover:border-gray-300"
+            }`}
+          >
+            <RadioGroupItem value="dupla" id="reg-dupla" className="mt-0.5" />
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <Users className="size-4 text-red-600" />
+                <span className="font-semibold text-gray-900">
+                  Dupla / Pareja
+                </span>
+                <span className="text-[10px] font-semibold uppercase text-gray-400">
+                  2 integrantes
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-gray-500">
+                Categoría compartida, cobro por persona y UN dorsal para cada
+                integrante (pago único para el par).
               </p>
             </div>
           </label>
@@ -2016,61 +2114,6 @@ function renderStep1({
             </p>
           </div>
         )}
-      </div>
-
-      {/* ── Modalidad: Individual o Dupla ── */}
-      <div>
-        <Label className="mb-2 block text-sm font-semibold text-gray-700">
-          Modalidad de inscripción
-        </Label>
-        <RadioGroup
-          value={duplaMode ? "dupla" : "individual"}
-          onValueChange={(v) => onDuplaModeChange(v === "dupla")}
-          className="grid gap-3 sm:grid-cols-2"
-        >
-          <label
-            htmlFor="mod-individual"
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
-              !duplaMode
-                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
-                : "border-gray-200 bg-white hover:border-gray-300"
-            }`}
-          >
-            <RadioGroupItem value="individual" id="mod-individual" className="mt-0.5" />
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <User className="size-4 text-red-600" />
-                <span className="font-semibold text-gray-900">Individual</span>
-              </div>
-              <p className="mt-1 text-xs text-gray-500">
-                Un solo participante con su propio dorsal.
-              </p>
-            </div>
-          </label>
-
-          <label
-            htmlFor="mod-dupla"
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
-              duplaMode
-                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
-                : "border-gray-200 bg-white hover:border-gray-300"
-            }`}
-          >
-            <RadioGroupItem value="dupla" id="mod-dupla" className="mt-0.5" />
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <Users className="size-4 text-red-600" />
-                <span className="font-semibold text-gray-900">
-                  Dupla / Pareja (2 integrantes)
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-gray-500">
-                Compite en pareja: categoría compartida, cobro por persona y UN
-                dorsal para cada integrante (pago único para el par).
-              </p>
-            </div>
-          </label>
-        </RadioGroup>
       </div>
 
       <Separator />
@@ -2545,6 +2588,8 @@ interface Step2Props {
   errors: Partial<Record<keyof RegFormData | "waiverAccepted", string>>;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   selectedCategory: RegCategory | null;
+  /** Pool vigente de categorías de la pestaña (en dupla: SOLO categorías de dupla) */
+  categoryPool: RegCategory[];
   /** Distancia elegida (muestra la casilla Discapacidad si la tiene habilitada) */
   selectedDistance?: RegDistance | null;
   calculatedAge: number | null;
@@ -2565,6 +2610,7 @@ function renderStep2({
   errors,
   update,
   selectedCategory,
+  categoryPool,
   selectedDistance,
   calculatedAge,
   showShirtSection,
@@ -2577,9 +2623,10 @@ function renderStep2({
   const showClubOtro = formData.club === CLUB_OPCIONES_ESPECIALES[0];
   const dists = event.distances || [];
   // Discapacidad (Task B): la casilla SOLO aparece en distancias que la tienen
-  // habilitada. Con la casilla marcada, la categoría asignada es la Discapacidad
-  // de esa pestaña y la edad/fecha de nacimiento reales se conservan.
-  const discapacidadAvailable = selectedDistance?.discapacidad === true;
+  // habilitada y SOLO en modalidad individual (en dupla se listan solo
+  // categorías de dupla).
+  const discapacidadAvailable =
+    !duplaMode && selectedDistance?.discapacidad === true;
   const isDiscapacidadCategory = formData.discapacidad && discapacidadAvailable;
 
   return (
@@ -2785,15 +2832,17 @@ function renderStep2({
 
       <Separator />
 
-      {/* Categoría asignada automáticamente (no se elige) */}
+      {/* Categoría: dupla = se ELIGE del listado de duplas · individual = automática */}
       <div>
         <div className="mb-3">
           <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-            <Trophy className="size-4 text-red-600" /> Tu categoría
+            <Trophy className="size-4 text-red-600" />{" "}
+            {duplaMode ? "Categoría de la dupla" : "Tu categoría"}
           </h3>
           <p className="text-xs text-gray-500">
-            Se asigna automáticamente según tu fecha de nacimiento y género —
-            no necesitas elegirla.
+            {duplaMode
+              ? "Elige la categoría para 2 integrantes — solo se listan las categorías de dupla/pareja del evento (ej. Dupla Mixta, Dupla Familiar)."
+              : "Se asigna automáticamente según tu fecha de nacimiento y género — no necesitas elegirla."}
           </p>
         </div>
 
@@ -2823,22 +2872,100 @@ function renderStep2({
           </label>
         )}
 
-        {/* ── DUPLA: la categoría es compartida por los 2 integrantes ── */}
-        {duplaMode && calculatedAge !== null && (
-          <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs text-blue-800">
-            <p className="font-semibold">
-              Modalidad dupla — la categoría es COMPARTIDA
-            </p>
-            <p className="mt-0.5 leading-relaxed">
-              Se asigna una categoría compatible con AMBOS integrantes (edad del
-              titular: {calculatedAge} años{partnerAge !== null ? ` · edad del
-              integrante 2: ${partnerAge} años` : " — falta la fecha del integrante 2 en el Paso 1"}).
-              Cada uno recibirá su propio dorsal al aprobar el pago.
-            </p>
-          </div>
-        )}
+        {/* ── DUPLA: la categoría SE ELIGE — solo categorías de dupla/pareja.
+            Nunca se ofrecen categorías individuales a una dupla. ── */}
+        {duplaMode &&
+          (categoryPool.length === 0 ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-6 text-center">
+              <AlertCircle className="mx-auto size-6 text-amber-500" />
+              <p className="mt-2 text-sm font-semibold text-amber-800">
+                Este evento no tiene categorías de dupla configuradas
+              </p>
+              <p className="mt-1 text-xs text-amber-700">
+                El organizador debe crear categorías de dupla (ej. “Dupla Mixta”,
+                “Dupla Familiar”) para inscribir 2 integrantes. Las categorías
+                individuales nunca se asignan a una dupla.
+              </p>
+            </div>
+          ) : (
+            <div className="mb-4">
+              <div className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs text-blue-800">
+                <p className="font-semibold">
+                  Modalidad dupla — la categoría es COMPARTIDA y se ELIGE aquí
+                </p>
+                <p className="mt-0.5 leading-relaxed">
+                  {calculatedAge !== null
+                    ? `Edad del titular: ${calculatedAge} años${
+                        partnerAge !== null
+                          ? ` · edad del integrante 2: ${partnerAge} años`
+                          : " · falta la fecha del integrante 2 en el Paso 1"
+                      }. `
+                    : ""}
+                  Precio por persona — se cobra 2× en el Paso 3.
+                </p>
+              </div>
+              <RadioGroup
+                value={formData.categoryId}
+                onValueChange={(v) => update("categoryId", v)}
+                className="grid gap-3 sm:grid-cols-2"
+              >
+                {categoryPool.map((c) => {
+                  const isSelected = formData.categoryId === c.id;
+                  return (
+                    <label
+                      key={c.id}
+                      htmlFor={`dupla-cat-${c.id}`}
+                      className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-4 transition-all ${
+                        isSelected
+                          ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
+                          : "border-gray-200 bg-white hover:border-gray-300"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <RadioGroupItem
+                            value={c.id}
+                            id={`dupla-cat-${c.id}`}
+                            className="mt-0.5"
+                          />
+                          <span className="font-semibold text-gray-900">
+                            {c.name}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6 text-xs text-gray-500">
+                          <span className="flex items-center gap-1">
+                            <User className="size-3" />
+                            {c.gender === "M"
+                              ? "Varones"
+                              : c.gender === "F"
+                              ? "Damas"
+                              : "Mixto"}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Calendar className="size-3" />
+                            {c.minAge}
+                            {c.maxAge && c.maxAge < 100 ? `–${c.maxAge}` : "+"}{" "}
+                            años
+                          </span>
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-base font-bold text-red-600">
+                          {currency === "EUR" ? "€" : "$"}
+                          {c.price.toFixed(2)}
+                        </p>
+                        <p className="text-[10px] uppercase text-gray-400">
+                          {currency}
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </RadioGroup>
+            </div>
+          ))}
 
-        {calculatedAge === null ? (
+        {!duplaMode && (calculatedAge === null ? (
           <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center">
             <Info className="mx-auto size-6 text-gray-400" />
             <p className="mt-2 text-sm font-medium text-gray-600">
@@ -2918,13 +3045,13 @@ function renderStep2({
               </div>
             </div>
           </div>
-        )}
+        ))}
         <FieldError message={errors.categoryId} />
       </div>
 
       <Separator />
 
-      {/* Talla de franela */}
+      {/* Talla de franela — con "No deseo franela ($0)" cuando es Opcional */}
       {showShirtSection && (
         <div>
           <div className="mb-3 flex items-center gap-2">
@@ -2939,44 +3066,18 @@ function renderStep2({
                 {event.hasShirtOption === "INCLUDED"
                   ? "Incluida en el kit del evento."
                   : event.hasShirtOption === "OPTIONAL"
-                  ? `Opcional — costo adicional ${currency === "EUR" ? "€" : "$"}${(event.shirtPrice ?? 0).toFixed(2)} ${currency}.`
+                  ? `Opcional — costo adicional ${currency === "EUR" ? "€" : "$"}${(event.shirtPrice ?? 0).toFixed(2)} ${currency} por integrante. Si no la deseas, pulsa “No deseo franela” ($0).`
                   : "Selecciona tu talla."}
               </p>
             </div>
           </div>
 
-          <RadioGroup
+          <ShirtSizeButtons
             value={formData.shirtSize}
-            onValueChange={(v) => update("shirtSize", v)}
-            className="grid grid-cols-3 gap-2 sm:grid-cols-6"
-          >
-            {TALLAS_FRANELA.map((t) => {
-              const isSelected = formData.shirtSize === t.value;
-              return (
-                <label
-                  key={t.value}
-                  htmlFor={`shirt-${t.value}`}
-                  className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
-                    isSelected
-                      ? "border-red-500 bg-red-50 ring-2 ring-red-100"
-                      : "border-gray-200 bg-white hover:border-gray-300"
-                  }`}
-                >
-                  <RadioGroupItem
-                    value={t.value}
-                    id={`shirt-${t.value}`}
-                    className="sr-only"
-                  />
-                  <span className="text-sm font-bold text-gray-900">
-                    {t.value}
-                  </span>
-                  <span className="text-[10px] text-gray-400">
-                    {t.label.split("—")[1]?.trim()}
-                  </span>
-                </label>
-              );
-            })}
-          </RadioGroup>
+            onChange={(v) => update("shirtSize", v)}
+            optional={event.hasShirtOption === "OPTIONAL"}
+            idPrefix="shirt"
+          />
           <FieldError message={errors.shirtSize} />
 
           {/* ── DUPLA: talla de franela del integrante 2 (cobro propio) ── */}
@@ -2986,44 +3087,19 @@ function renderStep2({
                 <Shirt className="mr-1.5 inline size-4 text-red-600" />
                 Talla de franela del integrante 2
               </p>
-              <RadioGroup
+              <ShirtSizeButtons
                 value={formData.partnerShirtSize}
-                onValueChange={(v) => update("partnerShirtSize", v)}
-                className="grid grid-cols-3 gap-2 sm:grid-cols-6"
-              >
-                {TALLAS_FRANELA.map((t) => {
-                  const isSelected = formData.partnerShirtSize === t.value;
-                  return (
-                    <label
-                      key={`p-${t.value}`}
-                      htmlFor={`pshirt-${t.value}`}
-                      className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
-                        isSelected
-                          ? "border-red-500 bg-red-50 ring-2 ring-red-100"
-                          : "border-gray-200 bg-white hover:border-gray-300"
-                      }`}
-                    >
-                      <RadioGroupItem
-                        value={t.value}
-                        id={`pshirt-${t.value}`}
-                        className="sr-only"
-                      />
-                      <span className="text-sm font-bold text-gray-900">
-                        {t.value}
-                      </span>
-                      <span className="text-[10px] text-gray-400">
-                        {t.label.split("—")[1]?.trim()}
-                      </span>
-                    </label>
-                  );
-                })}
-              </RadioGroup>
+                onChange={(v) => update("partnerShirtSize", v)}
+                optional={event.hasShirtOption === "OPTIONAL"}
+                idPrefix="pshirt"
+              />
             </div>
           )}
         </div>
       )}
 
-      {/* Talla del Maillot / Jersey (Ajuste FIT) + guía ilustrada */}
+      {/* Talla del Maillot / Jersey (Ajuste FIT) + guía ilustrada —
+          con "No deseo maillot ($0)" cuando el evento lo marca en el kit */}
       {event.includesJersey && (
         <div>
           <div className="mb-3 flex items-center gap-2">
@@ -3036,33 +3112,163 @@ function renderStep2({
               </h3>
               <p className="text-xs text-gray-500">
                 Corte deportivo ceñido. Consulta la guía de tallas antes de
-                elegir — Hombre y Mujer, XS a 3XL.
+                elegir — Hombre y Mujer, XS a 3XL. Si no lo deseas, pulsa “No
+                deseo maillot” ($0).
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Select
-              value={formData.jerseySize || ""}
-              onValueChange={(v) => update("jerseySize", v)}
-            >
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="Seleccionar talla" />
-              </SelectTrigger>
-              <SelectContent>
-                {["XS", "S", "M", "L", "XL", "2XL", "3XL"].map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <JerseySizeButtons
+              value={formData.jerseySize}
+              onChange={(v) => update("jerseySize", v)}
+              idPrefix="jersey"
+            />
             <JerseyGuideDialog />
           </div>
           <FieldError message={errors.jerseySize} />
+
+          {/* ── DUPLA: talla de maillot del integrante 2 ── */}
+          {duplaMode && (
+            <div className="mt-5 rounded-lg border border-indigo-200 bg-indigo-50/40 p-4">
+              <p className="mb-3 text-sm font-bold text-gray-900">
+                <Shirt className="mr-1.5 inline size-4 text-indigo-600" />
+                Talla de maillot del integrante 2
+              </p>
+              <JerseySizeButtons
+                value={formData.partnerJerseySize}
+                onChange={(v) => update("partnerJerseySize", v)}
+                idPrefix="pjersey"
+              />
+            </div>
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Botones de talla de franela: XS–XXL. Cuando la franela es OPCIONAL en el
+ * módulo 6 · Configuración del kit, ANTES de las tallas aparece el botón
+ * “No deseo franela ($0)” (seleccionado por defecto): solo se suma el precio
+ * adicional si el corredor elige una talla.
+ */
+function ShirtSizeButtons({
+  value,
+  onChange,
+  optional,
+  idPrefix,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  optional: boolean;
+  idPrefix: string;
+}) {
+  return (
+    <RadioGroup
+      value={value || (optional ? "NONE" : "")}
+      onValueChange={(v) => onChange(v === "NONE" ? "" : v)}
+      className="grid grid-cols-3 gap-2 sm:grid-cols-7"
+    >
+      {optional && (
+        <label
+          htmlFor={`${idPrefix}-none`}
+          className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
+            (value || "NONE") === "NONE"
+              ? "border-red-500 bg-red-50 ring-2 ring-red-100"
+              : "border-gray-200 bg-white hover:border-gray-300"
+          }`}
+        >
+          <RadioGroupItem value="NONE" id={`${idPrefix}-none`} className="sr-only" />
+          <span className="text-xs font-bold text-gray-900">No deseo</span>
+          <span className="text-[10px] font-semibold text-emerald-600">$0</span>
+        </label>
+      )}
+      {TALLAS_FRANELA.map((t) => {
+        const isSelected = value === t.value;
+        return (
+          <label
+            key={t.value}
+            htmlFor={`${idPrefix}-${t.value}`}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
+              isSelected
+                ? "border-red-500 bg-red-50 ring-2 ring-red-100"
+                : "border-gray-200 bg-white hover:border-gray-300"
+            }`}
+          >
+            <RadioGroupItem
+              value={t.value}
+              id={`${idPrefix}-${t.value}`}
+              className="sr-only"
+            />
+            <span className="text-sm font-bold text-gray-900">
+              {t.value}
+            </span>
+            <span className="text-[10px] text-gray-400">
+              {t.label.split("—")[1]?.trim()}
+            </span>
+          </label>
+        );
+      })}
+    </RadioGroup>
+  );
+}
+
+/**
+ * Botones de talla del Maillot / Jersey: “No deseo maillot ($0)” primero y
+ * luego XS–3XL. Elegir talla no agrega costo (el maillot va marcado en el kit
+ * del evento); declinar tampoco.
+ */
+function JerseySizeButtons({
+  value,
+  onChange,
+  idPrefix,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  idPrefix: string;
+}) {
+  return (
+    <RadioGroup
+      value={value || "NONE"}
+      onValueChange={(v) => onChange(v === "NONE" ? "" : v)}
+      className="grid grid-cols-4 gap-2 sm:grid-cols-8"
+    >
+      <label
+        htmlFor={`${idPrefix}-none`}
+        className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
+          (value || "NONE") === "NONE"
+            ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100"
+            : "border-gray-200 bg-white hover:border-gray-300"
+        }`}
+      >
+        <RadioGroupItem value="NONE" id={`${idPrefix}-none`} className="sr-only" />
+        <span className="text-xs font-bold text-gray-900">No deseo</span>
+        <span className="text-[10px] font-semibold text-emerald-600">$0</span>
+      </label>
+      {["XS", "S", "M", "L", "XL", "2XL", "3XL"].map((s) => {
+        const isSelected = value === s;
+        return (
+          <label
+            key={s}
+            htmlFor={`${idPrefix}-${s}`}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
+              isSelected
+                ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100"
+                : "border-gray-200 bg-white hover:border-gray-300"
+            }`}
+          >
+            <RadioGroupItem
+              value={s}
+              id={`${idPrefix}-${s}`}
+              className="sr-only"
+            />
+            <span className="text-sm font-bold text-gray-900">{s}</span>
+          </label>
+        );
+      })}
+    </RadioGroup>
   );
 }
 

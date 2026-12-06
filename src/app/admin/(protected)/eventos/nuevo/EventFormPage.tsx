@@ -3535,6 +3535,11 @@ export default function EventFormPage({
                   onChange={(e) => updateField("shirtPrice", e.target.value)}
                   placeholder="5.00"
                 />
+                <p className="text-xs text-gray-500">
+                  En el formulario público se muestra el botón «No deseo franela
+                  ($0)» antes de las tallas XS–XXL (titular e integrante 2 de la
+                  dupla); el precio se suma solo si eligen una talla.
+                </p>
               </div>
             )}
 
@@ -3568,8 +3573,9 @@ export default function EventFormPage({
                   con las tablas de medidas para Hombre y Mujer (Pecho y Largo de
                   talle, XS a 3XL) y los pasos de medición — tanto en la página
                   pública del evento como en el paso de inscripción, donde el
-                  corredor podrá elegir su talla. Sube abajo la foto oficial del
-                  jersey para acompañar la guía.
+                  corredor podrá elegir su talla o pulsar «No deseo maillot
+                  ($0)» si no lo desea (titular e integrante 2 de la dupla).
+                  Sube abajo la foto oficial del jersey para acompañar la guía.
                 </p>
               </div>
             )}
