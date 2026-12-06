@@ -2,7 +2,7 @@
 
 > Mapa de recuperación: todo lo necesario para reconstruir el proyecto desde cero
 > en cualquier momento, sin depender de ninguna conversación previa.
-> Última actualización: 2026-12-05
+> Última actualización: 2026-12-06
 
 ## Direcciones principales
 
@@ -42,15 +42,36 @@
    con confirmación por contraseña (`DELETE /api/auth/mi-cuenta`, rate limit
    5/15 min). Limpia sus PasswordResetToken y la cookie de sesión; el Runner
    vinculado y las inscripciones SE CONSERVAN (historial deportivo). Sin correos.
-   La limpieza de la BD producción está en `scripts/limpieza-produccion.sql` (v3):
-   borra cuentas de prueba por patrón único (`vbrprueba…` / "Prueba Correos VBR")
-   y renombra la cuenta única restante a "Vicente Sebastián Hernández Díaz".
+
+## Bloque 1 · Limpieza de cuentas de prueba (CERRADO 2026-12-06)
+
+Decidido y horneado en `scripts/limpieza-produccion.sql` (v4 FINAL, probado con
+FK activadas contra réplica del estado real — test `scripts/test-limpieza-v4.py`):
+
+- **Cuentas protegidas por ID** (blindadas con `NOT IN`): `cmwy7k6j90001l607kqjux9dk`
+  (venezuelabike@gmail.com → Vicente Sebastián Hernández Díaz, role `admin`) y
+  `cmwy9ezdz0001js08pz9j88ql` (Nathalie Moreno, colaboradora, role `user`).
+- **Huella de prueba**: email LIKE `vbrprueba%` OR LIKE `%guerrillamail%` OR
+  nombre = `Prueba Correos VBR`. Borrado hijos→padres: Runner protegido →
+  PasswordResetToken → Registration (por email; no tiene FK a User) →
+  PaymentRecord colgante → User.
+- **Seguro por diseño**: el token de sesión firma `role:"user"` fijo
+  (user-auth.ts) — subir `role` a `admin` no afecta el login; el panel admin
+  usa `ADMIN_PASSWORD` y no depende de la tabla User.
+- Ejecutar desde console.turso.net → Console (sección por sección) o
+  `turso db shell vzlabikeandrun < scripts/limpieza-produccion.sql`.
+- Sección 4 OPCIONAL: cero de inscripciones (deja los 2 eventos reales listos
+  para seguir probando desde cero). Eventos/distancias/categorías/BcvRate
+  NUNCA se tocan.
 
 ## Herramientas de mantenimiento (en `scripts/`)
 
-- `limpieza-produccion.sql` — limpieza de la BD producción en orden correcto de
-  FK (conserva admin + BcvRate; eventos opcionales). Ejecutar desde
+- `limpieza-produccion.sql` — limpieza v4 FINAL de la BD producción en orden
+  correcto de FK (protege por ID a Vicente y Nathalie; conserva admin +
+  BcvRate + eventos; borrado de inscripción opcional). Ejecutar desde
   console.turso.net o `turso db shell vzlabikeandrun < scripts/limpieza-produccion.sql`.
+- `test-limpieza-v4.py` — banco de pruebas del SQL (FK activadas): corre
+  `python3 scripts/test-limpieza-v4.py` y debe decir "TODOS LOS TESTS PASARON".
 - `test-email-reset-prod.py` — E2E de correos contra producción:
   `python3 scripts/test-email-reset-prod.py [mail.tm|guerrilla] [--wait 240]`.
   Crea buzón temporal, registra usuario, pide recuperación y verifica entrega
