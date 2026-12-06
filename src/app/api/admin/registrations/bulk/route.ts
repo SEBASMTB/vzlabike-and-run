@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration } from "@/lib/bib-assignment";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
+import { APP_BASE_URL, waiverUrlFor } from "@/lib/waiver";
 
 /** Correo de aprobación por inscripción; jamás lanza */
 async function notifyApprovalSafe(regId: string): Promise<boolean> {
@@ -27,11 +28,19 @@ async function notifyApprovalSafe(regId: string): Promise<boolean> {
       eventTitle: event?.title || "",
       eventDate: event?.date ? String(event.date) : null,
       eventLocation: event?.location || null,
-      eventDistance: event?.distance || null,
+      eventDistance: reg.distanceLabel || event?.distance || null,
       categoryName,
       bibNumber: reg.bibNumber,
       bibBoxLabel: reg.bibBoxLabel || null,
       eventSlug: event?.slug || null,
+      // Paquete automático: liberación rellenada + reglamento (idéntico al
+      // envío individual del PATCH)
+      waiverUrl: event?.slug
+        ? waiverUrlFor(APP_BASE_URL, event.slug, reg.id)
+        : null,
+      reglamentoUrl: event?.slug
+        ? `${APP_BASE_URL}/eventos/${event.slug}`
+        : null,
     });
     return result.sent;
   } catch {

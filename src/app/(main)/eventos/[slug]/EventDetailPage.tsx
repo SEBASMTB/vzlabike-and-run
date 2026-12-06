@@ -925,6 +925,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {/* Rules */}
               {event.rules && (
                 <motion.section
+                  id="reglamento"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.35 }}
@@ -954,6 +955,20 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         </a>
                       </div>
                     )}
+
+                    {/* Liberación de Responsabilidad — plantilla automática
+                        del evento (datos y fecha), lista para imprimir */}
+                    <div className="mt-4 pt-4 border-t border-gray-200/50">
+                      <a
+                        href={`/eventos/${event.slug}/liberacion`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 px-5 py-2.5 rounded-lg text-sm font-medium transition-colors"
+                      >
+                        <FileText className="size-4" />
+                        Liberación de Responsabilidad (imprimir)
+                      </a>
+                    </div>
                   </div>
                 </motion.section>
               )}

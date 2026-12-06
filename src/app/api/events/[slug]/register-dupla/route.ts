@@ -1,0 +1,806 @@
+import { db } from "@/lib/db";
+import { NextRequest, NextResponse } from "next/server";
+import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
+import { evaluateRegistrationWindow } from "@/lib/registration-window";
+import {
+  calculateAge,
+  parseEventCategories,
+  validateMTBCategory,
+  validateGenericCategory,
+  getCategoriesForSport,
+  parseDateDDMMYYYY,
+  type CategoryOption,
+} from "@/lib/categories";
+import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { normalizePaymentRef } from "@/lib/payment-accounts";
+import { requireUser } from "@/lib/user-auth";
+import { computeTakenByDistance } from "@/lib/distances";
+import { computeRegistrationAmounts } from "@/lib/bcv";
+
+/**
+ * POST /api/events/[slug]/register-dupla
+ *
+ * INSCRIPCIÓN EN DUPLA (2 integrantes que compiten juntos):
+ *   1. SESIÓN OBLIGATORIA + rate limit (mismo estándar que /register).
+ *   2. Valida a AMBOS integrantes con las MISMAS reglas del flujo
+ *      individual (identidad, contacto, fecha de nacimiento 5–100 años,
+ *      cédulas distintas entre sí y sin inscripción previa en el evento).
+ *   3. CATEGORÍA ÚNICA compartida: la dupla compite en UNA categoría de la
+ *      distancia elegida; la edad/género de CADA integrante se valida con
+ *      sus propios datos (por eso el wizard solo ofrece categorías
+ *      compatibles con ambos).
+ *   4. COBRO: precio por persona — cada fila guarda SU monto (categoría o
+ *      distancia + su propio extra de franela); el total de la dupla es la
+ *      suma de ambas filas. Montos y tasa BCV congelados SERVER-SIDE.
+ *   5. PAGO COMPARTIDO: método y comprobante ÚNICOS para el par. La
+ *      referencia de pago vive en el integrante 1; la fila del integrante 2
+ *      la lleva con sufijo "-D2" (el índice único Registration_ref_event_unique
+ *      prohíbe la misma referencia literal dos veces en un evento). Cualquiera
+ *      de las dos reutilizada después → rechazada por el chequeo normalizado.
+ *   6. DORSALES: UNO POR INTEGRANTE — se asignan de forma atómica al
+ *      APROBAR cada fila (primer número libre del lote de la categoría),
+ *      igual que en el flujo individual. Pendiente/Rechazado no quema.
+ *   7. CREACIÓN ATÓMICA: las 2 filas nacen en una transacción y quedan
+ *      ENLAZADAS entre sí (registrationType="dupla" + recipientName/
+ *      recipientCedula cruzados — sin migración de esquema).
+ *   8. CORREOS: pre-registro a CADA integrante (24–48 h) + copia al
+ *      organizador con ambos participantes.
+ */
+
+interface DuplaMember {
+  firstName: string;
+  lastName: string;
+  idNumber: string;
+  gender: string;
+  dateOfBirth: string;
+  email: string;
+  phone: string;
+  shirtSize?: string;
+}
+
+/** Valida y normaliza UN integrante (mismas reglas anti-basura que /register) */
+function validateMember(m: DuplaMember): { error: string } | { dob: Date } {
+  if (
+    !m.firstName ||
+    !m.lastName ||
+    !m.idNumber ||
+    !m.gender ||
+    !m.dateOfBirth ||
+    !m.email ||
+    !m.phone
+  ) {
+    return { error: "Faltan campos requeridos de uno de los integrantes" };
+  }
+  const dobParsed = m.dateOfBirth.includes("/")
+    ? parseDateDDMMYYYY(m.dateOfBirth)
+    : /^\d{4}-\d{2}-\d{2}$/.test(m.dateOfBirth)
+      ? (() => {
+          const [y, mo, d] = m.dateOfBirth.split("-").map(Number);
+          return new Date(y, mo - 1, d);
+        })()
+      : null;
+  if (!dobParsed || isNaN(dobParsed.getTime())) {
+    return {
+      error: `Fecha de nacimiento inválida (${m.firstName}). Formato esperado: DD/MM/YYYY`,
+    };
+  }
+  const now = new Date();
+  let ageToday = now.getFullYear() - dobParsed.getFullYear();
+  const mDiff = now.getMonth() - dobParsed.getMonth();
+  if (mDiff < 0 || (mDiff === 0 && now.getDate() < dobParsed.getDate()))
+    ageToday--;
+  if (ageToday < 0) {
+    return {
+      error: `La fecha de nacimiento de ${m.firstName} no puede ser futura. Verifica el año.`,
+    };
+  }
+  if (ageToday < 5 || ageToday > 100) {
+    return {
+      error: `Fecha de nacimiento de ${m.firstName} no válida. Verifica el año.`,
+    };
+  }
+  return { dob: dobParsed };
+}
+
+/** Upsert del Runner por cédula (mismo criterio que /register) */
+async function upsertRunner(m: DuplaMember, dob: Date): Promise<string | null> {
+  try {
+    const cedulaNorm = (m.idNumber || "").toUpperCase().trim();
+    const payload = {
+      cedula: cedulaNorm,
+      nombres: String(m.firstName).trim(),
+      apellidos: String(m.lastName).trim(),
+      fechaNacimiento: dob,
+      genero: m.gender === "F" ? "F" : "M",
+      email: String(m.email).trim(),
+      telefono: String(m.phone).trim(),
+      tallaFranela: m.shirtSize ? String(m.shirtSize) : null,
+    };
+    const existing = await db.runner.findUnique({ where: { cedula: cedulaNorm } });
+    if (existing) {
+      await db.runner.update({
+        where: { id: existing.id },
+        data: {
+          nombres: payload.nombres,
+          apellidos: payload.apellidos,
+          fechaNacimiento: payload.fechaNacimiento,
+          genero: payload.genero,
+          email: payload.email,
+          telefono: payload.telefono,
+          tallaFranela: payload.tallaFranela ?? existing.tallaFranela,
+        },
+      });
+      return existing.id;
+    }
+    const created = await db.runner.create({ data: payload });
+    return created.id;
+  } catch (err) {
+    console.error("[API register-dupla] Runner upsert omitido:", err);
+    return null;
+  }
+}
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const limit = rateLimit(request, RATE_LIMITS.register);
+    if (!limit.success) {
+      return NextResponse.json(
+        { error: "Demasiadas solicitudes. Intenta de nuevo en unos segundos." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfter) } }
+      );
+    }
+
+    // SESIÓN OBLIGATORIA (server-side), igual que el flujo individual
+    const authError = await requireUser(request);
+    if (authError) return authError;
+
+    const contentLength = request.headers.get("content-length");
+    if (contentLength && parseInt(contentLength) > 4_000_000) {
+      return NextResponse.json(
+        { error: "La solicitud es demasiado grande" },
+        { status: 413 }
+      );
+    }
+
+    const { slug } = await params;
+    const body = await request.json();
+
+    const {
+      member,
+      partner,
+      category,
+      distanceId,
+      team,
+      estado,
+      ciudad,
+      emergencyContact,
+      emergencyPhone,
+      emergRelation,
+      paymentMethod,
+      paymentRef,
+      paymentProof,
+      waiverAccepted,
+      mtbProfile,
+    } = body as {
+      member: DuplaMember;
+      partner: DuplaMember;
+      category: string;
+      distanceId?: string;
+      team?: string;
+      estado?: string;
+      ciudad?: string;
+      emergencyContact?: string;
+      emergencyPhone?: string;
+      emergRelation?: string;
+      paymentMethod: string;
+      paymentRef?: string;
+      paymentProof?: string;
+      waiverAccepted: boolean;
+      mtbProfile?: string;
+    };
+
+    if (!member || !partner) {
+      return NextResponse.json(
+        { error: "Faltan los datos de los integrantes de la dupla" },
+        { status: 400 }
+      );
+    }
+
+    // ── Validación de ambos integrantes ──
+    const v1 = validateMember(member);
+    if ("error" in v1) return NextResponse.json({ error: v1.error }, { status: 400 });
+    const v2 = validateMember(partner);
+    if ("error" in v2) return NextResponse.json({ error: v2.error }, { status: 400 });
+
+    const cedula1 = (member.idNumber || "").toUpperCase().trim();
+    const cedula2 = (partner.idNumber || "").toUpperCase().trim();
+    if (!cedula1 || !cedula2 || cedula1 === cedula2) {
+      return NextResponse.json(
+        {
+          error:
+            "Los dos integrantes de la dupla deben tener cédulas DISTINTAS",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!paymentMethod) {
+      return NextResponse.json(
+        { error: "Selecciona un método de pago" },
+        { status: 400 }
+      );
+    }
+    if (!waiverAccepted) {
+      return NextResponse.json(
+        { error: "Debes aceptar la liberación de responsabilidad" },
+        { status: 400 }
+      );
+    }
+    // La dupla compite junta: sin categoría no hay lote de dorsales ni cobro
+    if (!category) {
+      return NextResponse.json(
+        { error: "No se asignó una categoría compatible con ambos integrantes" },
+        { status: 400 }
+      );
+    }
+
+    const event = await db.event.findUnique({ where: { slug } });
+    if (!event) {
+      return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
+    }
+
+    const windowInfo = evaluateRegistrationWindow(event);
+    if (!windowInfo.isOpen) {
+      return NextResponse.json(
+        {
+          error:
+            windowInfo.message ||
+            "Las inscripciones no están abiertas para este evento",
+        },
+        { status: 403 }
+      );
+    }
+
+    // ── Cupo global: la dupla consume 2 ──
+    const regCount = await db.registration.count({ where: { eventId: event.id } });
+    if (regCount + 2 > event.maxParticipants) {
+      return NextResponse.json(
+        { error: "El evento no tiene 2 cupos disponibles para la dupla" },
+        { status: 400 }
+      );
+    }
+
+    // ── Distancia elegida (mismas reglas que /register, cupo para 2) ──
+    interface DistRow {
+      id: string;
+      label: string;
+      maxParticipants: number;
+      active: boolean;
+      price: number;
+      currency: string;
+      discapacidadEnabled: boolean;
+    }
+    let distRows: DistRow[] = [];
+    try {
+      distRows = await db.eventDistance.findMany({
+        where: { eventId: event.id },
+        select: {
+          id: true,
+          label: true,
+          maxParticipants: true,
+          active: true,
+          price: true,
+          currency: true,
+          discapacidadEnabled: true,
+        },
+      });
+    } catch {
+      distRows = [];
+    }
+
+    let chosenDistance: {
+      id: string;
+      label: string;
+      price: number;
+      currency: string;
+      discapacidadEnabled: boolean;
+    } | null = null;
+    const wantedDistanceId = typeof distanceId === "string" ? distanceId : "";
+    if (wantedDistanceId) {
+      const match = distRows.find((d) => d.id === wantedDistanceId);
+      if (!match) {
+        return NextResponse.json(
+          { error: "La distancia seleccionada no existe para este evento" },
+          { status: 400 }
+        );
+      }
+      if (!match.active) {
+        return NextResponse.json(
+          { error: `La distancia "${match.label}" no está disponible` },
+          { status: 400 }
+        );
+      }
+      chosenDistance = {
+        id: match.id,
+        label: match.label,
+        price: match.price,
+        currency: match.currency,
+        discapacidadEnabled: match.discapacidadEnabled === true,
+      };
+      if (match.maxParticipants > 0) {
+        try {
+          const [catRows, regs] = await Promise.all([
+            db.category.findMany({
+              where: { eventId: event.id },
+              select: { id: true, distanceId: true },
+            }),
+            db.registration.findMany({
+              where: { eventId: event.id },
+              select: { distanceId: true, categoryId: true },
+            }),
+          ]);
+          const taken =
+            computeTakenByDistance(
+              regs,
+              catRows,
+              distRows.map((x) => x.id)
+            ).get(match.id) || 0;
+          if (taken + 2 > match.maxParticipants) {
+            return NextResponse.json(
+              {
+                error: `La distancia "${match.label}" no tiene 2 cupos libres (quedan ${Math.max(
+                  0,
+                  match.maxParticipants - taken
+                )}).`,
+              },
+              { status: 400 }
+            );
+          }
+        } catch {
+          // Sin conteo propio: aplica el cupo global
+        }
+      }
+    }
+
+    // Evento con pestañas activas sin categorías generales → exigir elección
+    if (!chosenDistance && distRows.some((d) => d.active)) {
+      try {
+        const generalCount = await db.category.count({
+          where: { eventId: event.id, distanceId: null },
+        });
+        if (generalCount === 0) {
+          return NextResponse.json(
+            { error: "Selecciona una distancia para la dupla" },
+            { status: 400 }
+          );
+        }
+      } catch {
+        // No bloquea el flujo clásico
+      }
+    }
+
+    // ── Cédulas sin inscripción previa en ESTE evento ──
+    const existingRegs = await db.registration.findMany({
+      where: { eventId: event.id, idNumber: { in: [cedula1, cedula2] } },
+      select: { idNumber: true },
+    });
+    if (existingRegs.length > 0) {
+      const dupes = existingRegs
+        .map((r) => r.idNumber)
+        .filter((c) => c === cedula1 || c === cedula2)
+        .join(", ");
+      return NextResponse.json(
+        {
+          error: `Ya existe una inscripción con esta cédula para este evento: ${dupes}`,
+        },
+        { status: 400 }
+      );
+    }
+
+    // ── Referencia de pago única por evento (compartida SOLO por el par) ──
+    const refNorm = normalizePaymentRef(paymentRef || "");
+    // La fila del integrante 2 lleva la MISMA referencia con sufijo "-D2":
+    // el índice único (eventId, paymentRef) prohíbe el valor literal repetido,
+    // y el sufijo mantiene visible que ambas filas son UN mismo pago.
+    const partnerRef = refNorm ? `${String(paymentRef || "").trim()}-D2` : "";
+    if (refNorm) {
+      const regs = await db.registration.findMany({
+        where: { eventId: event.id },
+        select: { paymentRef: true },
+      });
+      const dup = regs.find(
+        (r) => r.paymentRef && normalizePaymentRef(r.paymentRef) === refNorm
+      );
+      if (dup) {
+        return NextResponse.json(
+          {
+            error:
+              "Esta referencia de pago ya fue registrada en este evento. Cada inscripción debe tener su propia referencia.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    // ── Categoría compartida: resolución por nombre (+ pestaña) ──
+    const categoryName = String(category || "");
+    let categoryId: string | null = null;
+    try {
+      const base = { eventId: event.id, name: categoryName };
+      const match = chosenDistance
+        ? await db.category.findFirst({
+            where: { ...base, distanceId: chosenDistance.id },
+          })
+        : await db.category.findFirst({ where: base });
+      // Sin pestaña elegida, la categoría puede señalar su distancia
+      if (!chosenDistance && match?.distanceId) {
+        const d = distRows.find((x) => x.id === match.distanceId);
+        if (d && d.active) {
+          chosenDistance = {
+            id: d.id,
+            label: d.label,
+            price: d.price,
+            currency: d.currency,
+            discapacidadEnabled: d.discapacidadEnabled === true,
+          };
+        }
+      }
+      categoryId = match?.id ?? null;
+    } catch {
+      categoryId = null;
+    }
+
+    // ── Validación de categoría POR INTEGRANTE (solo MTB, igual que /register) ──
+    // La categoría es compartida pero la edad y el género de cada integrante
+    // se validan con sus propios datos.
+    if (event.sportType === "mtb") {
+      const legacyCats: CategoryOption[] = parseEventCategories(
+        event.categories,
+        "mtb"
+      );
+      for (const m of [member, partner]) {
+        const age = calculateAge(
+          m.dateOfBirth,
+          event.date.toISOString(),
+          event.ageCalcMode || "calendar_year"
+        );
+        let validation: { valid: boolean; error?: string };
+        if (legacyCats.length > 0) {
+          validation = validateMTBCategory(
+            categoryName,
+            age,
+            legacyCats,
+            m.gender,
+            mtbProfile
+          );
+        } else {
+          let servedCats: CategoryOption[];
+          try {
+            const dbCats = await db.category.findMany({
+              where: { eventId: event.id },
+            });
+            servedCats =
+              dbCats.length > 0
+                ? dbCats.map((c) => ({
+                    value: c.name,
+                    label: c.name,
+                    minAge: c.minAge,
+                    maxAge: c.maxAge,
+                    gender:
+                      c.gender === "M" || c.gender === "F" ? c.gender : undefined,
+                  }))
+                : getCategoriesForSport("mtb");
+          } catch {
+            servedCats = getCategoriesForSport("mtb");
+          }
+          validation = validateGenericCategory(
+            categoryName,
+            age,
+            servedCats,
+            m.gender
+          );
+        }
+        if (!validation.valid) {
+          return NextResponse.json(
+            {
+              error: `${m.firstName}: ${
+                validation.error ||
+                "categoría no válida para su edad o género"
+              }`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    // ── Montos SERVER-SIDE por integrante (tasa BCV congelada) ──
+    // COBRO POR PERSONA: cada fila guarda su propio monto; el total de la
+    // dupla es la suma. Precedencia idéntica a /register: categoría real →
+    // precio de la pestaña → precio del evento. Extra de franela PROPIO
+    // (OPTIONAL + talla de cada integrante).
+    let basePrice = event.price || 0;
+    if (categoryId) {
+      try {
+        const catRow = await db.category.findUnique({
+          where: { id: categoryId },
+          select: { price: true },
+        });
+        if (catRow) basePrice = catRow.price;
+        else if (chosenDistance) basePrice = chosenDistance.price;
+      } catch {
+        if (chosenDistance) basePrice = chosenDistance.price;
+      }
+    } else if (chosenDistance) {
+      basePrice = chosenDistance.price;
+    }
+
+    const shirtExtraFor = (m: DuplaMember): number =>
+      event.hasShirtOption === "OPTIONAL" &&
+      m.shirtSize &&
+      typeof event.shirtPrice === "number" &&
+      event.shirtPrice > 0
+        ? event.shirtPrice
+        : 0;
+
+    const [amounts1, amounts2] = await Promise.all([
+      computeRegistrationAmounts({
+        eventCurrency: (event as { currency?: string }).currency,
+        distanceCurrency: chosenDistance?.currency,
+        baseTotal: basePrice + shirtExtraFor(member),
+        clientRate: null,
+      }),
+      computeRegistrationAmounts({
+        eventCurrency: (event as { currency?: string }).currency,
+        distanceCurrency: chosenDistance?.currency,
+        baseTotal: basePrice + shirtExtraFor(partner),
+        clientRate: null,
+      }),
+    ]);
+
+    // ── Runners (upsert por cédula, mejora de datos no bloqueante) ──
+    const [runnerId1, runnerId2] = await Promise.all([
+      upsertRunner(member, v1.dob),
+      upsertRunner(partner, v2.dob),
+    ]);
+
+    // ── Creación ATÓMICA de las 2 filas enlazadas ──
+    const nombre2 = `${partner.firstName} ${partner.lastName}`.trim();
+    const nombre1 = `${member.firstName} ${member.lastName}`.trim();
+    const emergency = {
+      estado: estado || "",
+      ciudad: ciudad || "",
+      emergName: emergencyContact || "",
+      emergPhone: emergencyPhone || "",
+      emergRelation: emergRelation || "",
+      emergencyContact: emergencyContact || "",
+      emergencyPhone: emergencyPhone || "",
+    };
+
+    let registrationA;
+    let registrationB;
+    try {
+      [registrationA, registrationB] = await db.$transaction([
+        db.registration.create({
+          data: {
+            eventId: event.id,
+            runnerId: runnerId1,
+            firstName: member.firstName,
+            lastName: member.lastName,
+            email: member.email,
+            phone: member.phone,
+            idNumber: cedula1,
+            gender: member.gender,
+            dateOfBirth: member.dateOfBirth,
+            shirtSize: member.shirtSize || "",
+            category: categoryName,
+            team: team || "",
+            club: team || "",
+            ...emergency,
+            totalAmount: amounts1.total,
+            totalAmountBs: amounts1.totalBs,
+            bcvRate: amounts1.rate,
+            currency: amounts1.currency,
+            paymentMethod: paymentMethod || "",
+            paymentRef: paymentRef || "",
+            paymentProofUrl: paymentProof || null,
+            registrationType: "dupla",
+            // Enlace cruzado de la dupla (sin migración de esquema)
+            recipientName: nombre2,
+            recipientCedula: cedula2,
+            waiverAccepted: waiverAccepted || false,
+            status: "PENDING",
+            bibNumber: null,
+            categoryId,
+            distanceId: chosenDistance?.id ?? null,
+            distanceLabel: chosenDistance?.label ?? "",
+          },
+        }),
+        db.registration.create({
+          data: {
+            eventId: event.id,
+            runnerId: runnerId2,
+            firstName: partner.firstName,
+            lastName: partner.lastName,
+            email: partner.email,
+            phone: partner.phone,
+            idNumber: cedula2,
+            gender: partner.gender,
+            dateOfBirth: partner.dateOfBirth,
+            shirtSize: partner.shirtSize || "",
+            category: categoryName,
+            team: team || "",
+            club: team || "",
+            ...emergency,
+            totalAmount: amounts2.total,
+            totalAmountBs: amounts2.totalBs,
+            bcvRate: amounts2.rate,
+            currency: amounts2.currency,
+            paymentMethod: paymentMethod || "",
+            paymentRef: partnerRef,
+            paymentProofUrl: paymentProof || null,
+            registrationType: "dupla",
+            recipientName: nombre1,
+            recipientCedula: cedula1,
+            waiverAccepted: waiverAccepted || false,
+            status: "PENDING",
+            bibNumber: null,
+            categoryId,
+            distanceId: chosenDistance?.id ?? null,
+            distanceLabel: chosenDistance?.label ?? "",
+          },
+        }),
+      ]);
+    } catch (txErr) {
+      console.error("[API register-dupla] Transacción fallida:", txErr);
+      return NextResponse.json(
+        { error: "No se pudo registrar la dupla. Intenta de nuevo." },
+        { status: 500 }
+      );
+    }
+
+    // ── Conciliación automática de pagos sin ficha (misma que /register) ──
+    try {
+      if (refNorm) {
+        const records = await db.paymentRecord.findMany({
+          where: { eventId: event.id, status: "UNMATCHED" },
+        });
+        const matched = records.find(
+          (r) => normalizePaymentRef(r.reference) === refNorm
+        );
+        if (matched) {
+          await db.paymentRecord.update({
+            where: { id: matched.id },
+            data: {
+              status: "MATCHED",
+              matchedRegistrationId: registrationA.id,
+              matchedAt: new Date(),
+            },
+          });
+        }
+      }
+    } catch (matchErr) {
+      console.error("[API register-dupla] Conciliación omitida:", matchErr);
+    }
+
+    // ── Correos: pre-registro a CADA integrante + copia al organizador ──
+    const distLabel = registrationA.distanceLabel || event.distance;
+    const eventDateIso = event.date.toISOString();
+
+    sendPreRegistrationEmail({
+      firstName: registrationA.firstName,
+      lastName: registrationA.lastName,
+      email: registrationA.email,
+      eventTitle: event.title,
+      eventDate: eventDateIso,
+      eventLocation: event.location,
+      eventDistance: distLabel,
+      category: categoryName,
+      paymentMethod: paymentMethod,
+      distanceLabel: distLabel || undefined,
+      totalAmount: registrationA.totalAmount || undefined,
+      currency: registrationA.currency || undefined,
+      bcvRate: registrationA.bcvRate || undefined,
+      totalAmountBs: registrationA.totalAmountBs || undefined,
+    }).catch(() => {});
+
+    sendPreRegistrationEmail({
+      firstName: registrationB.firstName,
+      lastName: registrationB.lastName,
+      email: registrationB.email,
+      eventTitle: event.title,
+      eventDate: eventDateIso,
+      eventLocation: event.location,
+      eventDistance: distLabel,
+      category: categoryName,
+      paymentMethod: paymentMethod,
+      distanceLabel: distLabel || undefined,
+      totalAmount: registrationB.totalAmount || undefined,
+      currency: registrationB.currency || undefined,
+      bcvRate: registrationB.bcvRate || undefined,
+      totalAmountBs: registrationB.totalAmountBs || undefined,
+    }).catch(() => {});
+
+    sendOrganizerNotificationEmail({
+      eventTitle: event.title,
+      eventDate: eventDateIso,
+      eventLocation: event.location,
+      eventDistance: event.distance,
+      notificationEmails: (event as { notificationEmails?: string })
+        .notificationEmails || "",
+      participants: [
+        {
+          firstName: registrationA.firstName,
+          lastName: registrationA.lastName,
+          idNumber: registrationA.idNumber,
+          email: registrationA.email,
+          phone: registrationA.phone,
+          gender: registrationA.gender,
+          dateOfBirth: registrationA.dateOfBirth,
+          shirtSize: registrationA.shirtSize ?? undefined,
+          category: registrationA.category,
+          team: registrationA.team,
+          estado: registrationA.estado,
+          ciudad: registrationA.ciudad,
+          paymentMethod: registrationA.paymentMethod,
+          paymentRef: registrationA.paymentRef,
+          totalAmount: registrationA.totalAmount ?? 0,
+          totalAmountBs: registrationA.totalAmountBs ?? 0,
+          currency: registrationA.currency || undefined,
+          bcvRate: registrationA.bcvRate || undefined,
+        },
+        {
+          firstName: registrationB.firstName,
+          lastName: registrationB.lastName,
+          idNumber: registrationB.idNumber,
+          email: registrationB.email,
+          phone: registrationB.phone,
+          gender: registrationB.gender,
+          dateOfBirth: registrationB.dateOfBirth,
+          shirtSize: registrationB.shirtSize ?? undefined,
+          category: registrationB.category,
+          team: registrationB.team,
+          estado: registrationB.estado,
+          ciudad: registrationB.ciudad,
+          paymentMethod: registrationB.paymentMethod,
+          paymentRef: registrationB.paymentRef,
+          totalAmount: registrationB.totalAmount ?? 0,
+          totalAmountBs: registrationB.totalAmountBs ?? 0,
+          currency: registrationB.currency || undefined,
+          bcvRate: registrationB.bcvRate || undefined,
+        },
+      ],
+    }).catch(() => {});
+
+    return NextResponse.json(
+      {
+        primary: registrationA,
+        partner: registrationB,
+        dupla: true,
+        // Totales combinados de la dupla (suma de ambas filas congeladas)
+        combined: {
+          totalAmount:
+            (registrationA.totalAmount || 0) + (registrationB.totalAmount || 0),
+          totalAmountBs:
+            (registrationA.totalAmountBs || 0) +
+            (registrationB.totalAmountBs || 0),
+          currency: amounts1.currency,
+          bcvRate: amounts1.rate,
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    console.error("[API register-dupla] Error:", err);
+    return NextResponse.json(
+      {
+        error: "Error al procesar la inscripción en dupla",
+        detail: String(err).slice(0, 300),
+      },
+      { status: 500 }
+    );
+  }
+}

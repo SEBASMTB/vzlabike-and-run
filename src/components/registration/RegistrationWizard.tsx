@@ -191,6 +191,15 @@ interface RegFormData {
   paymentMethod: string;
   paymentRef: string;
   paymentProof: string; // base64
+  // ── Dupla (integrante 2) — solo se usan con modalidad dupla activa ──
+  partnerCedula: string;
+  partnerNombres: string;
+  partnerApellidos: string;
+  partnerFechaNacimiento: string;
+  partnerGenero: string;
+  partnerEmail: string;
+  partnerTelefono: string;
+  partnerShirtSize: string;
 }
 
 interface RegistrationWizardProps {
@@ -255,6 +264,14 @@ const EMPTY_FORM: RegFormData = {
   paymentMethod: "",
   paymentRef: "",
   paymentProof: "",
+  partnerCedula: "",
+  partnerNombres: "",
+  partnerApellidos: "",
+  partnerFechaNacimiento: "",
+  partnerGenero: "",
+  partnerEmail: "",
+  partnerTelefono: "",
+  partnerShirtSize: "",
 };
 
 /** Comprobante completo que muestra la pantalla de éxito */
@@ -286,6 +303,14 @@ interface ReceiptData {
   emergName: string;
   emergPhone: string;
   emergRelation: string;
+  /** true = inscripción en DUPLA (2 filas enlazadas) */
+  isDupla: boolean;
+  /** Integrante 2 de la dupla (solo con isDupla) */
+  partnerName: string;
+  partnerCedula: string;
+  partnerFechaNacimiento: string;
+  partnerEdad: number | null;
+  partnerShirtSize: string;
 }
 
 // ============================================================
@@ -392,6 +417,26 @@ function runnerLookupToForm(runner: RunnerProfile): Partial<RegFormData> {
   };
 }
 
+/** Perfil guardado → campos del INTEGRANTE 2 de la dupla */
+function runnerLookupToPartnerForm(
+  runner: RunnerProfile
+): Partial<RegFormData> {
+  return {
+    partnerNombres: runner.nombres || "",
+    partnerApellidos: runner.apellidos || "",
+    partnerFechaNacimiento: isoToInputDate(runner.fechaNacimiento || ""),
+    partnerEmail: runner.email || "",
+    partnerTelefono: runner.telefono || "",
+    partnerGenero:
+      runner.genero === "F" ? "F" : runner.genero === "M" ? "M" : "",
+    partnerShirtSize:
+      runner.tallaFranela &&
+      TALLAS_FRANELA.some((t) => t.value === runner.tallaFranela)
+        ? runner.tallaFranela
+        : "",
+  };
+}
+
 // ============================================================
 // Component
 // ============================================================
@@ -411,6 +456,16 @@ export function RegistrationWizard({
   const [lookupInfo, setLookupInfo] = useState<{ nombre: string } | null>(null);
   const lookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLookupCedula = useRef<string>("");
+
+  // ── Modalidad DUPLA (2 integrantes que compiten juntos) ──
+  // Con dupla activa: el integrante 2 se valida igual que el principal
+  // (lookup por cédula, edad en vivo), la categoría debe ser compatible con
+  // AMBOS, el cobro es por persona (2 × precio) con UN pago compartido y
+  // cada integrante recibe SU dorsal al aprobarse.
+  const [duplaMode, setDuplaMode] = useState<boolean>(false);
+  const [partnerLookupInfo, setPartnerLookupInfo] = useState<{ nombre: string } | null>(null);
+  const partnerLookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPartnerLookupCedula = useRef<string>("");
 
   const [bcvRates, setBcvRates] = useState<{ USD: number | null; EUR: number | null }>({
     USD: null,
@@ -494,7 +549,10 @@ export function RegistrationWizard({
     setFormData({ ...EMPTY_FORM, registrationType: val });
     setErrors({});
     setLookupInfo(null);
+    setDuplaMode(false);
+    setPartnerLookupInfo(null);
     lastLookupCedula.current = "";
+    lastPartnerLookupCedula.current = "";
   };
 
   /** Cédula: guarda el valor y busca el perfil guardado del atleta (debounce) */
@@ -531,6 +589,64 @@ export function RegistrationWizard({
     }, 600);
   };
 
+  /** Cédula del INTEGRANTE 2 de la dupla: mismo mecanismo de lookup por cédula */
+  const handlePartnerCedulaChange = (value: string) => {
+    update("partnerCedula", value);
+    if (partnerLookupTimer.current) clearTimeout(partnerLookupTimer.current);
+    const trimmed = value.trim();
+    const digits = trimmed.replace(/\D/g, "");
+    if (digits.length < 4) {
+      setPartnerLookupInfo(null);
+      return;
+    }
+    partnerLookupTimer.current = setTimeout(async () => {
+      const key = trimmed.toUpperCase();
+      if (key === lastPartnerLookupCedula.current) return;
+      lastPartnerLookupCedula.current = key;
+      try {
+        const res = await fetch(
+          `/api/runners/lookup?cedula=${encodeURIComponent(trimmed)}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.found && data.runner) {
+          setFormData((d) => ({ ...d, ...runnerLookupToPartnerForm(data.runner) }));
+          setPartnerLookupInfo({
+            nombre: `${data.runner.nombres} ${data.runner.apellidos}`.trim(),
+          });
+        } else {
+          setPartnerLookupInfo(null);
+        }
+      } catch {
+        // La búsqueda es una mejora: si falla continúa el flujo manual
+      }
+    }, 600);
+  };
+
+  /** Activa/desactiva la modalidad dupla (limpia el integrante 2 al salir) */
+  const handleDuplaModeChange = (value: boolean) => {
+    setDuplaMode(value);
+    if (!value) {
+      setFormData((d) => ({
+        ...d,
+        partnerCedula: "",
+        partnerNombres: "",
+        partnerApellidos: "",
+        partnerFechaNacimiento: "",
+        partnerGenero: "",
+        partnerEmail: "",
+        partnerTelefono: "",
+        partnerShirtSize: "",
+      }));
+      setPartnerLookupInfo(null);
+      lastPartnerLookupCedula.current = "";
+    } else {
+      // La dupla compite por categoría compartida: fuera la casilla
+      // Discapacidad (incompatible con el flujo de dupla)
+      setFormData((d) => ({ ...d, discapacidad: false }));
+    }
+  };
+
   // ─── Computed ──────────────────────────────────────────────
 
   const calculatedAge = useMemo(() => {
@@ -539,6 +655,25 @@ export function RegistrationWizard({
     if (!d) return null;
     return calcAge(d);
   }, [formData.fechaNacimiento]);
+
+  // ── Dupla: edad del integrante 2 (cálculo en vivo, mismo criterio) ──
+  const partnerAge = useMemo(() => {
+    if (!duplaMode || !formData.partnerFechaNacimiento) return null;
+    const d = parseAnyDate(formData.partnerFechaNacimiento);
+    if (!d) return null;
+    return calcAge(d);
+  }, [duplaMode, formData.partnerFechaNacimiento]);
+
+  const partnerBirthDateIssue = useMemo(() => {
+    if (!duplaMode || !formData.partnerFechaNacimiento) return null;
+    const d = parseAnyDate(formData.partnerFechaNacimiento);
+    if (!d) return "Fecha inválida — selecciona día, mes y año";
+    const age = calcAge(d);
+    if (age < 0) return "La fecha no puede ser futura — verifica el año";
+    if (age < 5) return "Edad mínima para inscribirse: 5 años";
+    if (age > 100) return "Verifica el año — la edad supera 100 años";
+    return null;
+  }, [duplaMode, formData.partnerFechaNacimiento]);
 
   // Diagnóstico EN VIVO de la fecha de nacimiento: se muestra al instante
   // bajo el campo (sin esperar al botón "Siguiente") para que el atleta
@@ -661,8 +796,25 @@ export function RegistrationWizard({
     return 0;
   }, [showShirtSection, formData.shirtSize, event.hasShirtOption, event.shirtPrice]);
 
-  const subtotalUSD = selectedCategory?.price ?? event.price;
-  const totalUSD = subtotalUSD + shirtExtraUSD;
+  const perPersonBase = selectedCategory?.price ?? event.price;
+  const partnerShirtExtraUSD = useMemo(() => {
+    if (!duplaMode || !showShirtSection) return 0;
+    if (!formData.partnerShirtSize) return 0;
+    if (event.hasShirtOption === "INCLUDED") return 0;
+    if (event.hasShirtOption === "OPTIONAL" && event.shirtPrice)
+      return event.shirtPrice;
+    return 0;
+  }, [
+    duplaMode,
+    showShirtSection,
+    formData.partnerShirtSize,
+    event.hasShirtOption,
+    event.shirtPrice,
+  ]);
+  // COBRO DUPLA: precio POR PERSONA — 2 × base + extra de franela de cada uno
+  const subtotalUSD = duplaMode ? perPersonBase * 2 : perPersonBase;
+  const totalUSD =
+    subtotalUSD + shirtExtraUSD + (duplaMode ? partnerShirtExtraUSD : 0);
   // ── Moneda efectiva (tasa BCV) ──
   // La pestaña elegida puede fijar su propia divisa ('' = hereda el evento).
   const effectiveCurrency: "USD" | "EUR" =
@@ -686,23 +838,43 @@ export function RegistrationWizard({
   }, [paymentAccounts, selectedPaymentMethod]);
 
   // Pre-compute suggested categories (age + gender match) DENTRO de la
-  // pestaña de distancia elegida (el formulario aplica SOLO sus reglas)
+  // pestaña de distancia elegida (el formulario aplica SOLO sus reglas).
+  // DUPLA: la categoría es COMPARTIDA — solo cuentan las categorías
+  // compatibles con AMBOS integrantes (edad de cada uno dentro del rango y
+  // género mixto o igual para los dos).
   const eligibleCategories = useMemo(() => {
-    if (calculatedAge === null) return categoriesForDistance;
-    return categoriesForDistance.filter((c) => {
-      const minOk = calculatedAge >= c.minAge;
+    const basePool = categoriesForDistance;
+    if (calculatedAge === null) return basePool;
+    const fits = (c: RegCategory, age: number, genero: string) => {
+      const minOk = age >= c.minAge;
       const maxOk =
-        c.maxAge === 0 || c.maxAge >= 100 || calculatedAge <= c.maxAge;
+        c.maxAge === 0 || c.maxAge >= 100 || age <= c.maxAge;
       const genderOk =
         !c.gender ||
         c.gender === "Mixto" ||
         c.gender === "MIX" ||
         c.gender === "ALL" ||
-        !formData.genero ||
-        c.gender === formData.genero;
+        !genero ||
+        c.gender === genero;
       return minOk && maxOk && genderOk;
-    });
-  }, [categoriesForDistance, calculatedAge, formData.genero]);
+    };
+    if (duplaMode) {
+      if (partnerAge === null) return [];
+      return basePool.filter(
+        (c) =>
+          fits(c, calculatedAge, formData.genero) &&
+          fits(c, partnerAge, formData.partnerGenero)
+      );
+    }
+    return basePool.filter((c) => fits(c, calculatedAge, formData.genero));
+  }, [
+    categoriesForDistance,
+    calculatedAge,
+    formData.genero,
+    formData.partnerGenero,
+    duplaMode,
+    partnerAge,
+  ]);
 
   // ─── Categoría: asignación automática y bloqueada ────────────────
   // Al cambiar la fecha de nacimiento o el género, el sistema recalcula y
@@ -759,6 +931,38 @@ export function RegistrationWizard({
       else if (digitsOnly(formData.emergPhone).length < 7)
         newErrors.emergPhone = "Mínimo 7 dígitos";
       if (!formData.emergRelation) newErrors.emergRelation = "Parentesco requerido";
+
+      // ── Dupla: el integrante 2 pasa EXACTAMENTE las mismas reglas ──
+      if (duplaMode) {
+        if (!formData.partnerCedula.trim())
+          newErrors.partnerCedula = "Cédula requerida";
+        else if (formData.partnerCedula.trim().length < 5)
+          newErrors.partnerCedula = "Mínimo 5 caracteres";
+        else if (
+          formData.partnerCedula.trim().toUpperCase() ===
+          formData.cedula.trim().toUpperCase()
+        )
+          newErrors.partnerCedula =
+            "Los integrantes de la dupla deben tener cédulas distintas";
+        if (!formData.partnerNombres.trim())
+          newErrors.partnerNombres = "Nombres requeridos";
+        if (!formData.partnerApellidos.trim())
+          newErrors.partnerApellidos = "Apellidos requeridos";
+        if (!formData.partnerFechaNacimiento)
+          newErrors.partnerFechaNacimiento = "Fecha de nacimiento requerida";
+        else if (partnerBirthDateIssue)
+          newErrors.partnerFechaNacimiento = partnerBirthDateIssue;
+        if (!formData.partnerGenero)
+          newErrors.partnerGenero = "Selecciona el género";
+        if (!formData.partnerEmail.trim())
+          newErrors.partnerEmail = "Correo requerido";
+        else if (!emailRegex.test(formData.partnerEmail))
+          newErrors.partnerEmail = "Correo inválido";
+        if (!formData.partnerTelefono.trim())
+          newErrors.partnerTelefono = "Teléfono requerido";
+        else if (digitsOnly(formData.partnerTelefono).length < 7)
+          newErrors.partnerTelefono = "Mínimo 7 dígitos";
+      }
     }
 
     if (step === 2) {
@@ -856,42 +1060,82 @@ export function RegistrationWizard({
         finalTeam = "Independiente";
       }
 
-      const payload = {
-        eventId: event.id,
-        firstName: formData.nombres.trim(),
-        lastName: formData.apellidos.trim(),
-        email: formData.email.trim(),
-        phone: formData.telefono.trim(),
-        idNumber: formData.cedula.trim(),
-        gender: formData.genero,
-        dateOfBirth: dobStr,
-        shirtSize: showShirtSection ? formData.shirtSize : "",
-        jerseySize: event.includesJersey ? formData.jerseySize : "",
-        category: selectedCategory?.name || "",
-        // Persona con discapacidad (Task B): solo si la distancia la tiene habilitada
-        discapacidad: formData.discapacidad && discapacidadAvailable,
-        // Pestaña de distancia elegida (el servidor valida cupo y reglas)
-        distanceId: formData.distanceId || undefined,
-        team: finalTeam || "",
-        emergencyContact: formData.emergName.trim(),
-        emergencyPhone: formData.emergPhone.trim(),
-        emergRelation: formData.emergRelation,
-        estado: formData.estado,
-        ciudad: formData.ciudad.trim(),
-        paymentMethod: formData.paymentMethod,
-        paymentRef: formData.paymentRef.trim(),
-        paymentProof: formData.paymentProof || "",
-        waiverAccepted,
-        totalAmount: totalUSD,
-        bcvRate: bcvRate ?? undefined,
-        totalBs: totalBs ?? undefined,
-        // Divisa del monto (el servidor la recalcula con la tasa guardada)
-        currency: effectiveCurrency,
-        registrationType: formData.registrationType,
-      };
+      const payload = duplaMode
+        ? {
+            // ── DUPLA: dos integrantes, UN pago compartido, categoría única ──
+            member: {
+              firstName: formData.nombres.trim(),
+              lastName: formData.apellidos.trim(),
+              idNumber: formData.cedula.trim(),
+              gender: formData.genero,
+              dateOfBirth: dobStr,
+              email: formData.email.trim(),
+              phone: formData.telefono.trim(),
+              shirtSize: showShirtSection ? formData.shirtSize : "",
+            },
+            partner: {
+              firstName: formData.partnerNombres.trim(),
+              lastName: formData.partnerApellidos.trim(),
+              idNumber: formData.partnerCedula.trim(),
+              gender: formData.partnerGenero,
+              dateOfBirth: (() => {
+                const d = parseAnyDate(formData.partnerFechaNacimiento);
+                return d ? toDisplayDate(d) : formData.partnerFechaNacimiento;
+              })(),
+              email: formData.partnerEmail.trim(),
+              phone: formData.partnerTelefono.trim(),
+              shirtSize: showShirtSection ? formData.partnerShirtSize : "",
+            },
+            category: selectedCategory?.name || "",
+            distanceId: formData.distanceId || undefined,
+            team: finalTeam || "",
+            estado: formData.estado,
+            ciudad: formData.ciudad.trim(),
+            emergencyContact: formData.emergName.trim(),
+            emergencyPhone: formData.emergPhone.trim(),
+            emergRelation: formData.emergRelation,
+            paymentMethod: formData.paymentMethod,
+            paymentRef: formData.paymentRef.trim(),
+            paymentProof: formData.paymentProof || "",
+            waiverAccepted,
+          }
+        : {
+            eventId: event.id,
+            firstName: formData.nombres.trim(),
+            lastName: formData.apellidos.trim(),
+            email: formData.email.trim(),
+            phone: formData.telefono.trim(),
+            idNumber: formData.cedula.trim(),
+            gender: formData.genero,
+            dateOfBirth: dobStr,
+            shirtSize: showShirtSection ? formData.shirtSize : "",
+            jerseySize: event.includesJersey ? formData.jerseySize : "",
+            category: selectedCategory?.name || "",
+            // Persona con discapacidad (Task B): solo si la distancia la tiene habilitada
+            discapacidad: formData.discapacidad && discapacidadAvailable,
+            // Pestaña de distancia elegida (el servidor valida cupo y reglas)
+            distanceId: formData.distanceId || undefined,
+            team: finalTeam || "",
+            emergencyContact: formData.emergName.trim(),
+            emergencyPhone: formData.emergPhone.trim(),
+            emergRelation: formData.emergRelation,
+            estado: formData.estado,
+            ciudad: formData.ciudad.trim(),
+            paymentMethod: formData.paymentMethod,
+            paymentRef: formData.paymentRef.trim(),
+            paymentProof: formData.paymentProof || "",
+            waiverAccepted,
+            totalAmount: totalUSD,
+            bcvRate: bcvRate ?? undefined,
+            totalBs: totalBs ?? undefined,
+            // Divisa del monto (el servidor la recalcula con la tasa guardada)
+            currency: effectiveCurrency,
+            registrationType: formData.registrationType,
+          };
 
+      const endpoint = duplaMode ? "register-dupla" : "register";
       const res = await fetch(
-        `/api/events/${encodeURIComponent(event.slug)}/register`,
+        `/api/events/${encodeURIComponent(event.slug)}/${endpoint}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -911,26 +1155,44 @@ export function RegistrationWizard({
         return;
       }
 
+      const regObj = result as Record<string, unknown>;
+      const combinedObj = duplaMode
+        ? ((regObj?.combined ?? {}) as Record<string, unknown>)
+        : null;
       const regId =
-        (result && typeof result === "object" && (
-          (result as Record<string, unknown>).id ||
-          (result as Record<string, unknown>).registrationId
+        (regObj && (
+          (duplaMode
+            ? ((regObj.primary as Record<string, unknown>)?.id as string)
+            : ((regObj.id as string) || (regObj.registrationId as string)))
         )) || undefined;
 
       // Preferimos los montos CONGELADOS POR EL SERVIDOR (tasa BCV guardada
       // en BD al momento de inscribirse); si no vienen, los del cliente.
-      const serverTotal = typeof (result as Record<string, unknown>)?.totalAmount === "number"
-        ? ((result as Record<string, unknown>).totalAmount as number)
+      // En dupla el servidor devuelve el total COMBINADO del par en `combined`.
+      const serverTotal = typeof (
+        duplaMode ? combinedObj?.totalAmount : regObj?.totalAmount
+      ) === "number"
+        ? ((duplaMode ? combinedObj?.totalAmount : regObj?.totalAmount) as number)
         : null;
-      const serverBs = typeof (result as Record<string, unknown>)?.totalAmountBs === "number"
-        ? ((result as Record<string, unknown>).totalAmountBs as number)
+      const serverBs = typeof (
+        duplaMode ? combinedObj?.totalAmountBs : regObj?.totalAmountBs
+      ) === "number"
+        ? ((duplaMode ? combinedObj?.totalAmountBs : regObj?.totalAmountBs) as number)
         : null;
-      const serverRate = typeof (result as Record<string, unknown>)?.bcvRate === "number"
-        ? ((result as Record<string, unknown>).bcvRate as number)
+      const serverRate = typeof (
+        duplaMode ? combinedObj?.bcvRate : regObj?.bcvRate
+      ) === "number"
+        ? ((duplaMode ? combinedObj?.bcvRate : regObj?.bcvRate) as number)
         : null;
       const serverCurrency = String(
-        (result as Record<string, unknown>)?.currency || ""
+        (duplaMode ? combinedObj?.currency : regObj?.currency) || ""
       ).toUpperCase();
+      const partnerDobDisplay = duplaMode
+        ? (() => {
+            const d = parseAnyDate(formData.partnerFechaNacimiento);
+            return d ? toDisplayDate(d) : formData.partnerFechaNacimiento;
+          })()
+        : "";
       setSuccessData({
         registrationId: regId ? String(regId) : undefined,
         categoryName: selectedCategory?.name || "",
@@ -960,11 +1222,22 @@ export function RegistrationWizard({
         emergName: formData.emergName.trim(),
         emergPhone: formData.emergPhone.trim(),
         emergRelation: formData.emergRelation,
+        isDupla: duplaMode,
+        partnerName: duplaMode
+          ? `${formData.partnerNombres.trim()} ${formData.partnerApellidos.trim()}`.trim()
+          : "",
+        partnerCedula: duplaMode ? formData.partnerCedula.trim() : "",
+        partnerFechaNacimiento: partnerDobDisplay,
+        partnerEdad: duplaMode ? partnerAge : null,
+        partnerShirtSize:
+          duplaMode && showShirtSection ? formData.partnerShirtSize : "",
       });
 
       toast({
-        title: "¡Inscripción enviada!",
-        description: "Tu solicitud está pendiente de aprobación.",
+        title: duplaMode ? "¡Dupla inscrita!" : "¡Inscripción enviada!",
+        description: duplaMode
+          ? "Los 2 integrantes quedaron en preinscripción, pendientes de aprobación."
+          : "Tu solicitud está pendiente de aprobación.",
       });
     } catch {
       toast({
@@ -997,9 +1270,13 @@ export function RegistrationWizard({
               >
                 <PartyPopper className="size-10" />
               </motion.div>
-              <h2 className="mt-4 text-2xl font-bold">¡Inscripción Registrada!</h2>
+              <h2 className="mt-4 text-2xl font-bold">
+                {successData.isDupla ? "¡Dupla Registrada!" : "¡Inscripción Registrada!"}
+              </h2>
               <p className="mt-1 text-sm text-white/90">
-                Tu solicitud está pendiente de aprobación
+                {successData.isDupla
+                  ? "Los 2 integrantes quedaron en preinscripción, pendiente de aprobación"
+                  : "Tu solicitud está pendiente de aprobación"}
               </p>
             </div>
 
@@ -1109,6 +1386,46 @@ export function RegistrationWizard({
                 </div>
               </div>
 
+              {/* ── Integrante 2 de la dupla ── */}
+              {successData.isDupla && (
+                <div className="rounded-xl bg-gray-50 p-5">
+                  <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-red-600">
+                    Integrante 2 · compañero/a de dupla
+                  </p>
+                  <div className="space-y-2.5">
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="shrink-0 text-gray-500">Nombre</span>
+                      <span className="text-right font-semibold text-gray-900">
+                        {successData.partnerName || "—"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="shrink-0 text-gray-500">Cédula</span>
+                      <span className="font-semibold text-gray-900">
+                        {successData.partnerCedula || "—"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="shrink-0 text-gray-500">F. de nacimiento</span>
+                      <span className="font-semibold text-gray-900">
+                        {successData.partnerFechaNacimiento || "—"}
+                        {successData.partnerEdad !== null
+                          ? ` (${successData.partnerEdad} años)`
+                          : ""}
+                      </span>
+                    </div>
+                    {successData.partnerShirtSize && (
+                      <div className="flex justify-between gap-3 text-sm">
+                        <span className="shrink-0 text-gray-500">Talla de franela</span>
+                        <Badge variant="secondary" className="text-xs">
+                          <Shirt className="mr-1 size-3" /> {successData.partnerShirtSize}
+                        </Badge>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* ── Inscripción ── */}
               <div className="rounded-xl bg-gray-50 p-5">
                 <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-red-600">
@@ -1161,10 +1478,12 @@ export function RegistrationWizard({
                   <div className="flex items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm">
                     <span className="flex items-center gap-1.5 text-blue-800">
                       <KeyRound className="size-4 shrink-0" />
-                      Dorsal y caja de retiro
+                      {successData.isDupla ? "Dorsales (1 por integrante) y caja de retiro" : "Dorsal y caja de retiro"}
                     </span>
                     <span className="text-right text-xs font-medium leading-snug text-blue-700">
-                      Se asignan automáticamente al aprobar tu pago
+                      {successData.isDupla
+                        ? "Cada integrante recibe su propio dorsal al aprobar el pago"
+                        : "Se asignan automáticamente al aprobar tu pago"}
                     </span>
                   </div>
                 </div>
@@ -1180,10 +1499,12 @@ export function RegistrationWizard({
                     <span className="shrink-0 text-gray-500">
                       Inscripción ({successData.distanceLabel ? `${successData.distanceLabel} · ` : ""}
                       {successData.categoryName || "categoría"})
+                      {successData.isDupla ? " · 2 integrantes" : ""}
                     </span>
                     <span className="font-semibold text-gray-900">
                       {successData.currency === "EUR" ? "€" : "$"}
                       {successData.categoryPrice.toFixed(2)}
+                      {successData.isDupla ? " × 2" : ""}
                     </span>
                   </div>
                   {successData.shirtSize && successData.shirtExtraUSD > 0 && (
@@ -1245,7 +1566,7 @@ export function RegistrationWizard({
                   <div className="flex justify-between items-center text-sm">
                     <span className="text-gray-500">Estado</span>
                     <Badge className="bg-amber-100 text-amber-700 hover:bg-amber-100">
-                      PENDIENTE
+                      PREINSCRITO · PENDIENTE
                     </Badge>
                   </div>
                   {successData.registrationId && (
@@ -1260,8 +1581,9 @@ export function RegistrationWizard({
               </div>
 
               <p className="text-center text-sm text-gray-500">
-                Recibirás confirmación por correo electrónico una vez aprobada tu
-                inscripción.
+                {successData.isDupla
+                  ? "Recibirán la confirmación por correo electrónico (ambos integrantes) una vez verificado el pago — lapso de 24 a 48 horas."
+                  : "Recibirás confirmación por correo electrónico una vez aprobada tu inscripción. En un lapso de 24 a 48 horas llega la verificación de tu pago."}
               </p>
 
               <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
@@ -1370,6 +1692,12 @@ export function RegistrationWizard({
                         update,
                         handleCedulaChange,
                         handleRegistrationTypeChange,
+                        duplaMode,
+                        onDuplaModeChange: handleDuplaModeChange,
+                        partnerAge,
+                        partnerBirthDateIssue,
+                        partnerLookupInfo,
+                        handlePartnerCedulaChange,
                       })}
                     {currentStep === 2 &&
                       renderStep2({
@@ -1383,6 +1711,8 @@ export function RegistrationWizard({
                         event,
                         currency: effectiveCurrency,
                         bcvRates,
+                        duplaMode,
+                        partnerAge,
                       })}
                     {currentStep === 3 &&
                       renderStep3({
@@ -1400,6 +1730,8 @@ export function RegistrationWizard({
                         visibleAccounts,
                         waiverAccepted,
                         setWaiverAccepted,
+                        duplaMode,
+                        perPersonBase,
                       })}
                   </motion.div>
                 </AnimatePresence>
@@ -1581,6 +1913,14 @@ interface Step1Props {
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   handleCedulaChange: (value: string) => void;
   handleRegistrationTypeChange: (val: "self" | "other") => void;
+  /** Modalidad dupla (2 integrantes que compiten juntos) */
+  duplaMode: boolean;
+  onDuplaModeChange: (v: boolean) => void;
+  /** Integrante 2: edad en vivo + diagnóstico de fecha + lookup */
+  partnerAge: number | null;
+  partnerBirthDateIssue: string | null;
+  partnerLookupInfo: { nombre: string } | null;
+  handlePartnerCedulaChange: (value: string) => void;
 }
 
 function renderStep1({
@@ -1592,6 +1932,12 @@ function renderStep1({
   update,
   handleCedulaChange,
   handleRegistrationTypeChange,
+  duplaMode,
+  onDuplaModeChange,
+  partnerAge,
+  partnerBirthDateIssue,
+  partnerLookupInfo,
+  handlePartnerCedulaChange,
 }: Step1Props) {
   const selfMode = formData.registrationType === "self";
 
@@ -1670,6 +2016,61 @@ function renderStep1({
             </p>
           </div>
         )}
+      </div>
+
+      {/* ── Modalidad: Individual o Dupla ── */}
+      <div>
+        <Label className="mb-2 block text-sm font-semibold text-gray-700">
+          Modalidad de inscripción
+        </Label>
+        <RadioGroup
+          value={duplaMode ? "dupla" : "individual"}
+          onValueChange={(v) => onDuplaModeChange(v === "dupla")}
+          className="grid gap-3 sm:grid-cols-2"
+        >
+          <label
+            htmlFor="mod-individual"
+            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
+              !duplaMode
+                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
+                : "border-gray-200 bg-white hover:border-gray-300"
+            }`}
+          >
+            <RadioGroupItem value="individual" id="mod-individual" className="mt-0.5" />
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <User className="size-4 text-red-600" />
+                <span className="font-semibold text-gray-900">Individual</span>
+              </div>
+              <p className="mt-1 text-xs text-gray-500">
+                Un solo participante con su propio dorsal.
+              </p>
+            </div>
+          </label>
+
+          <label
+            htmlFor="mod-dupla"
+            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
+              duplaMode
+                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
+                : "border-gray-200 bg-white hover:border-gray-300"
+            }`}
+          >
+            <RadioGroupItem value="dupla" id="mod-dupla" className="mt-0.5" />
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <Users className="size-4 text-red-600" />
+                <span className="font-semibold text-gray-900">
+                  Dupla / Pareja (2 integrantes)
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-gray-500">
+                Compite en pareja: categoría compartida, cobro por persona y UN
+                dorsal para cada integrante (pago único para el par).
+              </p>
+            </div>
+          </label>
+        </RadioGroup>
       </div>
 
       <Separator />
@@ -1874,6 +2275,187 @@ function renderStep1({
         </div>
       </div>
 
+      {/* ── Integrante 2 de la DUPLA (mismas reglas y lookup que el titular) ── */}
+      {duplaMode && datosVisibles && (
+        <div className="space-y-4 rounded-xl border-2 border-red-200 bg-red-50/40 p-4 sm:p-5">
+          <div className="flex items-center gap-2">
+            <div className="flex size-8 items-center justify-center rounded-lg bg-red-100 text-red-600">
+              <Users className="size-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">
+                Integrante 2 — compañero/a de dupla
+              </h3>
+              <p className="text-xs text-gray-500">
+                Se valida igual que el titular. La categoría se elige para que
+                AMBOS sean elegibles y cada uno recibirá su dorsal.
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="partnerCedula" className="mb-1.5 block">
+              <Hash className="size-3.5" /> Cédula de identidad
+              <RequiredMark />
+            </Label>
+            <Input
+              id="partnerCedula"
+              value={formData.partnerCedula}
+              onChange={(e) => handlePartnerCedulaChange(e.target.value)}
+              placeholder="V-87654321"
+              autoComplete="off"
+              aria-invalid={!!errors.partnerCedula}
+            />
+            <FieldError message={errors.partnerCedula} />
+            {partnerLookupInfo && (
+              <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                <p className="flex items-center gap-1.5 font-semibold">
+                  <UserCheck className="size-3.5" />
+                  ¡Encontrado: {partnerLookupInfo.nombre}!
+                </p>
+                <p className="mt-0.5 leading-relaxed">
+                  Cargamos sus datos guardados automáticamente.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label className="mb-1.5 block">
+                <User className="size-3.5" /> Género
+                <RequiredMark />
+              </Label>
+              <Select
+                value={formData.partnerGenero}
+                onValueChange={(v) => update("partnerGenero", v)}
+              >
+                <SelectTrigger className="w-full" aria-invalid={!!errors.partnerGenero}>
+                  <SelectValue placeholder="Selecciona…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {GENDERS.map((g) => (
+                    <SelectItem key={g.value} value={g.value}>
+                      {g.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FieldError message={errors.partnerGenero} />
+            </div>
+
+            <div>
+              <Label htmlFor="partnerNombres" className="mb-1.5 block">
+                <User className="size-3.5" /> Nombres
+                <RequiredMark />
+              </Label>
+              <Input
+                id="partnerNombres"
+                value={formData.partnerNombres}
+                onChange={(e) => update("partnerNombres", e.target.value)}
+                placeholder="Nombres"
+                aria-invalid={!!errors.partnerNombres}
+              />
+              <FieldError message={errors.partnerNombres} />
+            </div>
+
+            <div>
+              <Label htmlFor="partnerApellidos" className="mb-1.5 block">
+                <User className="size-3.5" /> Apellidos
+                <RequiredMark />
+              </Label>
+              <Input
+                id="partnerApellidos"
+                value={formData.partnerApellidos}
+                onChange={(e) => update("partnerApellidos", e.target.value)}
+                placeholder="Apellidos"
+                aria-invalid={!!errors.partnerApellidos}
+              />
+              <FieldError message={errors.partnerApellidos} />
+            </div>
+
+            <div>
+              <Label htmlFor="partnerFechaNacimiento" className="mb-1.5 block">
+                <Calendar className="size-3.5" /> Fecha de nacimiento
+                <RequiredMark />
+              </Label>
+              <Input
+                id="partnerFechaNacimiento"
+                type="date"
+                value={formData.partnerFechaNacimiento}
+                onChange={(e) => update("partnerFechaNacimiento", e.target.value)}
+                max={toInputDate(new Date())}
+                aria-invalid={!!errors.partnerFechaNacimiento || !!partnerBirthDateIssue}
+              />
+              <FieldError message={errors.partnerFechaNacimiento} />
+            </div>
+
+            <div>
+              <Label className="mb-1.5 block">
+                <Trophy className="size-3.5" /> Edad calculada
+              </Label>
+              <div
+                className={`flex h-9 items-center rounded-md border px-3 text-sm ${
+                  partnerBirthDateIssue
+                    ? "border-red-300 bg-red-50"
+                    : "border-gray-200 bg-gray-50"
+                }`}
+              >
+                {partnerAge !== null ? (
+                  <span
+                    className={`font-semibold ${
+                      partnerBirthDateIssue ? "text-red-600" : "text-gray-800"
+                    }`}
+                  >
+                    {partnerAge} años
+                  </span>
+                ) : (
+                  <span className="text-gray-400">
+                    Se calculará al ingresar la fecha
+                  </span>
+                )}
+              </div>
+              {partnerBirthDateIssue && (
+                <p className="mt-1 flex items-center gap-1 text-xs font-medium text-red-600">
+                  <AlertCircle className="size-3" /> {partnerBirthDateIssue}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <Label htmlFor="partnerEmail" className="mb-1.5 block">
+                <Mail className="size-3.5" /> Correo electrónico
+                <RequiredMark />
+              </Label>
+              <Input
+                id="partnerEmail"
+                type="email"
+                value={formData.partnerEmail}
+                onChange={(e) => update("partnerEmail", e.target.value)}
+                placeholder="correo@ejemplo.com"
+                aria-invalid={!!errors.partnerEmail}
+              />
+              <FieldError message={errors.partnerEmail} />
+            </div>
+
+            <div>
+              <Label htmlFor="partnerTelefono" className="mb-1.5 block">
+                <Phone className="size-3.5" /> Teléfono
+                <RequiredMark />
+              </Label>
+              <Input
+                id="partnerTelefono"
+                value={formData.partnerTelefono}
+                onChange={(e) => update("partnerTelefono", e.target.value)}
+                placeholder="0412-7654321"
+                aria-invalid={!!errors.partnerTelefono}
+              />
+              <FieldError message={errors.partnerTelefono} />
+            </div>
+          </div>
+        </div>
+      )}
+
       <Separator />
 
       {/* Emergency contact */}
@@ -1972,6 +2554,10 @@ interface Step2Props {
   currency: "USD" | "EUR";
   /** Tasas BCV vigentes para mostrar el monto en Bolívares por distancia */
   bcvRates: { USD: number | null; EUR: number | null };
+  /** Modalidad dupla: categoría compartida por los 2 integrantes */
+  duplaMode: boolean;
+  /** Edades de la dupla (integrante 2 — el 1 es calculatedAge) */
+  partnerAge: number | null;
 }
 
 function renderStep2({
@@ -1985,6 +2571,8 @@ function renderStep2({
   event,
   currency,
   bcvRates,
+  duplaMode,
+  partnerAge,
 }: Step2Props) {
   const showClubOtro = formData.club === CLUB_OPCIONES_ESPECIALES[0];
   const dists = event.distances || [];
@@ -2210,8 +2798,10 @@ function renderStep2({
         </div>
 
         {/* ── Persona con discapacidad (Task B) ──
-            Solo cuando la distancia elegida tiene la categoría habilitada. */}
-        {discapacidadAvailable && (
+            Solo cuando la distancia elegida tiene la categoría habilitada.
+            En modo dupla no se muestra: la dupla compite por categoría
+            compartida y el servidor la resuelve por nombre. */}
+        {discapacidadAvailable && !duplaMode && (
           <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition-colors bg-white hover:border-purple-300 border-purple-200 ring-1 ring-purple-100">
             <Checkbox
               checked={formData.discapacidad}
@@ -2231,6 +2821,21 @@ function renderStep2({
               </span>
             </span>
           </label>
+        )}
+
+        {/* ── DUPLA: la categoría es compartida por los 2 integrantes ── */}
+        {duplaMode && calculatedAge !== null && (
+          <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs text-blue-800">
+            <p className="font-semibold">
+              Modalidad dupla — la categoría es COMPARTIDA
+            </p>
+            <p className="mt-0.5 leading-relaxed">
+              Se asigna una categoría compatible con AMBOS integrantes (edad del
+              titular: {calculatedAge} años{partnerAge !== null ? ` · edad del
+              integrante 2: ${partnerAge} años` : " — falta la fecha del integrante 2 en el Paso 1"}).
+              Cada uno recibirá su propio dorsal al aprobar el pago.
+            </p>
+          </div>
         )}
 
         {calculatedAge === null ? (
@@ -2373,6 +2978,48 @@ function renderStep2({
             })}
           </RadioGroup>
           <FieldError message={errors.shirtSize} />
+
+          {/* ── DUPLA: talla de franela del integrante 2 (cobro propio) ── */}
+          {duplaMode && (
+            <div className="mt-5 rounded-lg border border-red-200 bg-red-50/40 p-4">
+              <p className="mb-3 text-sm font-bold text-gray-900">
+                <Shirt className="mr-1.5 inline size-4 text-red-600" />
+                Talla de franela del integrante 2
+              </p>
+              <RadioGroup
+                value={formData.partnerShirtSize}
+                onValueChange={(v) => update("partnerShirtSize", v)}
+                className="grid grid-cols-3 gap-2 sm:grid-cols-6"
+              >
+                {TALLAS_FRANELA.map((t) => {
+                  const isSelected = formData.partnerShirtSize === t.value;
+                  return (
+                    <label
+                      key={`p-${t.value}`}
+                      htmlFor={`pshirt-${t.value}`}
+                      className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
+                        isSelected
+                          ? "border-red-500 bg-red-50 ring-2 ring-red-100"
+                          : "border-gray-200 bg-white hover:border-gray-300"
+                      }`}
+                    >
+                      <RadioGroupItem
+                        value={t.value}
+                        id={`pshirt-${t.value}`}
+                        className="sr-only"
+                      />
+                      <span className="text-sm font-bold text-gray-900">
+                        {t.value}
+                      </span>
+                      <span className="text-[10px] text-gray-400">
+                        {t.label.split("—")[1]?.trim()}
+                      </span>
+                    </label>
+                  );
+                })}
+              </RadioGroup>
+            </div>
+          )}
         </div>
       )}
 
@@ -2471,6 +3118,10 @@ interface Step3Props {
   visibleAccounts: PaymentAccount[];
   waiverAccepted: boolean;
   setWaiverAccepted: (v: boolean) => void;
+  /** Modalidad dupla: cobro por persona, pago único para el par */
+  duplaMode: boolean;
+  /** Precio por persona (categoría/distancia) para el desglose */
+  perPersonBase: number;
 }
 
 function renderStep3({
@@ -2488,7 +3139,10 @@ function renderStep3({
   visibleAccounts,
   waiverAccepted,
   setWaiverAccepted,
+  duplaMode,
+  perPersonBase,
 }: Step3Props) {
+  const sym = currency === "EUR" ? "€" : "$";
   return (
     <div className="space-y-6">
       {/* Monto congelado */}
@@ -2496,10 +3150,12 @@ function renderStep3({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wide text-red-600">
-              Monto total a pagar
+              {duplaMode
+                ? "Monto total de la dupla (2 integrantes)"
+                : "Monto total a pagar"}
             </p>
             <p className="text-2xl font-bold text-gray-900">
-              {currency === "EUR" ? "€" : "$"}
+              {sym}
               {totalUSD.toFixed(2)}
               {totalBs !== null && (
                 <span className="ml-2 text-base font-semibold text-gray-600">
@@ -2511,6 +3167,14 @@ function renderStep3({
                 </span>
               )}
             </p>
+            {duplaMode && (
+              <p className="mt-1 text-xs leading-relaxed text-gray-500">
+                COBRO POR PERSONA: {sym}
+                {perPersonBase.toFixed(2)} × 2 integrantes — cada uno con su
+                propio dorsal. UN solo pago (método, referencia y comprobante)
+                para el par.
+              </p>
+            )}
           </div>
           <div className="text-right">
             {rateLoading ? (

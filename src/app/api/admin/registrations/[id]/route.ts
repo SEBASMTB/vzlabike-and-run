@@ -4,6 +4,7 @@ import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration, releaseBib } from "@/lib/bib-assignment";
 import { bibBoxLabel } from "@/lib/payment-accounts";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
+import { APP_BASE_URL, waiverUrlFor } from "@/lib/waiver";
 
 /** Envía el correo de aprobación; jamás bloquea ni lanza */
 async function notifyApproval(regId: string): Promise<{
@@ -33,11 +34,19 @@ async function notifyApproval(regId: string): Promise<{
       eventTitle: event?.title || "",
       eventDate: event?.date ? String(event.date) : null,
       eventLocation: event?.location || null,
-      eventDistance: event?.distance || null,
+      eventDistance: reg.distanceLabel || event?.distance || null,
       categoryName,
       bibNumber: reg.bibNumber,
       bibBoxLabel: reg.bibBoxLabel || null,
       eventSlug: event?.slug || null,
+      // Paquete automático de aprobación: liberación YA RELLENADA (atleta/dupla
+      // + evento + fecha) lista para imprimir y reglamento del evento
+      waiverUrl: event?.slug
+        ? waiverUrlFor(APP_BASE_URL, event.slug, reg.id)
+        : null,
+      reglamentoUrl: event?.slug
+        ? `${APP_BASE_URL}/eventos/${event.slug}`
+        : null,
     });
     return {
       emailSent: result.sent,

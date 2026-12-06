@@ -4,6 +4,7 @@ import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration } from "@/lib/bib-assignment";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { sendApprovalEmail } from "@/lib/email";
+import { APP_BASE_URL, waiverUrlFor } from "@/lib/waiver";
 
 /**
  * POST /api/admin/registrations/quick
@@ -207,6 +208,13 @@ export async function POST(request: NextRequest) {
         bibNumber: assigned.bibNumber,
         bibBoxLabel: assigned.bibBoxLabel,
         eventSlug: event.slug || null,
+        // Mismo paquete automático que el PATCH: liberación rellenada + reglamento
+        waiverUrl: event.slug
+          ? waiverUrlFor(APP_BASE_URL, event.slug, registration.id)
+          : null,
+        reglamentoUrl: event.slug
+          ? `${APP_BASE_URL}/eventos/${event.slug}`
+          : null,
       });
       emailSent = emailResult.sent;
       emailSkipped = emailResult.skipped;

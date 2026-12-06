@@ -240,6 +240,12 @@ interface ApprovalEmailData {
   bibNumber: number | null;
   bibBoxLabel?: string | null;
   eventSlug?: string | null;
+  // Enlaces automáticos del paquete de aprobación:
+  // - waiverUrl: liberación de responsabilidad YA RELLENADA (datos del
+  //   atleta/dupla, evento y fecha) lista para descargar e imprimir.
+  // - reglamentoUrl: reglas/reglamento del evento en su página pública.
+  waiverUrl?: string | null;
+  reglamentoUrl?: string | null;
 }
 
 function generateApprovalHTML(data: ApprovalEmailData): string {
@@ -369,6 +375,47 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
                   </td>
                 </tr>
               </table>
+
+              <!-- Paquete de aprobación: liberación rellenada + reglamento -->
+              ${
+                data.waiverUrl || data.reglamentoUrl
+                  ? `
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #eff6ff; border-radius: 8px; border: 1px solid #bfdbfe; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 18px 20px;">
+                    <p style="margin: 0 0 6px 0; color: #1e40af; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;">
+                      Documentos listos para descargar e imprimir
+                    </p>
+                    <p style="margin: 0 0 14px 0; color: #555555; font-size: 14px; line-height: 1.6;">
+                      Tu liberación de responsabilidad ya viene rellenada con tus datos, el evento y la fecha. Descárgala, imprímela y fírmala para presentarla el día del evento junto con el reglamento.
+                    </p>
+                    <table role="presentation" cellpadding="0" cellspacing="0" align="center">
+                      <tr>
+                        ${
+                          data.waiverUrl
+                            ? `<td style="padding: 0 6px;">
+                          <a href="${data.waiverUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 600; font-size: 14px;">
+                            Liberación de responsabilidad (imprimir)
+                          </a>
+                        </td>`
+                            : ""
+                        }
+                        ${
+                          data.reglamentoUrl
+                            ? `<td style="padding: 0 6px;">
+                          <a href="${data.reglamentoUrl}" style="display: inline-block; background-color: #ffffff; color: #1d4ed8; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 600; font-size: 14px; border: 1px solid #93c5fd;">
+                            Ver reglamento del evento
+                          </a>
+                        </td>`
+                            : ""
+                        }
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>`
+                  : ""
+              }
 
               <!-- CTA Button -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom: 24px;">
