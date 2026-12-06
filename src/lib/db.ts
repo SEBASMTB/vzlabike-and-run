@@ -348,6 +348,7 @@ CREATE TABLE IF NOT EXISTS "Category" (
     "maxAge" INTEGER NOT NULL DEFAULT 99,
     "gender" TEXT NOT NULL DEFAULT 'MIXTO',
     "distanceKm" REAL,
+    "modality" TEXT NOT NULL DEFAULT 'INDIVIDUAL',
     "price" REAL NOT NULL DEFAULT 0,
     "isDiscapacidad" BOOLEAN NOT NULL DEFAULT 0,
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
@@ -663,6 +664,9 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     maxAge: 'INTEGER NOT NULL DEFAULT 99',
     gender: "TEXT NOT NULL DEFAULT 'MIXTO'",
     distanceKm: 'REAL',
+    // Modalidad de la categoría ('INDIVIDUAL' | 'DUPLA'); ALTER TABLE la añade
+    // automáticamente a bases de datos antiguas con DEFAULT para NOT NULL
+    modality: "TEXT NOT NULL DEFAULT 'INDIVIDUAL'",
     price: 'REAL NOT NULL DEFAULT 0',
     // Lote de dorsales de la categoría (asignación al aprobar)
     bibStart: 'INTEGER',

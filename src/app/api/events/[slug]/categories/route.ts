@@ -114,6 +114,8 @@ export async function GET(
       distanceId: string | null;
       // Categoría Discapacidad de su pestaña (solo se asigna si el corredor la declara)
       isDiscapacidad: boolean;
+      // Modalidad definida por el organizador en el panel: INDIVIDUAL | DUPLA
+      modality: string;
     }>;
     let source: "db" | "defaults";
 
@@ -130,6 +132,8 @@ export async function GET(
         // Pestaña de distancia a la que pertenece (null = general del evento)
         distanceId: c.distanceId ?? null,
         isDiscapacidad: c.isDiscapacidad === true,
+        // Modalidad editable por el organizador (individual/dupla)
+        modality: (c as { modality?: string }).modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
       }));
     } else {
       // 2) Fallback: categorías estándar del deporte
@@ -152,6 +156,7 @@ export async function GET(
         price: event.price || 0,
         distanceId: null,
         isDiscapacidad: false,
+        modality: "INDIVIDUAL",
       }));
     }
 

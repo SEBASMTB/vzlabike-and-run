@@ -235,8 +235,11 @@ model Category {
   name      String  // Ej: "Elite Masculino", "Master F 40-49", "Juvenil Mixto"
   minAge    Int     // Edad mínima inclusive
   maxAge    Int     // Edad máxima inclusive
-  gender    String  // 'M', 'F', 'MIXTO'
+  gender    String  // 'M', 'F', 'MIXTO' (texto libre en el panel)
   distanceKm Float? // Distancia en km (null si es misma para todos)
+  // Modalidad de la categoría: 'INDIVIDUAL' o 'DUPLA'. Editable por fila en
+  // el panel; el valor por defecto para categorías ya existentes es individual.
+  modality  String  @default("INDIVIDUAL")
 
   // --- Pestaña de distancia a la que pertenece (módulo de distancias) ---
   // null = categoría general del evento (modo clásico, sin distancias)

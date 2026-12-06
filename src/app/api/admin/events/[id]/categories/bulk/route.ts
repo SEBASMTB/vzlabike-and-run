@@ -15,10 +15,13 @@ import { requireAuth } from "@/lib/auth";
  *
  * Body: {
  *   categories: Array<{
+ *     id?: string;        // ID real de la fila ya guardada (edición libre:
+ *                         // la fila se ACTUALIZA en su lugar aunque cambien
+ *                         // nombre/edades — no se recrea ni rompe inscripciones)
  *     name: string;
  *     minAge: number;
  *     maxAge: number;
- *     gender: string;  // M, F, MIXTO
+ *     gender: string;  // M, F, MIXTO (texto libre desde el panel)
  *     distanceKm?: number;
  *     distanceId?: string | null; // Pestaña de distancia (módulo de distancias)
  *     price?: number;
@@ -26,6 +29,7 @@ import { requireAuth } from "@/lib/auth";
  *     bibEnd?: number | null;    // Lote de dorsales: fin (opcional)
  *     orden?: number;            // Orden manual (visual) → sortOrder
  *     isDiscapacidad?: boolean;  // Categoría Discapacidad de la pestaña (Task B)
+ *     modality?: string;         // Modalidad de la fila: INDIVIDUAL | DUPLA
  *   }>
  * }
  *
@@ -90,6 +94,11 @@ export async function POST(
       let updatedCount = 0;
       let createdCount = 0;
 
+      // Mapa por ID real: el panel envía el id de cada fila ya guardada, así
+      // EDITAR libremente (renombrar, cambiar rangos, género, modalidad…)
+      // actualiza la MISMA fila en lugar de crear otra y borrar la original.
+      const byId = new Map(existing.map((c) => [c.id, c]));
+
       for (const cat of categories) {
         // distanceId solo se acepta si pertenece al evento; "" = general
         const distanceId =
@@ -97,7 +106,14 @@ export async function POST(
             ? cat.distanceId
             : null;
         const key = `${distanceId ?? ""}|${String(cat.name || "").trim().toUpperCase()}|${cat.gender}|${cat.minAge}|${cat.maxAge}`;
-        const match = byIdentity.get(key);
+        // 1) Por ID real (fila ya guardada que el organizador editó); solo
+        //    si el id pertenece a ESTE evento. 2) Fallback por identidad para
+        //    filas nuevas y clientes antiguos sin id.
+        const matchById =
+          typeof cat.id === "string" && cat.id && byId.get(cat.id)
+            ? byId.get(cat.id)
+            : null;
+        const match = matchById ?? byIdentity.get(key);
 
         const data = {
           name: cat.name,
@@ -109,6 +125,14 @@ export async function POST(
           price: cat.price ?? event.price ?? 0,
           bibStart: cleanBib(cat.bibStart),
           bibEnd: cleanBib(cat.bibEnd),
+          // Modalidad (individual/dupla): se acepta el valor del panel; si el
+          // campo no viene (cliente antiguo) se conserva el de la fila.
+          modality:
+            cat.modality === "DUPLA" || cat.modality === "INDIVIDUAL"
+              ? cat.modality
+              : matchById?.modality === "DUPLA" || match?.modality === "DUPLA"
+                ? "DUPLA"
+                : "INDIVIDUAL",
           // Discapacidad: solo true si viene explícitamente. Si el campo NO
           // viene (cliente antiguo con JS en caché) se conserva el valor de la
           // fila existente — un guardado no debe apagar la categoría por error.

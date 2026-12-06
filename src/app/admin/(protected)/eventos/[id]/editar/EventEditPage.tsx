@@ -17,6 +17,7 @@ interface EventEditPageProps {
     bibEnd?: number | null;
     distanceId?: string | null; // Pestaña de distancia (null = general)
     isDiscapacidad?: boolean; // Categoría Discapacidad (Task B)
+    modality?: string; // Modalidad de la fila: INDIVIDUAL | DUPLA
   }>;
   distances?: Array<{
     id: string;
@@ -133,6 +134,8 @@ export default function EventEditPage({
     distanceKey: cat.distanceId ? String(cat.distanceId) : "",
     // Categoría Discapacidad de su pestaña (Task B)
     isDiscapacidad: cat.isDiscapacidad === true,
+    // Modalidad editable en la tabla (individual/dupla)
+    modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
   }));
 
   return (

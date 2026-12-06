@@ -126,7 +126,7 @@ interface CategoryRow {
   name: string;
   minAge: number;
   maxAge: number;
-  gender: string; // M, F, MIXTO
+  gender: string; // M, F, MIXTO (texto libre en la fila)
   distanceKm: string;
   price: string;
   bibStart: string; // Lote de dorsales: inicio (vacío = sin lote)
@@ -140,6 +140,8 @@ interface CategoryRow {
   distanceKey?: string;
   /** Categoría Discapacidad (personas con discapacidad) de su pestaña — Task B */
   isDiscapacidad?: boolean;
+  /** Modalidad de la fila: 'INDIVIDUAL' | 'DUPLA' (editable libremente) */
+  modality?: string;
 }
 
 /**
@@ -484,12 +486,10 @@ function generateCategories(interval: 5 | 10, basePrice: number): CategoryRow[] 
 }
 
 /**
- * Extrae un rango de edad del nombre de la categoría para mantener la
- * columna Edad sincronizada con el Nombre:
- *   "15-18" → minAge 15 / maxAge 18   (también "Elite 15-18 M", "15 – 18")
- *   "19+"   → minAge 19 / maxAge 99   (edad abierta, se muestra "19+")
- * Solo acepta patrones claros con edades plausibles (0–120) para no
- * arrastrar falsos positivos tipo "10K" (kilómetros) o "2024-2025" (años).
+ * Extrae un rango de edad de un texto ("15-18" → 15/18, "19+" → 19/99).
+ * YA NO se usa para sincronizar la columna Edad con el Nombre: la tabla es
+ * 100 % editable y las edades son campos independientes que el organizador
+ * escribe libremente. Se conserva como utilidad de parsing (importable).
  */
 export function parseAgeRangeFromName(
   name: string
@@ -1211,6 +1211,35 @@ export default function EventFormPage({
     ]);
   };
 
+  /**
+   * FILA RÁPIDA: agrega una categoría en blanco a la pestaña activa SIN
+   * formulario ni validaciones — todos los campos se editan directamente
+   * en la tabla (nombre, edades, género, modalidad, km, precio).
+   * Precio por defecto: el de la pestaña activa (o el del evento).
+   */
+  const handleAddBlankCategoryRow = () => {
+    const activeTab = distances.find((d) => d.key === activeCatKey);
+    const defaultPrice =
+      (activeTab && activeTab.price !== "" ? activeTab.price : "") ||
+      formData.price ||
+      "0";
+    setCategories((prev) => [
+      ...prev,
+      {
+        name: "",
+        minAge: 0,
+        maxAge: 99,
+        gender: "MIXTO",
+        distanceKm: "",
+        price: defaultPrice,
+        bibStart: "",
+        bibEnd: "",
+        distanceKey: activeCatKey,
+        modality: "INDIVIDUAL",
+      },
+    ]);
+  };
+
   /** Elimina una fila VISIBLE de la pestaña activa (índice dentro de la vista) */
   const handleDeleteCategory = (visibleIdx: number) => {
     const fullIdx = fullIndexOfVisible(visibleIdx);
@@ -1249,10 +1278,10 @@ export default function EventFormPage({
 
   /**
    * Actualiza un campo de una fila VISIBLE (índice dentro de la vista).
-   * SINCRONIZACIÓN Nombre → Edad: si el nuevo nombre contiene un rango claro
-   * ("15-18", "Elite 15-18 M", "19+"), minAge/maxAge se actualizan SOLOS
-   * para que la columna Edad siempre coincida — nunca más "15-18" en Nombre
-   * y "18-24" en Edad.
+   * TABLA 100 % EDITABLE: nombre, edades, género, modalidad, km y precio son
+   * campos INDEPENDIENTES — escribir el nombre ya NO reescribe las edades
+   * (antes un rango dentro del nombre sobrescribía minAge/maxAge a mitad de
+   * la edición) y ningún valor se autocorrige detrás del organizador.
    */
   const handleUpdateCategory = (
     visibleIdx: number,
@@ -1261,19 +1290,6 @@ export default function EventFormPage({
   ) => {
     const fullIdx = fullIndexOfVisible(visibleIdx);
     if (fullIdx < 0) return;
-    if (field === "name") {
-      const range = parseAgeRangeFromName(value);
-      setCategories((prev) =>
-        prev.map((cat, i) =>
-          i === fullIdx
-            ? range
-              ? { ...cat, name: value, minAge: range.min, maxAge: range.max }
-              : { ...cat, name: value }
-            : cat
-        )
-      );
-      return;
-    }
     setCategories((prev) =>
       prev.map((cat, i) => (i === fullIdx ? { ...cat, [field]: value } : cat))
     );
@@ -1567,6 +1583,13 @@ export default function EventFormPage({
       // Save categories if any (de TODAS las pestañas en una sola llamada;
       // el endpoint elimina del evento las que ya no vengan en el payload)
       if (categories.length > 0 && savedEventId) {
+        // Edades 100 % editables: se acepta lo que el organizador escribió
+        // (número o campo vacío). Vacío/ inválido → rango abierto (0 – 99);
+        // el wizard público ya trata 0 y ≥100 como "sin tope".
+        const parseAgeInput = (v: unknown, fallback: number): number => {
+          const n = parseInt(String(v ?? ""), 10);
+          return Number.isFinite(n) && n >= 0 ? n : fallback;
+        };
         const catRes = await fetch(
           `/api/admin/events/${savedEventId}/categories/bulk`,
           {
@@ -1574,15 +1597,21 @@ export default function EventFormPage({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               categories: categories.map((cat, idx) => ({
+                // ID real de la fila ya guardada (modo edición): el endpoint
+                // ACTUALIZA esa misma fila aunque cambien nombre/edades —
+                // las inscripciones que apuntan a la categoría no se rompen.
+                id: cat.id || undefined,
                 name: cat.name,
-                minAge: parseInt(String(cat.minAge)) || 18,
-                maxAge: parseInt(String(cat.maxAge)) || 99,
+                minAge: parseAgeInput(cat.minAge, 0),
+                maxAge: parseAgeInput(cat.maxAge, 99),
                 gender: cat.gender,
                 distanceKm: cat.distanceKm ? parseFloat(cat.distanceKm) : null,
                 price: parseFloat(cat.price) || 0,
                 bibStart: cat.bibStart ? parseInt(cat.bibStart) : null,
                 bibEnd: cat.bibEnd ? parseInt(cat.bibEnd) : null,
                 orden: idx, // orden manual (visual) persistido en sortOrder
+                // Modalidad de la fila (individual/dupla) — editable libremente
+                modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
                 // Pestaña de distancia ya resuelta a ID real ("" → null =
                 // categoría general del evento, modo clásico)
                 distanceId: distKeyToId.get(cat.distanceKey || "") || null,
@@ -3030,6 +3059,15 @@ export default function EventFormPage({
               <Plus className="size-4" />
               Agregar Categoría Especial
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleAddBlankCategoryRow}
+              title="Agrega una fila en blanco: escribe nombre, edades, género, modalidad, km y precio directamente en la tabla"
+            >
+              <Plus className="size-4" />
+              Agregar fila en blanco
+            </Button>
             {bibOverlapError(categories) && (
               <p className="text-xs text-red-600 font-medium self-center">
                 {bibOverlapError(categories)}
@@ -3165,13 +3203,22 @@ export default function EventFormPage({
                 aria-label="Tabla de categorías — área con scroll: usa las barras lateral e inferior o las flechas del teclado para moverte"
                 className="vbr-scroll overflow-x-auto max-h-[70vh] overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-red-400/70"
               >
+                {/* Sugerencias de género para las filas (texto libre: el
+                    organizador puede escribir cualquier valor) */}
+                <datalist id="vbr-gender-options">
+                  <option value="M" />
+                  <option value="F" />
+                  <option value="MIXTO" />
+                </datalist>
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead className="text-xs w-14">Orden</TableHead>
                       <TableHead className="text-xs">Nombre</TableHead>
-                      <TableHead className="text-xs w-[132px]">Género</TableHead>
-                      <TableHead className="text-xs w-28">Edad</TableHead>
+                      <TableHead className="text-xs w-28">Género</TableHead>
+                      <TableHead className="text-xs w-20">Edad mín.</TableHead>
+                      <TableHead className="text-xs w-20">Edad máx.</TableHead>
+                      <TableHead className="text-xs w-28">Modalidad</TableHead>
                       <TableHead className="text-xs w-24">Dist. KM</TableHead>
                       <TableHead className="text-xs w-24">Precio</TableHead>
                       <TableHead className="text-xs w-24">Dorsal desde</TableHead>
@@ -3260,50 +3307,85 @@ export default function EventFormPage({
                           </div>
                         </TableCell>
                         <TableCell>
-                          {/* GÉNERO EDITABLE CON UN CLIC: se cambia aquí
-                              mismo en la fila (sin borrar ni recrear la
-                              categoría). Se guarda con el evento. */}
-                          <Select
-                            value={
-                              cat.gender === "M" || cat.gender === "F" || cat.gender === "MIXTO"
-                                ? cat.gender
-                                : "MIXTO"
+                          {/* GÉNERO LIBRE (texto editable): M, F, MIXTO o el
+                              texto que el organizador escriba — sugerencias
+                              rápidas con datalist. El wizard público trata
+                              cualquier valor distinto de M/F como abierto. */}
+                          <Input
+                            value={cat.gender}
+                            list="vbr-gender-options"
+                            onChange={(e) =>
+                              handleUpdateCategory(idx, "gender", e.target.value)
                             }
+                            className={cn(
+                              "h-8 w-full text-xs font-semibold rounded-md border",
+                              cat.gender === "M"
+                                ? "bg-blue-50 text-blue-700 border-blue-200"
+                                : cat.gender === "F"
+                                  ? "bg-pink-50 text-pink-700 border-pink-200"
+                                  : cat.gender === "MIXTO"
+                                    ? "bg-purple-50 text-purple-700 border-purple-200"
+                                    : ""
+                            )}
+                            title="Escribe el género (M, F, MIXTO o el texto que necesites)"
+                            aria-label={`Género de ${cat.name || "categoría"}`}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          {/* EDAD MÍNIMA editable (antes era solo lectura:
+                              la columna se recalculaba desde el nombre). */}
+                          <Input
+                            type="number"
+                            min="0"
+                            max="120"
+                            value={String(cat.minAge)}
+                            onChange={(e) =>
+                              handleUpdateCategory(idx, "minAge", e.target.value)
+                            }
+                            className="h-8 text-sm w-full"
+                            aria-label={`Edad mínima de ${cat.name || "categoría"}`}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          {/* EDAD MÁXIMA editable (99/999 = abierta; el wizard
+                              público ya trata 0 y ≥100 como "sin tope"). */}
+                          <Input
+                            type="number"
+                            min="0"
+                            value={String(cat.maxAge)}
+                            onChange={(e) =>
+                              handleUpdateCategory(idx, "maxAge", e.target.value)
+                            }
+                            className="h-8 text-sm w-full"
+                            aria-label={`Edad máxima de ${cat.name || "categoría"}`}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          {/* MODALIDAD editable por fila: individual o dupla.
+                              Se guarda con el evento (Category.modality). */}
+                          <Select
+                            value={cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL"}
                             onValueChange={(v) =>
-                              handleUpdateCategory(idx, "gender", v)
+                              handleUpdateCategory(idx, "modality", v)
                             }
                           >
                             <SelectTrigger
                               className={cn(
-                                // Ancho suficiente para leer "Masculino"/
-                                // "Femenino" COMPLETOS (el fijo de 92px los
-                                // recortaba a "Masculin… / Femenin…")
-                                "h-8 w-[120px] text-xs font-semibold rounded-md border",
-                                cat.gender === "M"
-                                  ? "bg-blue-50 text-blue-700 border-blue-200"
-                                  : cat.gender === "F"
-                                    ? "bg-pink-50 text-pink-700 border-pink-200"
-                                    : "bg-purple-50 text-purple-700 border-purple-200"
+                                "h-8 w-full text-xs font-semibold rounded-md border",
+                                cat.modality === "DUPLA"
+                                  ? "bg-amber-50 text-amber-700 border-amber-200"
+                                  : "bg-slate-50 text-slate-700 border-slate-200"
                               )}
-                              title="Clic para cambiar el género de la categoría"
-                              aria-label={`Género de ${cat.name}`}
+                              title="Modalidad de la categoría: individual o dupla"
+                              aria-label={`Modalidad de ${cat.name || "categoría"}`}
                             >
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="M">Masculino</SelectItem>
-                              <SelectItem value="F">Femenino</SelectItem>
-                              <SelectItem value="MIXTO">Mixto</SelectItem>
+                              <SelectItem value="INDIVIDUAL">Individual</SelectItem>
+                              <SelectItem value="DUPLA">Dupla</SelectItem>
                             </SelectContent>
                           </Select>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {/* Edad abierta (>= 99, incl. el 999 que usa el
-                              generador/importador como "sin tope") se muestra
-                              "19+" (no "19-999" ni "19-+"); cerrada "30-39" */}
-                          {cat.maxAge >= 99
-                            ? `${cat.minAge}+`
-                            : `${cat.minAge}-${cat.maxAge}`}
                         </TableCell>
                         <TableCell>
                           <Input
@@ -3437,6 +3519,9 @@ export default function EventFormPage({
                       · pestaña: {activeCatKey ? (distances.find((d) => d.key === activeCatKey)?.label || "?") : "General"}
                     </span>
                   )}
+                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
+                    · Todos los campos son editables: nombre, edades, género, modalidad, km y precio — también agregar o quitar filas
+                  </span>
                   <span className="inline-flex items-center gap-1 text-[11px] text-red-600 font-medium">
                     <GripVertical className="size-3" />
                     Arrastra las filas o usa ↑/↓ para ordenarlas — se guarda al instante
@@ -3459,6 +3544,15 @@ export default function EventFormPage({
                 No hay categorías {distances.length > 0 ? "en esta pestaña" : "definidas"}. Selecciona una plantilla arriba o
                 usa los botones para generar categorías automáticamente.
               </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3"
+                onClick={handleAddBlankCategoryRow}
+              >
+                <Plus className="size-4" />
+                Agregar fila en blanco
+              </Button>
             </div>
           )}
         </FormSection>
