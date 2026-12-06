@@ -180,6 +180,17 @@ interface EventFormData {
   hasShirtOption: string;
   shirtPrice: string;
   hasShirt: boolean;
+  /**
+   * Prenda ÚNICA del kit (Módulo 6): "franela" | "maillot" | "ninguna".
+   * Rige el único bloque de prenda del formulario público — nunca franela
+   * y maillot a la vez. Al guardar se mapea a los campos de BD:
+   *  - franela  → hasShirt=true, includesJersey=false
+   *  - maillot  → hasShirt=true, includesJersey=true (guía Ajuste FIT)
+   *  - ninguna  → hasShirt=false, hasShirtOption="NONE", includesJersey=false
+   * La opción (Incluida/Opcional) y el precio por prenda siguen en
+   * hasShirtOption y shirtPrice y aplican al tipo elegido.
+   */
+  kitGarment: "franela" | "maillot" | "ninguna";
   shirtImage: string;          // base64 image of shirt
   kitInfoDetails: string;      // detailed kit contents
   price: string;
@@ -237,6 +248,7 @@ const defaultFormData: EventFormData = {
   hasShirtOption: "OPTIONAL",
   shirtPrice: "",
   hasShirt: true,
+  kitGarment: "franela",
   shirtImage: "",
   kitInfoDetails: "",
   price: "0",
@@ -525,9 +537,17 @@ export default function EventFormPage({
   const router = useRouter();
   const { toast } = useToast();
 
-  const [formData, setFormData] = useState<EventFormData>({
-    ...defaultFormData,
-    ...initialData,
+  const [formData, setFormData] = useState<EventFormData>(() => {
+    const base = { ...defaultFormData, ...initialData };
+    // Tipo de prenda consolidado (Módulo 6): maillot si el evento lo marca
+    // (includesJersey/hasJerseyGuide), franela si el kit tiene opción distinta
+    // de "Sin prenda", ninguna en caso contrario — un solo bloque de prenda.
+    const kitGarment: EventFormData["kitGarment"] = base.includesJersey
+      ? "maillot"
+      : base.hasShirtOption !== "NONE"
+        ? "franela"
+        : "ninguna";
+    return { ...base, kitGarment };
   });
   const [categories, setCategories] = useState<CategoryRow[]>(
     () => withGuaranteedDiscapacidadRows(initialCategories || [], initialDistances || [])
@@ -1400,9 +1420,15 @@ export default function EventFormPage({
         bannerImage: formData.bannerImage,
         bannerHorizontalUrl: formData.bannerHorizontalUrl || null,
         bannerVerticalUrl: formData.bannerVerticalUrl || null,
-        hasShirtOption: formData.hasShirtOption,
-        shirtPrice: formData.hasShirtOption === "OPTIONAL" ? parseFloat(formData.shirtPrice) || null : null,
-        hasShirt: formData.hasShirtOption !== "NONE",
+        // Módulo 6 — prenda ÚNICA: la opción y el precio aplican al tipo
+        // elegido (franela o maillot); "ninguna" apaga todo el kit de prenda.
+        hasShirtOption: formData.kitGarment === "ninguna" ? "NONE" : formData.hasShirtOption,
+        shirtPrice:
+          formData.kitGarment !== "ninguna" &&
+          formData.hasShirtOption === "OPTIONAL"
+            ? parseFloat(formData.shirtPrice) || null
+            : null,
+        hasShirt: formData.kitGarment !== "ninguna",
         shirtImage: formData.shirtImage,
         kitInfoDetails: formData.kitInfoDetails,
         price: parseFloat(formData.price) || 0,
@@ -1425,8 +1451,8 @@ export default function EventFormPage({
         sponsorsLogos: formData.sponsorsLogos,
         paymentAccounts: formData.paymentAccounts,
         bibBoxSize: parseInt(formData.bibBoxSize) || 100,
-        includesJersey: formData.includesJersey,
-        hasJerseyGuide: formData.includesJersey, // la guía se muestra cuando el evento incluye jersey
+        includesJersey: formData.kitGarment === "maillot",
+        hasJerseyGuide: formData.kitGarment === "maillot", // la guía se muestra cuando la prenda es maillot/jersey
         // Copia de inscripción al correo del cliente/organizador (Resend)
         notificationEmails: formData.notificationEmails,
         // Ventana de inscripción (datetime-local en hora America/Caracas;
@@ -3506,26 +3532,57 @@ export default function EventFormPage({
         >
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* ── Prenda ÚNICA del kit: un solo bloque en el formulario público ── */}
             <div className="space-y-2">
-              <Label>Opción de Franela</Label>
+              <Label>Tipo de prenda del kit</Label>
               <Select
-                value={formData.hasShirtOption}
-                onValueChange={(v) => updateField("hasShirtOption", v)}
+                value={formData.kitGarment}
+                onValueChange={(v) =>
+                  updateField("kitGarment", v as EventFormData["kitGarment"])
+                }
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="INCLUDED">Incluida</SelectItem>
-                  <SelectItem value="OPTIONAL">Opcional</SelectItem>
-                  <SelectItem value="NONE">Sin Franela</SelectItem>
+                  <SelectItem value="franela">Franela</SelectItem>
+                  <SelectItem value="maillot">Maillot / Jersey (Ajuste FIT)</SelectItem>
+                  <SelectItem value="ninguna">Ninguna (sin prenda)</SelectItem>
                 </SelectContent>
               </Select>
+              <p className="text-xs text-gray-500">
+                El formulario público muestra UN solo bloque de prenda (titular e
+                integrante 2 de la dupla) regido por esta configuración — nunca
+                franela y maillot juntos.
+              </p>
             </div>
 
-            {formData.hasShirtOption === "OPTIONAL" && (
+            {formData.kitGarment !== "ninguna" && (
               <div className="space-y-2">
-                <Label htmlFor="shirtPrice">Precio Franela (USD)</Label>
+                <Label>Opción de la prenda</Label>
+                <Select
+                  value={formData.hasShirtOption === "OPTIONAL" ? "OPTIONAL" : "INCLUDED"}
+                  onValueChange={(v) => updateField("hasShirtOption", v)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="INCLUDED">
+                      Incluida — sin opción de declinar
+                    </SelectItem>
+                    <SelectItem value="OPTIONAL">
+                      Opcional — con «No deseo ($0)»
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {formData.kitGarment !== "ninguna" &&
+              formData.hasShirtOption === "OPTIONAL" && (
+              <div className="space-y-2">
+                <Label htmlFor="shirtPrice">Precio por prenda (USD)</Label>
                 <Input
                   id="shirtPrice"
                   type="number"
@@ -3536,35 +3593,15 @@ export default function EventFormPage({
                   placeholder="5.00"
                 />
                 <p className="text-xs text-gray-500">
-                  En el formulario público se muestra el botón «No deseo franela
-                  ($0)» antes de las tallas XS–XXL (titular e integrante 2 de la
-                  dupla); el precio se suma solo si eligen una talla.
+                  En el formulario público se muestra el botón «No deseo{" "}
+                  {formData.kitGarment === "maillot" ? "maillot" : "franela"} ($0)»
+                  antes de las tallas (titular e integrante 2 de la dupla); el
+                  precio se suma solo si eligen una talla.
                 </p>
               </div>
             )}
 
-            {/* ¿El evento incluye Maillot / Jersey? (Ajuste FIT) */}
-            <div className="space-y-2">
-              <Label className="flex items-center gap-1">
-                ¿El evento incluye Maillot / Jersey (Ajuste FIT)?
-              </Label>
-              <Select
-                value={formData.includesJersey ? "si" : "no"}
-                onValueChange={(v) =>
-                  updateField("includesJersey", v === "si")
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="si">Sí — incluye maillot/jersey</SelectItem>
-                  <SelectItem value="no">No</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {formData.includesJersey && (
+            {formData.kitGarment === "maillot" && (
               <div className="md:col-span-2 border rounded-lg p-3 bg-indigo-50/50 text-xs text-indigo-900 flex items-start gap-2">
                 <Shirt className="size-4 shrink-0 mt-0.5 text-indigo-600" />
                 <p>

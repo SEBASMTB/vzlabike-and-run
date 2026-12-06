@@ -28,7 +28,8 @@ export interface OrderSummaryProps {
   participantName: string;
   categoryName: string | null;
   shirtSize: string | null;
-  jerseySize?: string | null;
+  /** Etiqueta de la prenda ÚNICA del kit (Módulo 6); por defecto "franela" */
+  garmentLabel?: string;
   subtotalUSD: number;
   shirtExtraUSD: number;
   totalUSD: number;
@@ -85,7 +86,7 @@ export function OrderSummary({
   participantName,
   categoryName,
   shirtSize,
-  jerseySize,
+  garmentLabel,
   subtotalUSD,
   shirtExtraUSD,
   totalUSD,
@@ -203,16 +204,9 @@ export function OrderSummary({
           />
           <SummaryRow
             icon={Shirt}
-            label="Talla de franela"
+            label={`Talla de ${garmentLabel ?? "franela"}`}
             value={shirtSize || null}
           />
-          {jerseySize !== undefined && (
-            <SummaryRow
-              icon={Shirt}
-              label="Talla de maillot/jersey (FIT)"
-              value={jerseySize}
-            />
-          )}
         </div>
 
         <Separator className="bg-gray-200" />
@@ -230,7 +224,7 @@ export function OrderSummary({
 
           <div className="flex items-center justify-between text-sm">
             <span className="flex items-center gap-1.5 text-gray-500">
-              <Shirt className="size-3.5" /> Franela
+              <Shirt className="size-3.5" /> {garmentLabel ?? "Franela"}
             </span>
             <span
               className={`font-medium ${
