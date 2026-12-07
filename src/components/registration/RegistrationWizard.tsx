@@ -670,7 +670,8 @@ export function RegistrationWizard({
     lastPartnerLookupCedula.current = "";
   };
 
-  /** Cédula: guarda el valor y busca el perfil guardado del atleta (debounce) */
+  /** Cédula: guarda el valor y busca el perfil guardado del atleta (debounce).
+   *  En dupla: tampoco se permite repetir el documento del Integrante 2. */
   const handleCedulaChange = (value: string) => {
     update("cedula", value);
     if (lookupTimer.current) clearTimeout(lookupTimer.current);
@@ -678,6 +679,20 @@ export function RegistrationWizard({
     const digits = trimmed.replace(/\D/g, "");
     if (digits.length < 4) {
       setLookupInfo(null);
+      return;
+    }
+    // Misma cédula que el Integrante 2: bloquear de una vez
+    if (
+      duplaMode &&
+      formData.partnerCedula.trim() &&
+      trimmed.toUpperCase() === formData.partnerCedula.trim().toUpperCase()
+    ) {
+      setLookupInfo(null);
+      setErrors((e) => ({
+        ...e,
+        cedula:
+          "No puede ser el mismo documento del Integrante 2 — la dupla son 2 personas distintas",
+      }));
       return;
     }
     lookupTimer.current = setTimeout(async () => {
@@ -704,7 +719,10 @@ export function RegistrationWizard({
     }, 600);
   };
 
-  /** Cédula del INTEGRANTE 2 de la dupla: mismo mecanismo de lookup por cédula */
+  /** Cédula del INTEGRANTE 2 de la dupla: mismo mecanismo de lookup por cédula.
+   *  Regla: NO se permite repetir el documento del Participante 1 — la dupla
+   *  son 2 personas distintas. Error INMEDIATO al escribir, sin lookup ni
+   *  autollenado (no aparece el aviso verde de "Encontrado"). */
   const handlePartnerCedulaChange = (value: string) => {
     update("partnerCedula", value);
     if (partnerLookupTimer.current) clearTimeout(partnerLookupTimer.current);
@@ -712,6 +730,19 @@ export function RegistrationWizard({
     const digits = trimmed.replace(/\D/g, "");
     if (digits.length < 4) {
       setPartnerLookupInfo(null);
+      return;
+    }
+    // Misma cédula que el Participante 1: bloquear de una vez
+    if (
+      formData.cedula.trim() &&
+      trimmed.toUpperCase() === formData.cedula.trim().toUpperCase()
+    ) {
+      setPartnerLookupInfo(null);
+      setErrors((e) => ({
+        ...e,
+        partnerCedula:
+          "No puede ser el mismo documento del Participante 1 — la dupla son 2 personas distintas",
+      }));
       return;
     }
     partnerLookupTimer.current = setTimeout(async () => {
@@ -1125,7 +1156,7 @@ export function RegistrationWizard({
           formData.cedula.trim().toUpperCase()
         )
           newErrors.partnerCedula =
-            "Los integrantes de la dupla deben tener cédulas distintas";
+            "No puede ser el mismo documento del Participante 1 — la dupla son 2 personas distintas";
         if (!formData.partnerNombres.trim())
           newErrors.partnerNombres = "Nombres requeridos";
         if (!formData.partnerApellidos.trim())
