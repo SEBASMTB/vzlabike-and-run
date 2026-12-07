@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, type CategoryOption } from "@/lib/categories";
@@ -674,8 +674,11 @@ export async function POST(
       console.error("[API register] Conciliación omitida:", matchErr);
     }
 
-    // Send confirmation email (non-blocking)
-    sendPreRegistrationEmail({
+    // Correos con after(): se ejecutan DESPUÉS de responder, pero sin que el
+    // freeze del lambda de Vercel los mate (un .catch() sin await muere a
+    // mitad del envío — por eso no llegaban los correos de pre-inscripción).
+    after(() =>
+      sendPreRegistrationEmail({
       firstName: registration.firstName,
       lastName: registration.lastName,
       email: registration.email,
@@ -693,12 +696,14 @@ export async function POST(
       currency: registration.currency || undefined,
       bcvRate: registration.bcvRate || undefined,
       totalAmountBs: registration.totalAmountBs || undefined,
-    }).catch(() => {});
+      }).catch((e) => console.error("[API register] email pre-registro:", e))
+    );
 
     // ── Copia al cliente/organizador (tipo Gravity Forms) ──
     // NO bloquea el flujo: sin RESEND_API_KEY o sin correos configurados se
     // salta en silencio; cualquier error queda solo en el log del servidor.
-    sendOrganizerNotificationEmail({
+    after(() =>
+      sendOrganizerNotificationEmail({
       eventTitle: event.title,
       eventDate: event.date.toISOString(),
       eventLocation: event.location,
@@ -728,7 +733,10 @@ export async function POST(
           registrationType: registration.registrationType,
         },
       ],
-    }).catch(() => {});
+      }).catch((e) =>
+        console.error("[API register] email organizador:", e)
+      )
+    );
 
     return NextResponse.json(registration, { status: 201 });
   } catch (err) {

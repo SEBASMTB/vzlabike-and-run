@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, type CategoryOption } from "@/lib/categories";
@@ -446,25 +446,32 @@ export async function POST(
       });
     }
 
-    // Send confirmation email for each participant (non-blocking)
+    // Correos con after(): se ejecutan DESPUÉS de responder sin que el freeze
+    // del lambda de Vercel los mate (un .catch() sin await muere a mitad del
+    // envío — por eso no llegaban los correos de pre-inscripción).
     for (const p of participants) {
-      sendPreRegistrationEmail({
-        firstName: p.firstName,
-        lastName: p.lastName,
-        email: email,
-        eventTitle: event.title,
-        eventDate: event.date.toISOString(),
-        eventLocation: event.location,
-        eventDistance: event.distance,
-        category: p.category,
-        paymentMethod: paymentMethod || "",
-      }).catch(() => {});
+      after(() =>
+        sendPreRegistrationEmail({
+          firstName: p.firstName,
+          lastName: p.lastName,
+          email: email,
+          eventTitle: event.title,
+          eventDate: event.date.toISOString(),
+          eventLocation: event.location,
+          eventDistance: event.distance,
+          category: p.category,
+          paymentMethod: paymentMethod || "",
+        }).catch((e) =>
+          console.error("[API register-group] email pre-registro:", e)
+        )
+      );
     }
 
     // ── Copia al cliente/organizador (tipo Gravity Forms) ──
     // Un solo correo con TODOS los participantes del grupo; nunca bloquea.
     // Montos por participante: se leen de las inscripciones creadas (server-side)
-    sendOrganizerNotificationEmail({
+    after(() =>
+      sendOrganizerNotificationEmail({
       eventTitle: event.title,
       eventDate: event.date.toISOString(),
       eventLocation: event.location,
@@ -484,7 +491,10 @@ export async function POST(
         currency: r.currency || undefined,
         bcvRate: r.bcvRate || undefined,
       })),
-    }).catch(() => {});
+      }).catch((e) =>
+        console.error("[API register-group] email organizador:", e)
+      )
+    );
 
     return NextResponse.json(
       {

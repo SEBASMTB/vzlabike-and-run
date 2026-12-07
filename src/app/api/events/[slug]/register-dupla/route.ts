@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import {
@@ -726,7 +726,11 @@ export async function POST(
     const distLabel = registrationA.distanceLabel || event.distance;
     const eventDateIso = event.date.toISOString();
 
-    sendPreRegistrationEmail({
+    // Correos con after(): se ejecutan DESPUÉS de responder sin que el freeze
+    // del lambda de Vercel los mate (un .catch() sin await muere a mitad del
+    // envío — por eso no llegaban los correos de pre-inscripción).
+    after(() =>
+      sendPreRegistrationEmail({
       firstName: registrationA.firstName,
       lastName: registrationA.lastName,
       email: registrationA.email,
@@ -746,9 +750,13 @@ export async function POST(
       currency: registrationA.currency || undefined,
       bcvRate: registrationA.bcvRate || undefined,
       totalAmountBs: registrationA.totalAmountBs || undefined,
-    }).catch(() => {});
+      }).catch((e) =>
+        console.error("[API register-dupla] email integrante 1:", e)
+      )
+    );
 
-    sendPreRegistrationEmail({
+    after(() =>
+      sendPreRegistrationEmail({
       firstName: registrationB.firstName,
       lastName: registrationB.lastName,
       email: registrationB.email,
@@ -768,9 +776,13 @@ export async function POST(
       currency: registrationB.currency || undefined,
       bcvRate: registrationB.bcvRate || undefined,
       totalAmountBs: registrationB.totalAmountBs || undefined,
-    }).catch(() => {});
+      }).catch((e) =>
+        console.error("[API register-dupla] email integrante 2:", e)
+      )
+    );
 
-    sendOrganizerNotificationEmail({
+    after(() =>
+      sendOrganizerNotificationEmail({
       eventTitle: event.title,
       eventDate: eventDateIso,
       eventLocation: event.location,
@@ -819,7 +831,10 @@ export async function POST(
           bcvRate: registrationB.bcvRate || undefined,
         },
       ],
-    }).catch(() => {});
+      }).catch((e) =>
+        console.error("[API register-dupla] email organizador:", e)
+      )
+    );
 
     return NextResponse.json(
       {
