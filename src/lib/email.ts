@@ -26,9 +26,10 @@ interface EmailRegistrationData {
   totalAmountBs?: number;
 }
 
-/** Símbolo de la divisa para correos ($ default, € para EUR) */
+/** Etiqueta de la divisa para correos (USD default, EUR, COP) */
 function currencySymbol(currency?: string): string {
-  return String(currency || "").toUpperCase() === "EUR" ? "EUR" : "USD";
+  const c = String(currency || "").toUpperCase();
+  return c === "EUR" ? "EUR" : c === "COP" ? "COP" : "USD";
 }
 
 function generatePreRegistrationHTML(data: EmailRegistrationData): string {
@@ -901,7 +902,9 @@ function generateOrganizerHTML(data: OrganizerNotificationData): string {
         .map((p) =>
           String(p.currency || "").toUpperCase() === "EUR"
             ? `EUR Bs. ${p.bcvRate!.toFixed(2)}`
-            : `USD Bs. ${p.bcvRate!.toFixed(2)}`
+            : String(p.currency || "").toUpperCase() === "COP"
+              ? `COP Bs. ${p.bcvRate!.toFixed(2)}`
+              : `USD Bs. ${p.bcvRate!.toFixed(2)}`
         )
     )
   );

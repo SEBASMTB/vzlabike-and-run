@@ -575,9 +575,14 @@ export function RegistrationWizard({
   const partnerLookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPartnerLookupCedula = useRef<string>("");
 
-  const [bcvRates, setBcvRates] = useState<{ USD: number | null; EUR: number | null }>({
+  const [bcvRates, setBcvRates] = useState<{
+    USD: number | null;
+    EUR: number | null;
+    COP: number | null;
+  }>({
     USD: null,
     EUR: null,
+    COP: null,
   });
   const [bcvSource, setBcvSource] = useState<string | null>(null);
   const [rateLoading, setRateLoading] = useState<boolean>(true);
@@ -622,11 +627,13 @@ export function RegistrationWizard({
               : null;
         const eur =
           typeof data?.rates?.EUR === "number" ? data.rates.EUR : null;
-        setBcvRates({ USD: usd, EUR: eur });
+        const cop =
+          typeof data?.rates?.COP === "number" ? data.rates.COP : null;
+        setBcvRates({ USD: usd, EUR: eur, COP: cop });
         setBcvSource(data.source || null);
       } catch {
         if (cancelled) return;
-        setBcvRates({ USD: null, EUR: null });
+        setBcvRates({ USD: null, EUR: null, COP: null });
         setBcvSource("No disponible");
       } finally {
         if (!cancelled) setRateLoading(false);
@@ -970,10 +977,11 @@ export function RegistrationWizard({
     subtotalUSD + shirtExtraUSD + (duplaMode ? partnerShirtExtraUSD : 0);
   // ── Moneda efectiva (tasa BCV) ──
   // La pestaña elegida puede fijar su propia divisa ('' = hereda el evento).
-  const effectiveCurrency: "USD" | "EUR" =
-    (selectedDistance?.currency || event.currency || "USD").toUpperCase() === "EUR"
-      ? "EUR"
-      : "USD";
+  // USD, EUR y COP (Peso colombiano) son divisas válidas de un evento.
+  const effectiveCurrency: "USD" | "EUR" | "COP" = (() => {
+    const c = (selectedDistance?.currency || event.currency || "USD").toUpperCase();
+    return c === "EUR" ? "EUR" : c === "COP" ? "COP" : "USD";
+  })();
   const currencySymbol = effectiveCurrency === "EUR" ? "€" : "$";
   const bcvRate = bcvRates[effectiveCurrency]; // tasa de ESA divisa (null si no hay)
   const totalBs = bcvRate !== null ? totalUSD * bcvRate : null;
@@ -1387,7 +1395,9 @@ export function RegistrationWizard({
         totalBs: serverBs != null ? serverBs : totalBs,
         bcvRate: serverRate != null ? serverRate : bcvRate,
         currency:
-          serverCurrency === "EUR" || serverCurrency === "USD"
+          serverCurrency === "EUR" ||
+          serverCurrency === "USD" ||
+          serverCurrency === "COP"
             ? serverCurrency
             : effectiveCurrency,
         paymentMethodLabel: selectedPaymentMethod?.label || formData.paymentMethod,
@@ -1708,7 +1718,7 @@ export function RegistrationWizard({
                   <Separator className="bg-gray-200" />
                   <div className="flex justify-between text-sm">
                     <span className="font-semibold text-gray-700">
-                      Total {successData.currency === "EUR" ? "EUR" : "USD"}
+                      Total {String(successData.currency || "").toUpperCase() === "EUR" ? "EUR" : String(successData.currency || "").toUpperCase() === "COP" ? "COP" : "USD"}
                     </span>
                     <span className="font-bold text-red-600">
                       {successData.currency === "EUR" ? "€" : "$"}
@@ -1732,7 +1742,11 @@ export function RegistrationWizard({
                       <span className="text-gray-400">Tasa BCV aplicada</span>
                       <span className="text-gray-500">
                         Bs. {successData.bcvRate.toLocaleString("es-VE", { maximumFractionDigits: 2 })} /{" "}
-                        {successData.currency === "EUR" ? "EUR" : "USD"}
+                        {String(successData.currency || "").toUpperCase() === "EUR"
+                          ? "EUR"
+                          : String(successData.currency || "").toUpperCase() === "COP"
+                            ? "COP"
+                            : "USD"}
                       </span>
                     </div>
                   )}
@@ -2252,12 +2266,10 @@ function renderStep1({
                     </p>
                   </div>
                   {(() => {
-                    const distCur =
-                      (d.currency || event.currency || "USD").toUpperCase() === "EUR"
-                        ? "EUR"
-                        : "USD";
-                    const rate =
-                      distCur === "EUR" ? bcvRates.EUR : bcvRates.USD;
+                    const distCurRaw = (d.currency || event.currency || "USD").toUpperCase();
+                    const distCur: "USD" | "EUR" | "COP" =
+                      distCurRaw === "EUR" ? "EUR" : distCurRaw === "COP" ? "COP" : "USD";
+                    const rate = bcvRates[distCur];
                     const price = d.price ?? 0;
                     const bs =
                       rate && rate > 0 && price > 0
@@ -2979,9 +2991,9 @@ interface Step2Props {
   garmentOptional: boolean;
   event: RegEvent;
   /** Divisa efectiva (pestaña elegida o evento) para mostrar precios */
-  currency: "USD" | "EUR";
+  currency: "USD" | "EUR" | "COP";
   /** Tasas BCV vigentes para mostrar el monto en Bolívares por distancia */
-  bcvRates: { USD: number | null; EUR: number | null };
+  bcvRates: { USD: number | null; EUR: number | null; COP: number | null };
   /** Modalidad dupla: categoría compartida por los 2 integrantes */
   duplaMode: boolean;
   /** Edades de la dupla (integrante 2 — el 1 es calculatedAge) */
@@ -3555,8 +3567,8 @@ interface Step3Props {
   rateLoading: boolean;
   totalUSD: number;
   totalBs: number | null;
-  /** Divisa del monto ('USD' | 'EUR') */
-  currency: "USD" | "EUR";
+  /** Divisa del monto ('USD' | 'EUR' | 'COP') */
+  currency: "USD" | "EUR" | "COP";
   selectedPaymentMethod: MetodoPago | null;
   visibleAccounts: PaymentAccount[];
   waiverAccepted: boolean;
@@ -3726,7 +3738,7 @@ function renderStep3({
                 </p>
                 <p className="text-sm font-bold text-gray-900">
                   Bs. {bcvRate.toLocaleString("es-VE", { maximumFractionDigits: 2 })} /{" "}
-                  {currency === "EUR" ? "EUR" : "USD"}
+                  {currency === "EUR" ? "EUR" : currency === "COP" ? "COP" : "USD"}
                 </p>
               </>
             ) : (

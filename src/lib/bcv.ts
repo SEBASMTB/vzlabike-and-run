@@ -2,7 +2,10 @@
  * Servicio de tasas oficiales del BCV (Banco Central de Venezuela)
  * ================================================================
  *
- * - Una fila por divisa en la tabla BcvRate (USD / EUR).
+ * - Una fila por divisa en la tabla BcvRate (USD / EUR / COP).
+ *   COP (Peso colombiano) NO tiene fuente automática: el organizador fija
+ *   su tasa COP→Bs a mano (respaldo manual) — el cobo en Colombia es
+ *   directo en COP y la tasa solo sirve para mostrar el equivalente en Bs.
  * - ACTUALIZACIÓN DIARIA AUTOMÁTICA:
  *    1. Cron de Vercel (`vercel.json`) → GET /api/cron/bcv-rates una vez al día.
  *    2. Refresh PEREZOSO: al leer las tasas, si la fila tiene más de ~20 h
@@ -24,8 +27,12 @@
 import { db } from "@/lib/db";
 import { after as scheduleAfterResponse } from "next/server";
 
-export const BCV_CURRENCIES = ["USD", "EUR"] as const;
+export const BCV_CURRENCIES = ["USD", "EUR", "COP"] as const;
 export type BcvCurrency = (typeof BCV_CURRENCIES)[number];
+
+/** Divisas con fuente automática (el cron las actualiza a diario).
+ *  COP es solo manual: no hay API pública estable COP→Bs del BCV. */
+const AUTO_CURRENCIES: BcvCurrency[] = ["USD", "EUR"];
 
 /** Símbolo y etiqueta por divisa (UI pública/admin) */
 export const CURRENCY_META: Record<
@@ -34,6 +41,7 @@ export const CURRENCY_META: Record<
 > = {
   USD: { symbol: "$", label: "USD", plural: "Dólares (USD)" },
   EUR: { symbol: "€", label: "EUR", plural: "Euros (EUR)" },
+  COP: { symbol: "$", label: "COP", plural: "Pesos colombianos (COP)" },
 };
 
 /** Edades de la tasa guardada a partir de las cuales se refresca */
@@ -52,6 +60,7 @@ export interface BcvRateInfo {
 export interface BcvRatesSnapshot {
   USD: BcvRateInfo | null;
   EUR: BcvRateInfo | null;
+  COP: BcvRateInfo | null;
 }
 
 // Throttle en memoria de la instancia (serverless: por contenedor caliente)
@@ -155,7 +164,7 @@ async function fetchExternalQuotes(): Promise<ExternalQuote[]> {
 
 function normalizeCurrency(v: unknown): BcvCurrency | null {
   const s = String(v || "").toUpperCase();
-  return s === "USD" || s === "EUR" ? s : null;
+  return (BCV_CURRENCIES as readonly string[]).includes(s) ? (s as BcvCurrency) : null;
 }
 
 /** Redondeo oficial a 2 decimales (monto exacto en Bolívares) */
@@ -267,8 +276,13 @@ function maybeRefreshInBackground(rows: BcvRateInfo[]): void {
   const now = Date.now();
   const last = globalForBcv.__vbrBcvLastAttempt || 0;
   if (now - last < MIN_ATTEMPT_MS) return;
-  const stale = rows.length < BCV_CURRENCIES.length ||
-    rows.some((r) => now - new Date(r.fetchedAt).getTime() > STALE_MS);
+  // Solo las divisas AUTO (USD/EUR) cuentan para el staleness: COP es
+  // manual y su fila puede no existir sin que eso indique tasa vieja.
+  const autoRows = rows.filter((r) =>
+    AUTO_CURRENCIES.includes(r.currency as BcvCurrency)
+  );
+  const stale = autoRows.length < AUTO_CURRENCIES.length ||
+    autoRows.some((r) => now - new Date(r.fetchedAt).getTime() > STALE_MS);
   if (!stale) return;
   globalForBcv.__vbrBcvLastAttempt = now;
   const inflight =
@@ -309,6 +323,7 @@ export async function getBcvRates(): Promise<BcvRatesSnapshot> {
   const snapshot: BcvRatesSnapshot = {
     USD: byCur.get("USD") || null,
     EUR: byCur.get("EUR") || null,
+    COP: byCur.get("COP") || null,
   };
   maybeRefreshInBackground(rows);
   return snapshot;

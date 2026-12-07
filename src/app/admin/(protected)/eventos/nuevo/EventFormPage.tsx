@@ -94,7 +94,8 @@ import {
 /**
  * Fila de plantilla GUARDADA (biblioteca reutilizable). Sin ids ni lotes de
  * dorsales: al aplicar la plantilla los dorsales se reparten después con
- * "Dorsales y Cajas" en el evento destino.
+ * "Dorsales y Cajas" en el evento destino. La modalidad (individual/dupla)
+ * viaja con la fila para que la plantilla reconstruya también las duplas.
  */
 interface TemplateRow {
   name: string;
@@ -103,6 +104,8 @@ interface TemplateRow {
   gender: string;
   distanceKm: string;
   price: string;
+  /** Modalidad de la fila: 'INDIVIDUAL' | 'DUPLA' (default INDIVIDUAL) */
+  modality?: string;
   /** La fila es la categoría Discapacidad de la pestaña (Task B) */
   isDiscapacidad?: boolean;
 }
@@ -613,24 +616,30 @@ export default function EventFormPage({
     bibEnd: "",
   });
 
-  // ── Tasas BCV (moneda USD/EUR → Bolívares) ──
+  // ── Tasas BCV (moneda USD/EUR/COP → Bolívares) ──
   // Se leen del servidor (tabla BcvRate: actualización diaria automática +
   // respaldo manual del admin). priceBs puede calcularse con un clic.
   const [bcvRates, setBcvRates] = useState<{
     USD: { rate: number; source: string; fetchedAt: string } | null;
     EUR: { rate: number; source: string; fetchedAt: string } | null;
-  }>({ USD: null, EUR: null });
+    COP: { rate: number; source: string; fetchedAt: string } | null;
+  }>({ USD: null, EUR: null, COP: null });
   const [bcvLoading, setBcvLoading] = useState(true);
   const [bcvRefreshing, setBcvRefreshing] = useState(false);
   const [manualUsd, setManualUsd] = useState("");
   const [manualEur, setManualEur] = useState("");
+  const [manualCop, setManualCop] = useState("");
 
   const loadBcvRates = async () => {
     try {
       const res = await fetch("/api/admin/bcv-rates", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        setBcvRates({ USD: data?.rates?.USD || null, EUR: data?.rates?.EUR || null });
+        setBcvRates({
+          USD: data?.rates?.USD || null,
+          EUR: data?.rates?.EUR || null,
+          COP: data?.rates?.COP || null,
+        });
       }
     } catch {
       // silencioso: la tarjeta muestra "no disponible"
@@ -648,14 +657,25 @@ export default function EventFormPage({
     const c = (cur || "").toUpperCase();
     if (c === "EUR") return bcvRates.EUR?.rate ?? null;
     if (c === "USD") return bcvRates.USD?.rate ?? null;
+    if (c === "COP") return bcvRates.COP?.rate ?? null;
     // hereda: moneda efectiva del evento
-    return formData.currency === "EUR"
+    const eff = formData.currency === "EUR" ? "EUR" : formData.currency === "COP" ? "COP" : "USD";
+    return eff === "EUR"
       ? bcvRates.EUR?.rate ?? null
-      : bcvRates.USD?.rate ?? null;
+      : eff === "COP"
+        ? bcvRates.COP?.rate ?? null
+        : bcvRates.USD?.rate ?? null;
+  };
+
+  /** Etiqueta corta de la moneda efectiva del evento o de la pestaña */
+  const currencyLabelFor = (cur: string): string => {
+    const c = (cur || "").toUpperCase();
+    if (c === "EUR" || c === "USD" || c === "COP") return c;
+    return formData.currency === "EUR" ? "EUR" : formData.currency === "COP" ? "COP" : "USD";
   };
 
   /** Fija la tasa a mano (respaldo) o refuerza desde las fuentes externas */
-  const saveManualRate = async (currency: "USD" | "EUR", rate: string) => {
+  const saveManualRate = async (currency: "USD" | "EUR" | "COP", rate: string) => {
     const value = parseFloat(rate);
     if (!Number.isFinite(value) || value <= 0) {
       toast({ title: "Tasa inválida", description: "Escribe un número mayor que 0", variant: "destructive" });
@@ -759,6 +779,33 @@ export default function EventFormPage({
     setActiveCatKey(key);
   };
 
+  /**
+   * CONEXIÓN ARRIBA → TABLA (módulo 4): los valores base definidos en la
+   * pestaña (Dist. KM y Precio) se arrastran a las categorías de ESA pestaña.
+   * Solo llena celdas VACÍAS ("—" / ""): lo que el organizador escribió a mano
+   * por fila nunca se sobrescribe. priceFallback = precio del evento cuando la
+   * pestaña no tiene el suyo.
+   */
+  const inheritTabBaseIntoRows = (
+    rows: CategoryRow[],
+    tabKey: string,
+    tabPriceOverride?: string
+  ): CategoryRow[] => {
+    const tab = distances.find((d) => d.key === tabKey);
+    if (!tab) return rows;
+    const tabKm = (tab.km || "").trim();
+    const tabPrice =
+      tabPriceOverride !== undefined
+        ? tabPriceOverride
+        : (tab.price || "").trim() || (formData.price || "").trim();
+    return rows.map((r) => ({
+      ...r,
+      distanceKm: (r.distanceKm || "").trim() === "" ? tabKm : r.distanceKm,
+      price:
+        (r.price || "").trim() === "" && tabPrice !== "" ? tabPrice : r.price,
+    }));
+  };
+
   const handleUpdateDistance = (
     key: string,
     field: keyof DistanceTab,
@@ -767,6 +814,23 @@ export default function EventFormPage({
     setDistances((prev) =>
       prev.map((d) => (d.key === key ? { ...d, [field]: value } : d))
     );
+    // CONEXIÓN EN VIVO: al escribir km / precio en la pestaña, las celdas
+    // AÚN VACÍAS de sus categorías se llenan con ese valor (sin pisar nada).
+    if (field === "km" || field === "price") {
+      const v = String(value).trim();
+      setCategories((prev) =>
+        prev.map((c) => {
+          if ((c.distanceKey || "") !== key) return c;
+          if (field === "km" && (c.distanceKm || "").trim() === "" && v !== "") {
+            return { ...c, distanceKm: v };
+          }
+          if (field === "price" && (c.price || "").trim() === "" && v !== "") {
+            return { ...c, price: v };
+          }
+          return c;
+        })
+      );
+    }
   };
 
   /**
@@ -807,11 +871,14 @@ export default function EventFormPage({
     });
   };
 
-  /** Reemplaza las filas de la pestaña activa (preserva las demás) */
+  /** Reemplaza las filas de la pestaña activa (preserva las demás).
+   *  CONEXIÓN: antes de escribir, las filas heredan Dist. KM y precio base
+   *  definidos ARRIBA en la pestaña (solo celdas vacías — lo escrito a mano
+   *  por fila nunca se pisa). */
   const replaceActiveCatRows = (rows: CategoryRow[]) => {
     setCategories((prev) => [
       ...prev.filter((c) => (c.distanceKey || "") !== activeCatKey),
-      ...rows.map((r) => ({
+      ...inheritTabBaseIntoRows(rows, activeCatKey).map((r) => ({
         ...r,
         distanceKey: activeCatKey,
       })),
@@ -862,11 +929,17 @@ export default function EventFormPage({
     return preset?.categories || [];
   }, [selectedPresetId, availablePresets]);
 
-  // Load a preset's categories into the ACTIVE distance tab (o general)
+  // Load a preset's categories into the ACTIVE distance tab (o general).
+  // CONEXIÓN: el precio base sale de la PESTAÑA activa si la tiene (si no,
+  // del evento) y las filas vacías heredan km/precio de la pestaña.
   const handleLoadPreset = (presetId: string) => {
     const preset = availablePresets.find((p) => p.id === presetId);
     if (!preset) return;
-    const basePrice = parseFloat(formData.price) || 0;
+    const activeTab0 = distances.find((d) => d.key === activeCatKey);
+    const basePrice =
+      parseFloat(
+        (activeTab0?.price || "").trim() || (formData.price || "").trim()
+      ) || 0;
     const rows: CategoryRow[] = preset.categories.map((c) => ({
       name: c.label,
       minAge: c.minAge,
@@ -941,7 +1014,11 @@ export default function EventFormPage({
   };
 
   const handleGenerateCategories = (interval: 5 | 10) => {
-    const basePrice = parseFloat(formData.price) || 0;
+    const activeTab0 = distances.find((d) => d.key === activeCatKey);
+    const basePrice =
+      parseFloat(
+        (activeTab0?.price || "").trim() || (formData.price || "").trim()
+      ) || 0;
     const generated = generateCategories(interval, basePrice);
     // Reemplaza SOLO las filas de la pestaña activa (las demás distancias
     // conservan sus categorías intactas)
@@ -990,6 +1067,7 @@ export default function EventFormPage({
         gender: c.gender,
         distanceKm: c.distanceKm,
         price: c.price,
+        modality: c.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
         ...(c.isDiscapacidad ? { isDiscapacidad: true } : {}),
       }));
       const res = await fetch("/api/admin/category-templates", {
@@ -1022,18 +1100,30 @@ export default function EventFormPage({
   /**
    * Aplica una plantilla guardada a la PESTAÑA ACTIVA: reemplaza SUS filas
    * (las demás pestañas conservan las suyas — aislamiento por distancia).
-   * Sin lotes: el organizador los reparte después con "Dorsales y Cajas".
+   * CONEXIÓN: los valores base definidos ARRIBA en la pestaña (km/precio)
+   * llenan las celdas que la plantilla deja vacías o en 0, y la modalidad
+   * guardada (individual/dupla) viaja con cada fila. Sin lotes: el
+   * organizador los reparte después con "Dorsales y Cajas".
    */
   const handleLoadTemplate = (tpl: SavedTemplate) => {
+    const activeTab0 = distances.find((d) => d.key === activeCatKey);
+    const tabPrice =
+      (activeTab0?.price || "").trim() || (formData.price || "").trim();
     const rows: CategoryRow[] = tpl.rows.map((r) => ({
       name: r.name,
       minAge: r.minAge,
       maxAge: r.maxAge,
       gender: r.gender,
       distanceKm: r.distanceKm || "",
-      price: String(r.price ?? "0"),
+      // Precio vacío o "0" (default histórico) → hereda el precio base de
+      // la pestaña/evento; un precio explícito distinto de 0 se conserva.
+      price:
+        (r.price ?? "") === "" || String(r.price ?? "") === "0"
+          ? tabPrice
+          : String(r.price),
       bibStart: "",
       bibEnd: "",
+      modality: r.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
       ...(r.isDiscapacidad ? { isDiscapacidad: true } : {}),
     }));
     // La pestaña con Discapacidad activada conserva su fila aunque la
@@ -1220,7 +1310,8 @@ export default function EventFormPage({
    * FILA RÁPIDA: agrega una categoría en blanco a la pestaña activa SIN
    * formulario ni validaciones — todos los campos se editan directamente
    * en la tabla (nombre, edades, género, modalidad, km, precio).
-   * Precio por defecto: el de la pestaña activa (o el del evento).
+   * CONEXIÓN: km y precio por defecto = los definidos ARRIBA en la pestaña
+   * (o los del evento si la pestaña no tiene) — la fila no nace con "—".
    */
   const handleAddBlankCategoryRow = () => {
     const activeTab = distances.find((d) => d.key === activeCatKey);
@@ -1228,6 +1319,7 @@ export default function EventFormPage({
       (activeTab && activeTab.price !== "" ? activeTab.price : "") ||
       formData.price ||
       "0";
+    const defaultKm = (activeTab?.km || "").trim();
     setCategories((prev) => [
       ...prev,
       {
@@ -1235,7 +1327,7 @@ export default function EventFormPage({
         minAge: 0,
         maxAge: 99,
         gender: "MIXTO",
-        distanceKm: "",
+        distanceKm: defaultKm,
         price: defaultPrice,
         bibStart: "",
         bibEnd: "",
@@ -1456,8 +1548,13 @@ export default function EventFormPage({
         kitInfoDetails: formData.kitInfoDetails,
         price: parseFloat(formData.price) || 0,
         priceBs: parseFloat(formData.priceBs) || 0,
-        // Moneda base de los precios (tasa BCV): USD | EUR
-        currency: formData.currency === "EUR" ? "EUR" : "USD",
+        // Moneda base de los precios (tasa BCV): USD | EUR | COP
+        currency:
+          formData.currency === "EUR"
+            ? "EUR"
+            : formData.currency === "COP"
+              ? "COP"
+              : "USD",
         maxParticipants: parseInt(formData.maxParticipants) || 500,
         requiresFederationLicense: formData.requiresFederationLicense,
         ageCalcMode: formData.ageCalcMode,
@@ -1766,10 +1863,16 @@ export default function EventFormPage({
               />
             </div>
 
-            {/* Precio (moneda base configurable USD/EUR a tasa BCV) */}
+            {/* Precio (moneda base configurable USD/EUR/COP a tasa BCV) */}
             <div className="space-y-2">
               <Label htmlFor="price">
-                Precio base ({formData.currency === "EUR" ? "EUR €" : "USD $"})
+                Precio base ({
+                  formData.currency === "EUR"
+                    ? "EUR €"
+                    : formData.currency === "COP"
+                      ? "COP $"
+                      : "USD $"
+                })
               </Label>
               <Input
                 id="price"
@@ -1795,10 +1898,12 @@ export default function EventFormPage({
                 <SelectContent>
                   <SelectItem value="USD">$ Dólares (USD)</SelectItem>
                   <SelectItem value="EUR">€ Euros (EUR)</SelectItem>
+                  <SelectItem value="COP">$ Pesos colombianos (COP)</SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-[11px] text-muted-foreground">
-                El monto en Bs se calcula con la tasa BCV de esta divisa.
+                El monto en Bs se calcula con la tasa de esta divisa (USD/EUR
+                automáticas; COP con tasa manual).
               </p>
             </div>
 
@@ -1862,17 +1967,18 @@ export default function EventFormPage({
             </div>
           </div>
 
-          {/* ── Tasas BCV (USD/EUR → Bolívares) ── */}
+          {/* ── Tasas BCV (USD/EUR/COP → Bolívares) ── */}
           <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50/50 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
                   <TrendingUp className="size-4 text-amber-600" />
-                  Tasas BCV (Dólar / Euro → Bolívares)
+                  Tasas BCV (Dólar / Euro / Peso COP → Bolívares)
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Se actualizan automáticamente cada día. Un monto en la moneda
-                  elegida × tasa BCV = monto exacto en Bolívares que ve el
+                  USD y EUR se actualizan automáticamente cada día. COP se fija
+                  a mano (no hay fuente automática). Un monto en la moneda
+                  elegida × tasa = monto exacto en Bolívares que ve el
                   participante.
                 </p>
               </div>
@@ -1893,7 +1999,7 @@ export default function EventFormPage({
               </Button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {/* USD */}
               <div className="rounded-lg border border-amber-200 bg-white p-3 space-y-2">
                 <p className="text-xs font-semibold text-gray-700">
@@ -1972,6 +2078,52 @@ export default function EventFormPage({
                     Guardar
                   </Button>
                 </div>
+              </div>
+
+              {/* COP — Peso colombiano: tasa SOLO manual (no hay fuente
+                  automática estable COP→Bs); sirve de referencia para mostrar
+                  el equivalente en Bolívares de un evento en Colombia. */}
+              <div className="rounded-lg border border-amber-200 bg-white p-3 space-y-2">
+                <p className="text-xs font-semibold text-gray-700">
+                  Peso colombiano (COP){bcvRates.COP ? (
+                    <span className="ml-2 font-normal text-emerald-700">
+                      Bs. {bcvRates.COP.rate.toLocaleString("es-VE", { maximumFractionDigits: 4 })}
+                    </span>
+                  ) : (
+                    <span className="ml-2 font-normal text-amber-600">sin tasa</span>
+                  )}
+                </p>
+                <p className="text-[10px] text-gray-400 break-words">
+                  {bcvRates.COP
+                    ? `${bcvRates.COP.source} · ${new Date(bcvRates.COP.fetchedAt).toLocaleString("es-VE")}`
+                    : bcvLoading
+                      ? "Cargando tasa…"
+                      : "Sin fuente automática — fija la tasa a mano (Bs por COP)"}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    step="0.0001"
+                    min="0"
+                    placeholder="Respaldo manual (Bs por COP)"
+                    value={manualCop}
+                    onChange={(e) => setManualCop(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs shrink-0"
+                    onClick={() => saveManualRate("COP", manualCop)}
+                  >
+                    Guardar
+                  </Button>
+                </div>
+                <p className="text-[10px] text-muted-foreground">
+                  Ej.: 1 COP ≈ 0.0105 Bs. El cobo en Colombia es directo en
+                  COP; esta tasa solo calcula la referencia en Bs.
+                </p>
               </div>
             </div>
           </div>
@@ -2394,7 +2546,15 @@ export default function EventFormPage({
                   {/* Precio de la pestaña (moneda propia o heredada) */}
                   <div className="space-y-2">
                     <Label htmlFor={`dist-price-${activeTab.key}`}>
-                      Precio {activeTab.currency === "EUR" ? "(EUR €)" : activeTab.currency === "USD" ? "(USD $)" : "(hereda del evento)"}
+                      Precio {
+                        activeTab.currency === "EUR"
+                          ? "(EUR €)"
+                          : activeTab.currency === "USD"
+                            ? "(USD $)"
+                            : activeTab.currency === "COP"
+                              ? "(COP $)"
+                              : "(hereda del evento)"
+                      }
                     </Label>
                     <Input
                       id={`dist-price-${activeTab.key}`}
@@ -2432,10 +2592,11 @@ export default function EventFormPage({
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="inherit">
-                          Heredar ({formData.currency === "EUR" ? "EUR" : "USD"})
+                          Heredar ({currencyLabelFor("")})
                         </SelectItem>
                         <SelectItem value="USD">$ Dólares (USD)</SelectItem>
                         <SelectItem value="EUR">€ Euros (EUR)</SelectItem>
+                        <SelectItem value="COP">$ Pesos colombianos (COP)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -2762,6 +2923,30 @@ export default function EventFormPage({
                     (Recreativa sin categorías).
                   </p>
                 )}
+              {/* CONEXIÓN con la estructura superior: los valores base de la
+                  pestaña activa (modalidad/disciplina, km y precio) alimentan
+                  el generador, las plantillas y la tabla de esta pestaña. */}
+              {(() => {
+                const tab = distances.find((d) => d.key === activeCatKey);
+                if (!tab) return null;
+                const bits: string[] = [];
+                if (tab.modalidad.trim()) bits.push(tab.modalidad.trim());
+                if (tab.km.trim()) bits.push(`${tab.km.trim()} km`);
+                if ((tab.price || "").trim())
+                  bits.push(
+                    `${tab.price.trim()} ${currencyLabelFor(tab.currency)}`
+                  );
+                if (bits.length === 0) return null;
+                return (
+                  <p className="text-[11px] text-emerald-700 mt-2 flex items-center gap-1 flex-wrap">
+                    <span className="font-semibold">Valores base definidos arriba:</span>
+                    <span>{bits.join(" · ")}</span>
+                    <span className="text-muted-foreground">
+                      — el generador, las plantillas y las filas nuevas/vacías los heredan (Dist. KM y precio).
+                    </span>
+                  </p>
+                );
+              })()}
             </div>
           )}
 
@@ -2973,11 +3158,13 @@ export default function EventFormPage({
                         maxAge: c.maxAge,
                         gender: c.gender || "MIXTO",
                         distanceKm: "",
-                        price: formData.price || "0",
+                        price: "",
                         bibStart: "",
                         bibEnd: "",
                         distanceKey: activeCatKey,
                       }));
+                      // Las celdas vacías las llena replaceActiveCatRows con
+                      // los valores base de la pestaña (km/precio)
                       replaceActiveCatRows(allAsRows);
                     }}
                   >
@@ -3014,6 +3201,16 @@ export default function EventFormPage({
                         checked={isActive}
                         onCheckedChange={(checked) => {
                           if (checked) {
+                            // CONEXIÓN: la fila hereda km/precio definidos
+                            // arriba en la pestaña (o los del evento)
+                            const tab = distances.find(
+                              (d) => d.key === activeCatKey
+                            );
+                            const tabKm = (tab?.km || "").trim();
+                            const tabPrice =
+                              ((tab?.price || "").trim() ||
+                                (formData.price || "").trim()) ||
+                              "0";
                             setCategories((prev) => [
                               ...prev,
                               {
@@ -3021,8 +3218,8 @@ export default function EventFormPage({
                                 minAge: cat.minAge,
                                 maxAge: cat.maxAge,
                                 gender: cat.gender || "MIXTO",
-                                distanceKm: "",
-                                price: formData.price || "0",
+                                distanceKm: tabKm,
+                                price: tabPrice,
                                 bibStart: "",
                                 bibEnd: "",
                                 distanceKey: activeCatKey,
@@ -3264,17 +3461,11 @@ export default function EventFormPage({
                   <TableBody>
                     {visibleCategories.map((cat, idx) => (
                       <TableRow
-                        key={cat.id || `${cat.name}-${idx}`}
-                        draggable
-                        onDragStart={(e) => {
-                          setDragIndex(idx);
-                          if (e.dataTransfer) {
-                            e.dataTransfer.effectAllowed = "move";
-                            try {
-                              e.dataTransfer.setData("text/plain", String(idx));
-                            } catch {}
-                          }
-                        }}
+                        /* Clave ESTABLE por fila (id real o posición): nunca
+                           incluye el nombre — antes, cada tecla en el nombre
+                           cambiaba la key y React DESMONTABA el input a mitad
+                           de la edición (el campo perdía el foco al escribir). */
+                        key={cat.id || `row-${idx}`}
                         onDragOver={(e) => {
                           e.preventDefault();
                           if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
@@ -3290,10 +3481,6 @@ export default function EventFormPage({
                           setDragOverIndex(null);
                           if (Number.isFinite(from)) moveCategory(Number(from), idx);
                         }}
-                        onDragEnd={() => {
-                          setDragIndex(null);
-                          setDragOverIndex(null);
-                        }}
                         className={cn(
                           dragIndex === idx && "opacity-50",
                           dragOverIndex === idx && dragIndex !== null && dragIndex !== idx &&
@@ -3302,9 +3489,29 @@ export default function EventFormPage({
                       >
                         <TableCell>
                           <div className="flex items-center gap-1">
+                            {/* El DRAG vive SOLO en la manija: con draggable en
+                                la fila, el navegador interceptaba el arrastre
+                                del mouse dentro de los inputs (no se podía
+                                seleccionar texto) y los Select se cerraban al
+                                hacer clic. El botón ↑/↓ sigue disponible y el
+                                resto de la fila queda libre para editar. */}
                             <span
+                              draggable
+                              onDragStart={(e) => {
+                                setDragIndex(idx);
+                                if (e.dataTransfer) {
+                                  e.dataTransfer.effectAllowed = "move";
+                                  try {
+                                    e.dataTransfer.setData("text/plain", String(idx));
+                                  } catch {}
+                                }
+                              }}
+                              onDragEnd={() => {
+                                setDragIndex(null);
+                                setDragOverIndex(null);
+                              }}
                               className="flex items-center cursor-grab active:cursor-grabbing text-muted-foreground hover:text-red-500"
-                              title="Arrastra para reordenar"
+                              title="Arrastra desde aquí para reordenar (los campos se quedan libres para editar)"
                             >
                               <GripVertical className="size-4" />
                             </span>

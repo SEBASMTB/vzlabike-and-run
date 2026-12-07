@@ -63,8 +63,13 @@ export default function EventEditPage({
     kitInfoDetails: String(eventData.kitInfoDetails || ""),
     price: String(eventData.price ?? 0),
     priceBs: String(eventData.priceBs ?? 0),
-    // Moneda base del evento (tasa BCV): 'USD' | 'EUR'
-    currency: String(eventData.currency || "USD").toUpperCase() === "EUR" ? "EUR" : "USD",
+    // Moneda base del evento (tasa BCV): 'USD' | 'EUR' | 'COP'
+    currency:
+      String(eventData.currency || "USD").toUpperCase() === "EUR"
+        ? "EUR"
+        : String(eventData.currency || "USD").toUpperCase() === "COP"
+          ? "COP"
+          : "USD",
     maxParticipants: String(eventData.maxParticipants ?? 500),
     requiresFederationLicense: Boolean(eventData.requiresFederationLicense),
     ageCalcMode: String(eventData.ageCalcMode || "calendar_year"),
@@ -110,7 +115,12 @@ export default function EventEditPage({
     maxParticipants: String(d.maxParticipants ?? 0),
     price: String(d.price ?? 0),
     priceBs: String(d.priceBs ?? 0),
-    currency: String(d.currency || "").toUpperCase() === "EUR" ? "EUR" : String(d.currency || "").toUpperCase() === "USD" ? "USD" : "",
+    currency:
+      ["EUR", "USD", "COP"].includes(
+        String(d.currency || "").toUpperCase()
+      )
+        ? String(d.currency || "").toUpperCase()
+        : "",
     active: d.active !== false,
     taken: Number(d.taken || 0),
     // Categoría Discapacidad activada en esta pestaña (Task B)

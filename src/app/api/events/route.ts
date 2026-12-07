@@ -163,8 +163,8 @@ export async function POST(request: NextRequest) {
         kitInfoDetails: kitInfoDetails || "",
         price: price || 0,
         priceBs: priceBs || 0,
-        // Moneda base de los precios (tasa BCV): 'USD' | 'EUR' (default USD)
-        currency: currency === "EUR" ? "EUR" : "USD",
+        // Moneda base de los precios (tasa BCV): 'USD' | 'EUR' | 'COP' (default USD)
+        currency: currency === "EUR" || currency === "COP" ? currency : "USD",
         maxParticipants: maxParticipants || 500,
         featured: featured || false,
         status: status || "upcoming",

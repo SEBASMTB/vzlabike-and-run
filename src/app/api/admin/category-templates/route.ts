@@ -9,7 +9,7 @@ import { requireAuth } from "@/lib/auth";
  * futuros eventos o distancias sin volver a armarlas desde cero.
  *
  *  GET   → { templates: [{ id, name, sportType, rowCount, rows, updatedAt }] }
- *  POST  → body { name, sportType?, rows: [{name,minAge,maxAge,gender,distanceKm,price,isDiscapacidad?}] }
+ *  POST  → body { name, sportType?, rows: [{name,minAge,maxAge,gender,distanceKm,price,modality?,isDiscapacidad?}] }
  *
  * Las filas se guardan SIN lotes de dorsales ni ids: al aplicar una plantilla
  * SOLO se escriben las categorías de la pestaña/distance activa del evento
@@ -23,6 +23,8 @@ interface TemplateRowInput {
   gender?: unknown;
   distanceKm?: unknown;
   price?: unknown;
+  /** Modalidad de la fila: 'INDIVIDUAL' | 'DUPLA' (se conserva al aplicar) */
+  modality?: unknown;
   /** Categoría Discapacidad (Task B): se conserva en la plantilla para que al
    *  aplicarla la pestaña vuelva a tener su fila Discapacidad. */
   isDiscapacidad?: unknown;
@@ -35,6 +37,7 @@ interface NormalizedRow {
   gender: string;
   distanceKm: string;
   price: string;
+  modality?: string;
   isDiscapacidad?: boolean;
 }
 
@@ -47,10 +50,16 @@ function normalizeRow(r: TemplateRowInput): NormalizedRow | null {
   const min = Math.max(0, Math.min(120, Math.round(minAge)));
   const maxRaw = Math.max(min, Math.round(Number.isFinite(maxAge) ? maxAge : 99));
   const max = Math.min(999, maxRaw);
-  const gender = r.gender === "M" || r.gender === "F" ? r.gender : "MIXTO";
+  // Género de texto LIBRE (M, F, MIXTO o el texto del organizador): la
+  // plantilla conserva lo escrito — nunca lo reescribe a MIXTO.
+  const gender =
+    typeof r.gender === "string" && r.gender.trim()
+      ? r.gender.trim().slice(0, 24)
+      : "MIXTO";
   const distanceKm =
     r.distanceKm === null || r.distanceKm === undefined ? "" : String(r.distanceKm);
   const price = r.price === null || r.price === undefined ? "0" : String(r.price);
+  const modality = r.modality === "DUPLA" ? "DUPLA" : undefined;
   return {
     name: r.name.trim().slice(0, 80),
     minAge: min,
@@ -58,6 +67,7 @@ function normalizeRow(r: TemplateRowInput): NormalizedRow | null {
     gender,
     distanceKm,
     price,
+    ...(modality ? { modality } : {}),
     ...(r.isDiscapacidad === true ? { isDiscapacidad: true } : {}),
   };
 }

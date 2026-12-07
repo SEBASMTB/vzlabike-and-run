@@ -38,7 +38,7 @@ export interface DistanceLike {
   priceBs?: number | null;
   active?: boolean;
   sortOrder?: number | null;
-  /** Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR' */
+  /** Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR' | 'COP' */
   currency?: string | null;
   /** Categoría Discapacidad habilitada en esta pestaña */
   discapacidadEnabled?: boolean | null;
@@ -50,10 +50,10 @@ export function distanceLabelFromKm(km: number): string {
   return `${clean}K`;
 }
 
-/** Normaliza la moneda de una pestaña: 'USD' | 'EUR' | '' (hereda del evento) */
+/** Normaliza la moneda de una pestaña: 'USD' | 'EUR' | 'COP' | '' (hereda) */
 export function normalizeDistanceCurrency(v: unknown): string {
   const s = String(v ?? "").trim().toUpperCase();
-  return s === "USD" || s === "EUR" ? s : "";
+  return s === "USD" || s === "EUR" || s === "COP" ? s : "";
 }
 
 export interface DistanceValidationResult {

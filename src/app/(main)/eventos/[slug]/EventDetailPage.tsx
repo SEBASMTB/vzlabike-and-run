@@ -620,7 +620,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                                 <span className="text-base font-bold text-red-600">
                                   {(d.currency || event.currency || "USD") === "EUR" ? "€" : "$"}{(d.price ?? 0).toFixed(2)}
                                 </span>
-                                <span className="block text-[10px] uppercase text-gray-400">{(d.currency || event.currency || "USD") === "EUR" ? "EUR" : "USD"}</span>
+                                <span className="block text-[10px] uppercase text-gray-400">{(d.currency || event.currency || "USD").toUpperCase() === "COP" ? "COP" : (d.currency || event.currency || "USD") === "EUR" ? "EUR" : "USD"}</span>
                               </p>
                             )}
                           </div>
@@ -1121,7 +1121,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     <div className="flex items-center justify-center gap-3">
                       <div>
                         <span className="text-4xl font-bold">{event.currency === "EUR" ? "€" : "$"}{event.price.toFixed(0)}</span>
-                        <span className="text-sm opacity-80 ml-1">{event.currency === "EUR" ? "EUR" : "USD"}</span>
+                        <span className="text-sm opacity-80 ml-1">{event.currency === "COP" ? "COP" : event.currency === "EUR" ? "EUR" : "USD"}</span>
                       </div>
                     </div>
                     {event.priceBs > 0 && (

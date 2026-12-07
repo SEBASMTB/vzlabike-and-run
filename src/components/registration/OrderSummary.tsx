@@ -33,8 +33,8 @@ export interface OrderSummaryProps {
   subtotalUSD: number;
   shirtExtraUSD: number;
   totalUSD: number;
-  /** Divisa del monto (tasa BCV): 'USD' | 'EUR' */
-  currency?: "USD" | "EUR";
+  /** Divisa del monto (tasa): 'USD' | 'EUR' | 'COP' */
+  currency?: "USD" | "EUR" | "COP";
   bcvRate: number | null;
   bcvRateSource: string | null;
   totalBs: number | null;
@@ -112,9 +112,9 @@ export function OrderSummary({
     }
   }, [eventDate]);
 
-  const isEur = currency === "EUR";
-  const curLabel = isEur ? "EUR" : "USD";
-  const curSymbol = isEur ? "€" : "$";
+  const curLabel =
+    currency === "EUR" ? "EUR" : currency === "COP" ? "COP" : "USD";
+  const curSymbol = currency === "EUR" ? "€" : "$";
   const formattedSubtotal = useMemo(
     () => `${curSymbol}${subtotalUSD.toFixed(2)} ${curLabel}`,
     [subtotalUSD, curSymbol, curLabel]

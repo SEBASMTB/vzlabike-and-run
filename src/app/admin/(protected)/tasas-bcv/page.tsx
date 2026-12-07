@@ -29,13 +29,22 @@ interface RateInfo {
 }
 
 export default function TasasBcvPage() {
-  const [rates, setRates] = useState<{ USD: RateInfo | null; EUR: RateInfo | null }>({
+  const [rates, setRates] = useState<{
+    USD: RateInfo | null;
+    EUR: RateInfo | null;
+    COP: RateInfo | null;
+  }>({
     USD: null,
     EUR: null,
+    COP: null,
   });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [manual, setManual] = useState<{ USD: string; EUR: string }>({ USD: "", EUR: "" });
+  const [manual, setManual] = useState<{
+    USD: string;
+    EUR: string;
+    COP: string;
+  }>({ USD: "", EUR: "", COP: "" });
   const [saving, setSaving] = useState<string>("");
   const [message, setMessage] = useState<string>("");
 
@@ -44,7 +53,11 @@ export default function TasasBcvPage() {
       const res = await fetch("/api/admin/bcv-rates", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        setRates({ USD: data?.rates?.USD || null, EUR: data?.rates?.EUR || null });
+        setRates({
+          USD: data?.rates?.USD || null,
+          EUR: data?.rates?.EUR || null,
+          COP: data?.rates?.COP || null,
+        });
       }
     } catch {
       setMessage("No se pudieron cargar las tasas");
@@ -81,7 +94,7 @@ export default function TasasBcvPage() {
     }
   };
 
-  const saveManual = async (currency: "USD" | "EUR") => {
+  const saveManual = async (currency: "USD" | "EUR" | "COP") => {
     const value = parseFloat(manual[currency]);
     if (!Number.isFinite(value) || value <= 0) {
       setMessage("Escribe una tasa válida (número mayor que 0)");
@@ -149,14 +162,18 @@ export default function TasasBcvPage() {
               <Loader2 className="size-4 animate-spin" /> Cargando tasas…
             </p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {(["USD", "EUR"] as const).map((cur) => {
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {(["USD", "EUR", "COP"] as const).map((cur) => {
                 const r = rates[cur];
                 return (
                   <div key={cur} className="rounded-lg border p-4 space-y-3">
                     <div className="flex items-baseline justify-between">
                       <p className="font-semibold text-foreground">
-                        {cur === "USD" ? "Dólar (USD $)" : "Euro (EUR €)"}
+                        {cur === "USD"
+                          ? "Dólar (USD $)"
+                          : cur === "EUR"
+                            ? "Euro (EUR €)"
+                            : "Peso colombiano (COP $)"}
                       </p>
                       <p className="text-2xl font-extrabold text-emerald-700">
                         {r ? `Bs. ${fmt(r.rate)}` : "—"}
@@ -190,9 +207,11 @@ export default function TasasBcvPage() {
                         <Input
                           id={`manual-${cur}`}
                           type="number"
-                          step="0.01"
+                          step={cur === "COP" ? "0.0001" : "0.01"}
                           min="0"
-                          placeholder="Ej: 932.08"
+                          placeholder={
+                            cur === "COP" ? "Ej: 0.0105 (Bs por COP)" : "Ej: 932.08"
+                          }
                           value={manual[cur]}
                           onChange={(e) =>
                             setManual((m) => ({ ...m, [cur]: e.target.value }))
@@ -234,7 +253,13 @@ export default function TasasBcvPage() {
             <p className="flex items-start gap-1.5">
               <Info className="mt-0.5 size-3.5 shrink-0" />
               Cada inscripción guarda el monto en la divisa del evento/distancia,
-              la tasa BCV aplicada y el monto exacto en Bolívares de ese momento.
+              la tasa aplicada y el monto exacto en Bolívares de ese momento.
+            </p>
+            <p className="flex items-start gap-1.5">
+              <Info className="mt-0.5 size-3.5 shrink-0" />
+              USD y EUR: actualización automática diaria. COP (Peso colombiano):
+              sin fuente automática — fija la tasa a mano como respaldo; sirve
+              de referencia para eventos en Colombia.
             </p>
           </div>
         </CardContent>

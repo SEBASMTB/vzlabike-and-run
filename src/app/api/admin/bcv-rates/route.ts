@@ -3,8 +3,8 @@
  *
  * Gestión de las tasas oficiales del BCV (respaldo manual del admin):
  *
- *  GET   → { rates: { USD: {...}, EUR: {...} } }
- *  PUT   → body { currency: 'USD'|'EUR', rate: number }  — fija la tasa a
+ *  GET   → { rates: { USD: {...}, EUR: {...}, COP: {...} } }
+ *  PUT   → body { currency: 'USD'|'EUR'|'COP', rate: number }  — fija la tasa a
  *          mano (source = 'manual'). Respaldo cuando la API externa falla
  *          o el organizador quiere una tasa especial.
  *  POST  → body { action: 'refresh', force?: boolean } — consulta las
@@ -37,9 +37,9 @@ export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
     const currency = String(body?.currency || "").toUpperCase();
-    if (currency !== "USD" && currency !== "EUR") {
+    if (!(BCV_CURRENCIES as readonly string[]).includes(currency)) {
       return NextResponse.json(
-        { error: "Divisa inválida: usa USD o EUR" },
+        { error: "Divisa inválida: usa USD, EUR o COP" },
         { status: 400 }
       );
     }
