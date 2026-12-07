@@ -39,6 +39,12 @@ export interface WaiverAthlete {
   cedula: string;
   fechaNacimiento?: string | null; // ISO o DD/MM/YYYY — para la edad
   edad?: number | null;
+  /** Modalidad/distancia inscrita (ej. "5 KM", "MTB 40 KM") */
+  distancia?: string | null;
+  /** Categoría asignada al momento de aprobar la inscripción */
+  categoria?: string | null;
+  /** Dorsal asignado (null = en asignación) */
+  dorsal?: number | null;
 }
 
 export interface WaiverEventData {
@@ -46,6 +52,8 @@ export interface WaiverEventData {
   date: string | Date;
   organizer?: string | null;
   location?: string | null;
+  /** Disciplina del evento: "RUNNING" | "CICLISMO" (para encabezado legal) */
+  disciplina?: string | null;
 }
 
 // ── Texto del documento ──────────────────────────────────────────
@@ -84,6 +92,10 @@ function athleteLines(label: string, a: WaiverAthlete): string {
     `  Cédula de identidad: ${a.cedula || "—"}`,
   ];
   if (age !== null && !isNaN(age)) lines.push(`  Edad: ${age} años`);
+  if (a.distancia) lines.push(`  Modalidad/Distancia: ${a.distancia}`);
+  if (a.categoria) lines.push(`  Categoría: ${a.categoria}`);
+  if (typeof a.dorsal === "number")
+    lines.push(`  Dorsal: #${a.dorsal}`);
   return lines.join("\n");
 }
 
@@ -154,6 +166,10 @@ Declaro de manera libre, espontánea y voluntaria que:
 
 7. Igualmente declaro que conozco y he leído el presente reglamento de la Carrera, el cual también está publicado en cualquiera de los lugares de inscripción (virtual) en el siguiente sitio web: www.vzlabikeandrun.com y declaro que entiendo que sin excepción alguna está prohibido por parte de los inscritos a la carrera, la realización de actividades publicitarias, promocionales y de marcas diferentes a las organizadas por los patrocinadores oficiales del evento y autorizadas por la Organización de la Carrera.
 
+8. NO REEMBOLSO: la inscripción NO es reembolsable bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor debidamente dispuestas y comunicadas por la Organización (suspensión, cancelación o reprogramación del evento por razones de fuerza mayor). El pago aprobado es definitivo y no admite devolución por cambio de planes, ausencia el día del evento o cualquier otra causa no atribuible a la Organización.
+
+9. NO TRANSFERIBILIDAD: el número de corredor (dorsal) y el chip de cronometraje son PERSONALES E INTRANSFERIBLES. Ceder, vender o traspasar el dorsal o el material ya retirado a otra persona, SIN AVISO PREVIO Y SIN AUTORIZACIÓN EXPRESA de la Organización, altera las clasificaciones y premiaciones, puede constituir fraude o suplantación de identidad, y acarrea la descalificación inmediata y las demás sanciones previstas en el reglamento del evento.
+
 "${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") es un evento privado y por tal razón se reserva el derecho de admisión y permanencia de las personas que no cumplan con esta condición.
 
 Autorizo a los Organizadores y patrocinadores de "${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") para usar fotografías, películas, videos, grabaciones y cualquier otro medio por el cual se haya registrado la Carrera en los que se encuentre mi imagen, para cualquier uso legítimo de los mismos que esté relacionado con la Carrera (incluyendo usos publicitarios, sin compensación u obligación económica alguna), sin que haya lugar a ningún pago por este concepto.${signatureBlock}
@@ -182,6 +198,18 @@ export function waiverUrlFor(
 ): string {
   const t = waiverTokenFor(registrationId);
   return `${baseUrl}/eventos/${eventSlug}/liberacion?reg=${encodeURIComponent(
+    registrationId
+  )}&t=${encodeURIComponent(t)}`;
+}
+
+/** URL absoluta del PDF PRE-RELLENADO para DESCARGA DIRECTA (correos) */
+export function waiverPdfUrlFor(
+  baseUrl: string,
+  eventSlug: string,
+  registrationId: string
+): string {
+  const t = waiverTokenFor(registrationId);
+  return `${baseUrl}/api/events/${eventSlug}/liberacion/pdf?reg=${encodeURIComponent(
     registrationId
   )}&t=${encodeURIComponent(t)}`;
 }
