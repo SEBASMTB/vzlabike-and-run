@@ -51,6 +51,8 @@ interface DuplaMember {
   firstName: string;
   lastName: string;
   idNumber: string;
+  // Tipo de documento: 'CEDULA' | 'PASAPORTE' (default CEDULA)
+  documentType?: string;
   gender: string;
   dateOfBirth: string;
   email: string;
@@ -106,8 +108,14 @@ function validateMember(m: DuplaMember): { error: string } | { dob: Date } {
 async function upsertRunner(m: DuplaMember, dob: Date): Promise<string | null> {
   try {
     const cedulaNorm = (m.idNumber || "").toUpperCase().trim();
+    const docType =
+      String((m as { documentType?: string }).documentType || "").toUpperCase() ===
+      "PASAPORTE"
+        ? "PASAPORTE"
+        : "CEDULA";
     const payload = {
       cedula: cedulaNorm,
+      documentType: docType,
       nombres: String(m.firstName).trim(),
       apellidos: String(m.lastName).trim(),
       fechaNacimiento: dob,
@@ -127,6 +135,7 @@ async function upsertRunner(m: DuplaMember, dob: Date): Promise<string | null> {
           genero: payload.genero,
           email: payload.email,
           telefono: payload.telefono,
+          documentType: payload.documentType,
           tallaFranela: payload.tallaFranela ?? existing.tallaFranela,
         },
       });
@@ -176,11 +185,15 @@ export async function POST(
       team,
       estado,
       ciudad,
+      // País de residencia (admite internacionales; default Venezuela)
+      pais,
       emergencyContact,
       emergencyPhone,
       emergRelation,
       paymentMethod,
       paymentRef,
+      // Banco EMISOR del Pago Móvil (desde qué banco pagó el par)
+      paymentBank,
       paymentProof,
       waiverAccepted,
       mtbProfile,
@@ -192,11 +205,13 @@ export async function POST(
       team?: string;
       estado?: string;
       ciudad?: string;
+      pais?: string;
       emergencyContact?: string;
       emergencyPhone?: string;
       emergRelation?: string;
       paymentMethod: string;
       paymentRef?: string;
+      paymentBank?: string;
       paymentProof?: string;
       waiverAccepted: boolean;
       mtbProfile?: string;
@@ -573,12 +588,29 @@ export async function POST(
     const emergency = {
       estado: estado || "",
       ciudad: ciudad || "",
+      // País de residencia del par (snapshot)
+      pais: pais ? String(pais).trim() : "Venezuela",
       emergName: emergencyContact || "",
       emergPhone: emergencyPhone || "",
       emergRelation: emergRelation || "",
       emergencyContact: emergencyContact || "",
       emergencyPhone: emergencyPhone || "",
+      // Banco EMISOR del Pago Móvil (mismo pago para el par)
+      paymentBank:
+        String(paymentMethod || "") === "movil"
+          ? String(paymentBank || "").trim()
+          : "",
     };
+    const docType1 =
+      String((member as { documentType?: string }).documentType || "").toUpperCase() ===
+      "PASAPORTE"
+        ? "PASAPORTE"
+        : "CEDULA";
+    const docType2 =
+      String((partner as { documentType?: string }).documentType || "").toUpperCase() ===
+      "PASAPORTE"
+        ? "PASAPORTE"
+        : "CEDULA";
 
     let registrationA;
     let registrationB;
@@ -594,6 +626,8 @@ export async function POST(
             phone: member.phone,
             idNumber: cedula1,
             gender: member.gender,
+            // Documento del integrante 1
+            documentType: docType1,
             dateOfBirth: member.dateOfBirth,
             shirtSize: member.shirtSize || "",
             category: categoryName,
@@ -629,6 +663,8 @@ export async function POST(
             phone: partner.phone,
             idNumber: cedula2,
             gender: partner.gender,
+            // Documento del integrante 2
+            documentType: docType2,
             dateOfBirth: partner.dateOfBirth,
             shirtSize: partner.shirtSize || "",
             category: categoryName,
@@ -700,6 +736,11 @@ export async function POST(
       eventDistance: distLabel,
       category: categoryName,
       paymentMethod: paymentMethod,
+      // Banco emisor (solo Pago Móvil) — sale en el comprobante de cada integrante
+      paymentBank:
+        String(paymentMethod || "") === "movil"
+          ? String(paymentBank || "").trim()
+          : undefined,
       distanceLabel: distLabel || undefined,
       totalAmount: registrationA.totalAmount || undefined,
       currency: registrationA.currency || undefined,
@@ -717,6 +758,11 @@ export async function POST(
       eventDistance: distLabel,
       category: categoryName,
       paymentMethod: paymentMethod,
+      // Banco emisor (solo Pago Móvil) — sale en el comprobante de cada integrante
+      paymentBank:
+        String(paymentMethod || "") === "movil"
+          ? String(paymentBank || "").trim()
+          : undefined,
       distanceLabel: distLabel || undefined,
       totalAmount: registrationB.totalAmount || undefined,
       currency: registrationB.currency || undefined,

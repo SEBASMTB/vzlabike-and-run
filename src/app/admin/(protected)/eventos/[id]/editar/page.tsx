@@ -86,6 +86,8 @@ export default async function EditarEventoPage({
       distances={event.distances.map((d) => ({
         id: d.id,
         label: d.label,
+        // Modalidad/disciplina libre de la pestaña (Triatlón, Duatlón…)
+        modalidad: (d as { modalidad?: string }).modalidad || "",
         distanceKm: d.distanceKm,
         isRecreativa: d.isRecreativa,
         maxParticipants: d.maxParticipants,

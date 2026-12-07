@@ -114,6 +114,8 @@ export async function POST(
         const raw = payloadRows[i] || {};
         const data = {
           label: row.label,
+          // Modalidad/disciplina libre de la pestaña (Triatlón, Duatlón…)
+          modalidad: row.modalidad,
           distanceKm: row.distanceKm,
           isRecreativa: row.isRecreativa,
           maxParticipants: row.maxParticipants,
@@ -180,6 +182,7 @@ export async function POST(
 function serializeDistance(d: {
   id: string;
   label: string;
+  modalidad?: string | null;
   distanceKm: number | null;
   isRecreativa: boolean;
   maxParticipants: number;
@@ -193,6 +196,8 @@ function serializeDistance(d: {
   return {
     id: d.id,
     label: d.label,
+    // Modalidad/disciplina de la pestaña (vacío = la del evento)
+    modalidad: d.modalidad || "",
     distanceKm: d.distanceKm,
     isRecreativa: d.isRecreativa,
     maxParticipants: d.maxParticipants,

@@ -154,6 +154,10 @@ interface DistanceTab {
   key: string;
   id?: string;              // ID real en BD (edición / tras guardar)
   label: string;            // "21K", "5K", "Caminata 3K"…
+  // Modalidad/disciplina de la pestaña (texto libre: "Triatlón", "Duatlón",
+  // "Acuatlón", "Carrera"…). Un evento puede combinar varias; vacío = la
+  // disciplina general del evento.
+  modalidad: string;
   km: string;               // 1–42 (vacío permitido solo en recreativa)
   isRecreativa: boolean;    // Recreativa / caminata
   maxParticipants: string;  // Cupo propio (0 = sin límite propio)
@@ -739,6 +743,7 @@ export default function EventFormPage({
       {
         key,
         label: "",
+        modalidad: "",
         km: "",
         isRecreativa: false,
         maxParticipants: "0",
@@ -1412,6 +1417,8 @@ export default function EventFormPage({
         id: d.id,
         tempKey: d.key,
         label: (d.label || "").trim(),
+        // Modalidad/disciplina libre de la pestaña (Triatlón, Duatlón…)
+        modalidad: (d.modalidad || "").trim(),
         distanceKm:
           (d.km || "").trim() === "" ? null : parseFloat(d.km),
         isRecreativa: d.isRecreativa,
@@ -2272,7 +2279,34 @@ export default function EventFormPage({
                     />
                   </div>
 
-                  {/* Kilómetros (opcional en toda distancia libre) */}
+                  {/* Modalidad/disciplina libre (Triatlón, Duatlón…) */}
+                  <div className="space-y-2">
+                    <Label htmlFor={`dist-mod-${activeTab.key}`}>
+                      Modalidad / disciplina —{" "}
+                      <span className="text-[11px] font-normal text-muted-foreground">
+                        libre
+                      </span>
+                    </Label>
+                    <Input
+                      id={`dist-mod-${activeTab.key}`}
+                      value={activeTab.modalidad}
+                      onChange={(e) =>
+                        handleUpdateDistance(
+                          activeTab.key,
+                          "modalidad",
+                          e.target.value
+                        )
+                      }
+                      placeholder='Ej: "Triatlón", "Duatlón", "Acuatlón", "Carrera"'
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Combina disciplinas en el MISMO evento (Triatlón + Duatlón
+                      + Acuatlón el mismo fin de semana): cada pestaña lleva su
+                      modalidad y el participante la elige primero. Vacío = la
+                      disciplina del evento.
+                    </p>
+                  </div>
+
                   <div className="space-y-2">
                     <Label htmlFor={`dist-km-${activeTab.key}`}>
                       Distancia (km) —{" "}

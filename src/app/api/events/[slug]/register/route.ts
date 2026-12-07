@@ -89,8 +89,13 @@ export async function POST(
       emergRelation,
       estado,
       ciudad,
+      // Tipo de documento (CEDULA | PASAPORTE) y país de residencia
+      documentType,
+      pais,
       paymentMethod,
       paymentRef,
+      // Banco EMISOR del Pago Móvil (desde qué banco pagó)
+      paymentBank,
       paymentProof,
       waiverAccepted,
       mtbProfile,
@@ -469,8 +474,13 @@ export async function POST(
     let runnerId: string | null = null;
     try {
       const cedulaNorm = (idNumber || "").toUpperCase().trim();
+      const docTypeNorm =
+        String(documentType || "").toUpperCase() === "PASAPORTE"
+          ? "PASAPORTE"
+          : "CEDULA";
       const runnerPayload = {
         cedula: cedulaNorm,
+        documentType: docTypeNorm,
         nombres: String(firstName).trim(),
         apellidos: String(lastName).trim(),
         fechaNacimiento: dobParsed,
@@ -479,6 +489,7 @@ export async function POST(
         telefono: String(phone).trim(),
         estado: estado ? String(estado) : null,
         ciudad: ciudad ? String(ciudad) : null,
+        pais: pais ? String(pais).trim() : "Venezuela",
         team: team ? String(team) : null,
         tallaFranela: shirtSize ? String(shirtSize) : null,
         contactoEmergenciaNombre: emergencyContact
@@ -506,6 +517,8 @@ export async function POST(
             telefono: runnerPayload.telefono,
             estado: runnerPayload.estado,
             ciudad: runnerPayload.ciudad,
+            pais: runnerPayload.pais,
+            documentType: docTypeNorm,
             team: runnerPayload.team,
             tallaFranela:
               runnerPayload.tallaFranela ?? existingRunner.tallaFranela,
@@ -595,6 +608,12 @@ export async function POST(
         // Snapshot geográfico y de emergencia del wizard
         estado: estado || "",
         ciudad: ciudad || "",
+        // Documento y país (snapshot al inscribirse)
+        documentType:
+          String(documentType || "").toUpperCase() === "PASAPORTE"
+            ? "PASAPORTE"
+            : "CEDULA",
+        pais: pais ? String(pais).trim() : "Venezuela",
         emergName: emergencyContact || "",
         emergPhone: emergencyPhone || "",
         emergRelation: emergRelation || "",
@@ -608,6 +627,11 @@ export async function POST(
         currency: amounts.currency,
         paymentMethod: paymentMethod || "",
         paymentRef: paymentRef || "",
+        // Banco EMISOR del Pago Móvil (vacío en otros métodos)
+        paymentBank:
+          String(paymentMethod || "") === "movil"
+            ? String(paymentBank || "").trim()
+            : "",
         paymentProofUrl: paymentProof || null,
         registrationType: registrationType === "other" ? "other" : "self",
         waiverAccepted: waiverAccepted || false,
@@ -661,6 +685,8 @@ export async function POST(
       eventDistance: registration.distanceLabel || event.distance,
       category: registration.category,
       paymentMethod: registration.paymentMethod,
+      // Banco emisor (solo Pago Móvil) — sale en el comprobante del corredor
+      paymentBank: registration.paymentBank || undefined,
       // Montos congelados al inscribirse (tasa BCV)
       distanceLabel: registration.distanceLabel || undefined,
       totalAmount: registration.totalAmount || undefined,

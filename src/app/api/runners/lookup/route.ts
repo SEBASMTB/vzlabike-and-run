@@ -94,6 +94,9 @@ export async function GET(request: NextRequest) {
       found: true,
       runner: {
         cedula: runner.cedula,
+        // Tipo de documento y país (autocompletar en el wizard)
+        documentType: runner.documentType || "CEDULA",
+        pais: runner.pais || "Venezuela",
         nombres: runner.nombres,
         apellidos: runner.apellidos,
         fechaNacimiento,

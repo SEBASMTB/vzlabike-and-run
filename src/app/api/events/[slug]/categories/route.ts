@@ -87,6 +87,9 @@ export async function GET(
       return {
         id: d.id,
         label: d.label,
+        // Modalidad/disciplina de la pestaña ("Triatlón", "Duatlón"…; '' = la
+        // del evento) — el wizard la muestra como badge y la elige PRIMERO
+        modalidad: (d as { modalidad?: string }).modalidad || "",
         distanceKm: d.distanceKm,
         isRecreativa: d.isRecreativa,
         maxParticipants: d.maxParticipants,

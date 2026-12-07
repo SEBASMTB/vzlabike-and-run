@@ -15,6 +15,8 @@ interface EmailRegistrationData {
   eventDistance: string;
   category: string;
   paymentMethod: string;
+  // Banco EMISOR del Pago Móvil (opcional — solo se muestra si viene)
+  paymentBank?: string;
   // Montos congelados al inscribirse (tasa BCV) — opcionales: si faltan no
   // se muestra la fila (degradación elegante)
   distanceLabel?: string;
@@ -69,6 +71,15 @@ function generatePreRegistrationHTML(data: EmailRegistrationData): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- MODOS CLAROS: los clientes de correo (Gmail/Outlook/Apple en modo
+       oscuro) invertian la tarjeta blanca dejando el texto oscuro ilegible.
+       "only light" desactiva esa inversion para TODO el correo. -->
+  <meta name="color-scheme" content="only light">
+  <meta name="supported-color-schemes" content="only light">
+  <style>
+    :root { color-scheme: only light; supported-color-schemes: only light; }
+    body { background-color: #f5f5f5 !important; color: #333333; }
+  </style>
   <title>Pre-Registro Confirmado - ${data.eventTitle}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
@@ -138,6 +149,12 @@ function generatePreRegistrationHTML(data: EmailRegistrationData): string {
                           <span style="color: #333333; font-size: 15px; font-weight: 600;">${paymentLabel}</span>
                         </td>
                       </tr>
+                      ${data.paymentBank ? `<tr>
+                        <td style="padding: 8px 0;">
+                          <span style="color: #888888; font-size: 13px;">BANCO EMISOR</span><br>
+                          <span style="color: #333333; font-size: 15px; font-weight: 600;">${data.paymentBank}</span>
+                        </td>
+                      </tr>` : ""}
                     </table>
                   </td>
                 </tr>
@@ -265,6 +282,15 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- MODOS CLAROS: los clientes de correo (Gmail/Outlook/Apple en modo
+       oscuro) invertian la tarjeta blanca dejando el texto oscuro ilegible.
+       "only light" desactiva esa inversion para TODO el correo. -->
+  <meta name="color-scheme" content="only light">
+  <meta name="supported-color-schemes" content="only light">
+  <style>
+    :root { color-scheme: only light; supported-color-schemes: only light; }
+    body { background-color: #f5f5f5 !important; color: #333333; }
+  </style>
   <title>Inscripcion Aprobada - ${data.eventTitle}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
@@ -536,6 +562,15 @@ function generateRejectionHTML(data: RejectionEmailData): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- MODOS CLAROS: los clientes de correo (Gmail/Outlook/Apple en modo
+       oscuro) invertian la tarjeta blanca dejando el texto oscuro ilegible.
+       "only light" desactiva esa inversion para TODO el correo. -->
+  <meta name="color-scheme" content="only light">
+  <meta name="supported-color-schemes" content="only light">
+  <style>
+    :root { color-scheme: only light; supported-color-schemes: only light; }
+    body { background-color: #f5f5f5 !important; color: #333333; }
+  </style>
   <title>Inscripcion Rechazada - ${data.eventTitle}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
@@ -878,6 +913,15 @@ function generateOrganizerHTML(data: OrganizerNotificationData): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- MODOS CLAROS: los clientes de correo (Gmail/Outlook/Apple en modo
+       oscuro) invertian la tarjeta blanca dejando el texto oscuro ilegible.
+       "only light" desactiva esa inversion para TODO el correo. -->
+  <meta name="color-scheme" content="only light">
+  <meta name="supported-color-schemes" content="only light">
+  <style>
+    :root { color-scheme: only light; supported-color-schemes: only light; }
+    body { background-color: #f5f5f5 !important; color: #333333; }
+  </style>
   <title>Nueva Inscripción - ${data.eventTitle}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
@@ -1052,6 +1096,15 @@ function generatePasswordResetHTML(data: PasswordResetEmailData): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- MODOS CLAROS: los clientes de correo (Gmail/Outlook/Apple en modo
+       oscuro) invertian la tarjeta blanca dejando el texto oscuro ilegible.
+       "only light" desactiva esa inversion para TODO el correo. -->
+  <meta name="color-scheme" content="only light">
+  <meta name="supported-color-schemes" content="only light">
+  <style>
+    :root { color-scheme: only light; supported-color-schemes: only light; }
+    body { background-color: #f5f5f5 !important; color: #333333; }
+  </style>
   <title>Recuperar contraseña - VzlaBike and Run</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">

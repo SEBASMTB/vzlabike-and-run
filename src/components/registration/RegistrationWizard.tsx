@@ -23,6 +23,19 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { FileUpload } from "@/components/ui/file-upload";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
   ESTADOS_VENEZUELA,
   PARENTESCOS,
   CLUBES_VENEZUELA,
@@ -146,11 +159,15 @@ export interface RegDistance {
   categoryCount?: number;
   /** Categoría Discapacidad habilitada en esta pestaña → el Paso 2 muestra la casilla */
   discapacidad?: boolean;
+  /** Modalidad/disciplina de la pestaña ("Triatlón", "Duatlón"…; '' = la del evento) */
+  modalidad?: string;
 }
 
 /** Perfil del atleta devuelto por /api/runners/lookup */
 interface RunnerProfile {
   cedula: string;
+  documentType?: string;
+  pais?: string;
   nombres: string;
   apellidos: string;
   fechaNacimiento: string;
@@ -168,6 +185,8 @@ interface RunnerProfile {
 
 interface RegFormData {
   registrationType: "self" | "other";
+  // Tipo de documento del titular: "CEDULA" | "PASAPORTE"
+  documentType: string;
   cedula: string;
   nombres: string;
   apellidos: string;
@@ -175,6 +194,8 @@ interface RegFormData {
   email: string;
   telefono: string;
   genero: string;
+  // Ubicación internacional: país + estado/provincia + ciudad
+  pais: string;
   estado: string;
   ciudad: string;
   emergName: string;
@@ -190,9 +211,13 @@ interface RegFormData {
   jerseySize: string; // Talla del maillot/jersey (Ajuste FIT) cuando el evento lo incluye
   paymentMethod: string;
   paymentRef: string;
+  // Banco EMISOR del Pago Móvil (obligatorio solo con Pago Móvil)
+  paymentBank: string;
   paymentProof: string; // base64
   // ── Dupla (integrante 2) — solo se usan con modalidad dupla activa ──
   partnerCedula: string;
+  // Tipo de documento del integrante 2: "CEDULA" | "PASAPORTE"
+  partnerDocumentType: string;
   partnerNombres: string;
   partnerApellidos: string;
   partnerFechaNacimiento: string;
@@ -253,8 +278,67 @@ const PAYMENT_ICONS: Record<string, LucideIcon> = {
   binance: Coins,
 };
 
+/** Tipos de documento de identidad aceptados */
+const DOC_TYPES = [
+  { value: "CEDULA", label: "Cédula" },
+  { value: "PASAPORTE", label: "Pasaporte" },
+];
+
+/**
+ * Bancos ACTIVOS de Venezuela (código interbancario SCCE/BCV + nombre).
+ * Selector buscable/filtrable del Banco EMISOR en Pago Móvil: el corredor
+ * busca por nombre O por código (ej. "Banesco" o "0134").
+ */
+const BANCOS_VENEZUELA: { codigo: string; nombre: string }[] = [
+  { codigo: "0102", nombre: "Banco de Venezuela" },
+  { codigo: "0104", nombre: "Banco Venezolano de Crédito" },
+  { codigo: "0105", nombre: "Banco Mercantil" },
+  { codigo: "0108", nombre: "BBVA Provincial" },
+  { codigo: "0114", nombre: "Bancaribe" },
+  { codigo: "0115", nombre: "Banco Exterior" },
+  { codigo: "0116", nombre: "Banco Occidental de Descuento (BOD)" },
+  { codigo: "0128", nombre: "Banco Caroní" },
+  { codigo: "0134", nombre: "Banesco" },
+  { codigo: "0137", nombre: "Banco Sofitasa" },
+  { codigo: "0138", nombre: "Banco Plaza" },
+  { codigo: "0146", nombre: "Bangente" },
+  { codigo: "0151", nombre: "BFC Banco Fondo Común" },
+  { codigo: "0156", nombre: "100% Banco" },
+  { codigo: "0157", nombre: "DelSur Banco Universal" },
+  { codigo: "0163", nombre: "Banco del Tesoro" },
+  { codigo: "0166", nombre: "Banco Agrícola de Venezuela" },
+  { codigo: "0168", nombre: "Bancrecer" },
+  { codigo: "0169", nombre: "Mi Banco (R4)" },
+  { codigo: "0171", nombre: "Banco Activo" },
+  { codigo: "0172", nombre: "Bancamiga" },
+  { codigo: "0174", nombre: "Banplus" },
+  { codigo: "0175", nombre: "Banco Bicentenario (BDT)" },
+  { codigo: "0177", nombre: "BANFANB" },
+  { codigo: "0178", nombre: "Banco N58" },
+  { codigo: "0191", nombre: "Banco Nacional de Crédito (BNC)" },
+];
+
+/**
+ * Países del selector de residencia (Venezuela primero; incluye toda América,
+ * el Caribe y los principales países de Europa, Asia, África y Oceanía).
+ */
+const PAISES: string[] = [
+  "Venezuela", "Argentina", "Aruba", "Bahamas", "Barbados", "Belice",
+  "Bolivia", "Brasil", "Canadá", "Chile", "China", "Colombia",
+  "Corea del Sur", "Costa Rica", "Cuba", "Curaçao", "Dominica",
+  "Ecuador", "El Salvador", "España", "Estados Unidos", "Filipinas",
+  "Francia", "Granada", "Grecia", "Guatemala", "Guyana", "Haití",
+  "Honduras", "India", "Irlanda", "Italia", "Jamaica", "Japón",
+  "México", "Nicaragua", "Nueva Zelanda", "Panamá", "Paraguay",
+  "Perú", "Polonia", "Portugal", "Puerto Rico", "Reino Unido",
+  "República Dominicana", "Rusia", "San Cristóbal y Nieves", "San Vicente y las Granadinas",
+  "Santa Lucía", "Sint Maarten", "Surinam", "Trinidad y Tobago", "Turquía",
+  "Uruguay", "Otro país",
+];
+
 const EMPTY_FORM: RegFormData = {
   registrationType: "self",
+  documentType: "CEDULA",
   cedula: "",
   nombres: "",
   apellidos: "",
@@ -262,6 +346,7 @@ const EMPTY_FORM: RegFormData = {
   email: "",
   telefono: "",
   genero: "",
+  pais: "Venezuela",
   estado: "",
   ciudad: "",
   emergName: "",
@@ -276,8 +361,10 @@ const EMPTY_FORM: RegFormData = {
   jerseySize: "",
   paymentMethod: "",
   paymentRef: "",
+  paymentBank: "",
   paymentProof: "",
   partnerCedula: "",
+  partnerDocumentType: "CEDULA",
   partnerNombres: "",
   partnerApellidos: "",
   partnerFechaNacimiento: "",
@@ -304,6 +391,8 @@ interface ReceiptData {
   currency?: string;
   paymentMethodLabel: string;
   paymentRef: string;
+  /** Banco EMISOR del Pago Móvil (solo si aplica) */
+  paymentBank?: string;
   email: string;
   telefono: string;
   fechaNacimiento: string; // DD/MM/YYYY
@@ -405,6 +494,9 @@ function runnerLookupToForm(runner: RunnerProfile): Partial<RegFormData> {
   return {
     nombres: runner.nombres || "",
     apellidos: runner.apellidos || "",
+    // Tipo de documento y país guardados del perfil (default CEDULA/Venezuela)
+    documentType: runner.documentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
+    pais: runner.pais || "Venezuela",
     fechaNacimiento: isoToInputDate(runner.fechaNacimiento || ""),
     email: runner.email || "",
     telefono: runner.telefono || "",
@@ -412,7 +504,7 @@ function runnerLookupToForm(runner: RunnerProfile): Partial<RegFormData> {
       runner.genero === "F" ? "F" : runner.genero === "M" ? "M" : "",
     estado: ESTADOS_VENEZUELA.some((e) => e.nombre === runner.estado)
       ? runner.estado || ""
-      : "",
+      : runner.estado || "",
     ciudad: runner.ciudad || "",
     emergName: runner.contactoEmergenciaNombre || "",
     emergPhone: runner.contactoEmergenciaTelefono || "",
@@ -438,6 +530,8 @@ function runnerLookupToPartnerForm(
   return {
     partnerNombres: runner.nombres || "",
     partnerApellidos: runner.apellidos || "",
+    partnerDocumentType:
+      runner.documentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
     partnerFechaNacimiento: isoToInputDate(runner.fechaNacimiento || ""),
     partnerEmail: runner.email || "",
     partnerTelefono: runner.telefono || "",
@@ -644,6 +738,7 @@ export function RegistrationWizard({
       setFormData((d) => ({
         ...d,
         partnerCedula: "",
+        partnerDocumentType: "CEDULA",
         partnerNombres: "",
         partnerApellidos: "",
         partnerFechaNacimiento: "",
@@ -982,8 +1077,14 @@ export function RegistrationWizard({
     const digitsOnly = (s: string) => s.replace(/\D/g, "");
 
     if (step === 1) {
+      // Modalidad/DISTANCIA primero: obligatoria cuando el evento tiene pestañas
+      if (eventDistances.length > 0 && !formData.distanceId) {
+        newErrors.distanceId = eventDistances.every((d) => d.soldOut)
+          ? "Todas las distancias están agotadas"
+          : "Selecciona una modalidad/distancia";
+      }
       // Datos del corredor: identidad + contacto + ubicación + emergencia
-      if (!formData.cedula.trim()) newErrors.cedula = "Cédula requerida";
+      if (!formData.cedula.trim()) newErrors.cedula = "Número de documento requerido";
       else if (formData.cedula.trim().length < 5) newErrors.cedula = "Mínimo 5 caracteres";
       if (!formData.nombres.trim()) newErrors.nombres = "Nombres requeridos";
       if (!formData.apellidos.trim()) newErrors.apellidos = "Apellidos requeridos";
@@ -996,7 +1097,8 @@ export function RegistrationWizard({
       if (!formData.telefono.trim()) newErrors.telefono = "Teléfono requerido";
       else if (digitsOnly(formData.telefono).length < 7)
         newErrors.telefono = "Mínimo 7 dígitos";
-      if (!formData.estado) newErrors.estado = "Selecciona un estado";
+      if (!formData.pais) newErrors.pais = "Selecciona un país";
+      if (!formData.estado) newErrors.estado = "Estado requerido";
       if (!formData.ciudad.trim()) newErrors.ciudad = "Ciudad requerida";
       if (!formData.emergName.trim()) newErrors.emergName = "Nombre del contacto requerido";
       if (!formData.emergPhone.trim()) newErrors.emergPhone = "Teléfono requerido";
@@ -1007,7 +1109,7 @@ export function RegistrationWizard({
       // ── Dupla: el integrante 2 pasa EXACTAMENTE las mismas reglas ──
       if (duplaMode) {
         if (!formData.partnerCedula.trim())
-          newErrors.partnerCedula = "Cédula requerida";
+          newErrors.partnerCedula = "Número de documento requerido";
         else if (formData.partnerCedula.trim().length < 5)
           newErrors.partnerCedula = "Mínimo 5 caracteres";
         else if (
@@ -1038,12 +1140,7 @@ export function RegistrationWizard({
     }
 
     if (step === 2) {
-      // Distancia obligatoria cuando el evento tiene pestañas configuradas
-      if (eventDistances.length > 0 && !formData.distanceId) {
-        newErrors.distanceId = eventDistances.every((d) => d.soldOut)
-          ? "Todas las distancias están agotadas"
-          : "Selecciona una distancia";
-      }
+      // La distancia se valida en el Paso 1 (se elige PRIMERO)
       if (!formData.club) newErrors.club = "Selecciona una opción";
       if (
         formData.club === CLUB_OPCIONES_ESPECIALES[0] &&
@@ -1067,6 +1164,9 @@ export function RegistrationWizard({
         !formData.paymentRef.trim()
       )
         newErrors.paymentRef = "Número de referencia requerido";
+      // Banco EMISOR: obligatorio para Pago Móvil (desde qué banco pagó)
+      if (formData.paymentMethod === "movil" && !formData.paymentBank.trim())
+        newErrors.paymentBank = "Selecciona el banco emisor del Pago Móvil";
       if (
         selectedPaymentMethod?.requiereComprobante &&
         !formData.paymentProof
@@ -1140,6 +1240,7 @@ export function RegistrationWizard({
               firstName: formData.nombres.trim(),
               lastName: formData.apellidos.trim(),
               idNumber: formData.cedula.trim(),
+              documentType: formData.documentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
               gender: formData.genero,
               dateOfBirth: dobStr,
               email: formData.email.trim(),
@@ -1151,6 +1252,7 @@ export function RegistrationWizard({
               firstName: formData.partnerNombres.trim(),
               lastName: formData.partnerApellidos.trim(),
               idNumber: formData.partnerCedula.trim(),
+              documentType: formData.partnerDocumentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
               gender: formData.partnerGenero,
               dateOfBirth: (() => {
                 const d = parseAnyDate(formData.partnerFechaNacimiento);
@@ -1166,11 +1268,13 @@ export function RegistrationWizard({
             team: finalTeam || "",
             estado: formData.estado,
             ciudad: formData.ciudad.trim(),
+            pais: formData.pais || "Venezuela",
             emergencyContact: formData.emergName.trim(),
             emergencyPhone: formData.emergPhone.trim(),
             emergRelation: formData.emergRelation,
             paymentMethod: formData.paymentMethod,
             paymentRef: formData.paymentRef.trim(),
+            paymentBank: formData.paymentBank.trim(),
             paymentProof: formData.paymentProof || "",
             waiverAccepted,
           }
@@ -1181,6 +1285,7 @@ export function RegistrationWizard({
             email: formData.email.trim(),
             phone: formData.telefono.trim(),
             idNumber: formData.cedula.trim(),
+            documentType: formData.documentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
             gender: formData.genero,
             dateOfBirth: dobStr,
             shirtSize: showGarmentSection ? formData.shirtSize : "",
@@ -1196,8 +1301,10 @@ export function RegistrationWizard({
             emergRelation: formData.emergRelation,
             estado: formData.estado,
             ciudad: formData.ciudad.trim(),
+            pais: formData.pais || "Venezuela",
             paymentMethod: formData.paymentMethod,
             paymentRef: formData.paymentRef.trim(),
+            paymentBank: formData.paymentBank.trim(),
             paymentProof: formData.paymentProof || "",
             waiverAccepted,
             totalAmount: totalUSD,
@@ -1285,6 +1392,11 @@ export function RegistrationWizard({
             : effectiveCurrency,
         paymentMethodLabel: selectedPaymentMethod?.label || formData.paymentMethod,
         paymentRef: formData.paymentRef.trim(),
+        // Banco emisor (solo Pago Móvil) — sale en el comprobante de éxito
+        paymentBank:
+          formData.paymentMethod === "movil"
+            ? formData.paymentBank.trim()
+            : "",
         email: formData.email.trim(),
         telefono: formData.telefono.trim(),
         fechaNacimiento: dobStr,
@@ -1638,6 +1750,14 @@ export function RegistrationWizard({
                       </span>
                     </div>
                   )}
+                  {successData.paymentBank && (
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="shrink-0 text-gray-500">Banco emisor</span>
+                      <span className="font-semibold text-gray-900">
+                        {successData.paymentBank}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between items-center text-sm">
                     <span className="text-gray-500">Estado</span>
                     <Badge className="bg-amber-100 text-amber-700 hover:bg-amber-100">
@@ -1653,6 +1773,14 @@ export function RegistrationWizard({
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Aviso de política: NO REEMBOLSABLE */}
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+                <p className="text-xs font-semibold text-red-800">
+                  Las inscripciones NO son reembolsables bajo ninguna
+                  circunstancia — el pago realizado es definitivo.
+                </p>
               </div>
 
               <p className="text-center text-sm text-gray-500">
@@ -1766,6 +1894,8 @@ export function RegistrationWizard({
                         errors,
                         update,
                         handleCedulaChange,
+                        event,
+                        bcvRates,
                         onModalityChange: handleModalityChange,
                         duplaMode,
                         partnerAge,
@@ -1989,6 +2119,10 @@ interface Step1Props {
   errors: Partial<Record<keyof RegFormData | "waiverAccepted", string>>;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   handleCedulaChange: (value: string) => void;
+  /** Evento: pestañas de distancia (MODALIDAD/DISTANCIA se eligen PRIMERO) */
+  event: RegEvent;
+  /** Tasas BCV para mostrar el precio Bs por distancia */
+  bcvRates: { USD: number | null; EUR: number | null };
   /** Selector ÚNICO de modalidad: self · other · dupla */
   onModalityChange: (v: "self" | "other" | "dupla") => void;
   /** Modalidad dupla (2 integrantes que compiten juntos) */
@@ -2008,6 +2142,8 @@ function renderStep1({
   errors,
   update,
   handleCedulaChange,
+  event,
+  bcvRates,
   onModalityChange,
   duplaMode,
   partnerAge,
@@ -2021,9 +2157,143 @@ function renderStep1({
   // Así el atleta ve un formulario limpio que pide primero su documento.
   const cedulaDigits = formData.cedula.replace(/\D/g, "").length;
   const datosVisibles = cedulaDigits >= 4 || !!lookupInfo;
+  // Modalidad/Distancia se eligen PRIMERO (el organizador puede combinar
+  // Triatlón, Duatlón, Acuatlón… con cualquier distancia en el mismo evento)
+  const dists = event.distances || [];
+  const hasModalidades = dists.some((d) => (d.modalidad || "").trim() !== "");
 
   return (
     <div className="space-y-6">
+      {/* ── MODALIDAD / DISTANCIA — PRIMERA decisión del flujo ──
+          Antes del documento y las categorías. Cada pestaña es una
+          combinación libre modalidad+distancia configurada por el
+          organizador (Triatlón 5K, Duatlón 10K, 21K, 1 Milla…).
+          Agotada = deshabilitada. */}
+      {dists.length > 0 && (
+        <div>
+          <div className="mb-3">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
+              <Route className="size-4 text-red-600" />{" "}
+              {hasModalidades ? "Elige tu modalidad / distancia" : "Elige tu distancia"}
+              <RequiredMark />
+            </h3>
+            <p className="text-xs text-gray-500">
+              {hasModalidades
+                ? "Cada modalidad/distancia tiene su propio cupo, precio y categorías."
+                : "Cada distancia tiene su propio cupo, precio y categorías."}
+            </p>
+          </div>
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+            role="radiogroup"
+            aria-label="Modalidad y distancia del evento"
+          >
+            {dists.map((d) => {
+              const isSelected = formData.distanceId === d.id;
+              const disabled = !!d.soldOut;
+              const remaining =
+                d.remaining != null
+                  ? d.remaining
+                  : d.maxParticipants > 0
+                    ? Math.max(0, d.maxParticipants - (d.taken || 0))
+                    : null;
+              const modalidad = (d.modalidad || "").trim();
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  disabled={disabled}
+                  onClick={() => update("distanceId", d.id)}
+                  className={`flex items-center justify-between gap-3 rounded-xl border-2 p-4 text-left transition-all ${
+                    isSelected
+                      ? "border-red-500 bg-red-50 ring-2 ring-red-100"
+                      : disabled
+                        ? "border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed"
+                        : "border-gray-200 bg-white hover:border-gray-300 cursor-pointer"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {modalidad && (
+                        <span className="text-[10px] font-semibold uppercase text-orange-600 bg-orange-50 border border-orange-200 rounded px-1.5 py-0.5">
+                          {modalidad}
+                        </span>
+                      )}
+                      <span className="text-base font-bold text-gray-900">
+                        {d.label}
+                      </span>
+                      {d.isRecreativa && (
+                        <span className="text-[10px] font-semibold uppercase text-purple-600 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
+                          Recreativa
+                        </span>
+                      )}
+                      {d.distanceKm != null && (
+                        <span className="text-[11px] text-gray-500">
+                          {d.distanceKm} km
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`mt-1 text-xs font-medium ${
+                        disabled
+                          ? "text-red-600"
+                          : remaining != null
+                            ? "text-emerald-700"
+                            : "text-gray-400"
+                      }`}
+                    >
+                      {disabled
+                        ? "Agotada — cupo completo"
+                        : remaining != null
+                          ? `${remaining} cupo${remaining === 1 ? "" : "s"} disponible${remaining === 1 ? "" : "s"}`
+                          : "Cupo disponible"}
+                    </p>
+                  </div>
+                  {(() => {
+                    const distCur =
+                      (d.currency || event.currency || "USD").toUpperCase() === "EUR"
+                        ? "EUR"
+                        : "USD";
+                    const rate =
+                      distCur === "EUR" ? bcvRates.EUR : bcvRates.USD;
+                    const price = d.price ?? 0;
+                    const bs =
+                      rate && rate > 0 && price > 0
+                        ? Math.round(price * rate * 100) / 100
+                        : null;
+                    return (
+                      <div className="shrink-0 text-right">
+                        <p className="text-base font-bold text-red-600">
+                          {distCur === "EUR" ? "€" : "$"}
+                          {price.toFixed(2)}
+                        </p>
+                        <p className="text-[10px] uppercase text-gray-400">
+                          {distCur}
+                        </p>
+                        {bs !== null && (
+                          <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                            ≈ Bs.{" "}
+                            {bs.toLocaleString("es-VE", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </button>
+              );
+            })}
+          </div>
+          <FieldError message={errors.distanceId} />
+        </div>
+      )}
+
+      <Separator />
+
       {/* ── Modalidad de inscripción (selector ÚNICO fusionado) ──
           Fusiona el antiguo "¿Para quién es esta inscripción?" y
           "Modalidad" en UN solo selector de 3 opciones. */}
@@ -2130,17 +2400,47 @@ function renderStep1({
 
       <Separator />
 
-      {/* ── PRIMERO la cédula (inicio limpio del formulario) ── */}
+      {/* ── PRIMERO el documento (tipo + número) ── */}
+      <div>
+        <Label className="mb-1.5 block">
+          <Hash className="size-3.5" /> Tipo de documento
+          <RequiredMark />
+        </Label>
+        <div className="grid grid-cols-2 gap-2">
+          {DOC_TYPES.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              onClick={() => update("documentType", t.value)}
+              className={`rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition-all ${
+                formData.documentType === t.value
+                  ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                  : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div>
         <Label htmlFor="cedula" className="mb-1.5 block">
-          <Hash className="size-3.5" /> Cédula de identidad
+          <Hash className="size-3.5" />{" "}
+          {formData.documentType === "PASAPORTE"
+            ? "Número de pasaporte"
+            : "Cédula de identidad"}
           <RequiredMark />
         </Label>
         <Input
           id="cedula"
           value={formData.cedula}
           onChange={(e) => handleCedulaChange(e.target.value)}
-          placeholder="V-12345678"
+          placeholder={
+            formData.documentType === "PASAPORTE"
+              ? "Ej. AB123456"
+              : "V-12345678"
+          }
           autoComplete="off"
           aria-invalid={!!errors.cedula}
         />
@@ -2148,7 +2448,7 @@ function renderStep1({
         {!datosVisibles && (
           <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-2">
             <KeyRound className="size-3.5 shrink-0" />
-            Escribe la cédula para comenzar — si ya participaste con nosotros,
+            Escribe el número para comenzar — si ya participaste con nosotros,
             tus datos se cargan automáticamente.
           </p>
         )}
@@ -2289,28 +2589,64 @@ function renderStep1({
         </div>
 
         <div>
-          <Label htmlFor="estado" className="mb-1.5 block">
-            <MapPin className="size-3.5" /> Estado
+          <Label htmlFor="pais" className="mb-1.5 block">
+            <MapPin className="size-3.5" /> País
             <RequiredMark />
           </Label>
           <Select
-            value={formData.estado}
-            onValueChange={(v) => update("estado", v)}
+            value={formData.pais || "Venezuela"}
+            onValueChange={(v) => update("pais", v)}
           >
-            <SelectTrigger className="w-full" aria-invalid={!!errors.estado}>
-              <SelectValue placeholder="Selecciona un estado" />
+            <SelectTrigger className="w-full" aria-invalid={!!errors.pais}>
+              <SelectValue placeholder="Selecciona un país" />
             </SelectTrigger>
             <SelectContent className="max-h-72 overflow-y-auto">
-              {ESTADOS_VENEZUELA.map((e) => (
-                <SelectItem key={e.iso} value={e.nombre}>
-                  {e.nombre}
-                  <span className="ml-1 text-xs text-gray-400">
-                    — {e.capital}
-                  </span>
+              {PAISES.map((p) => (
+                <SelectItem key={p} value={p}>
+                  {p}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          <FieldError message={errors.pais} />
+        </div>
+
+        <div>
+          <Label htmlFor="estado" className="mb-1.5 block">
+            <MapPin className="size-3.5" />{" "}
+            {formData.pais === "Venezuela" || !formData.pais
+              ? "Estado"
+              : "Estado / Provincia / Región"}
+            <RequiredMark />
+          </Label>
+          {formData.pais === "Venezuela" || !formData.pais ? (
+            <Select
+              value={formData.estado}
+              onValueChange={(v) => update("estado", v)}
+            >
+              <SelectTrigger className="w-full" aria-invalid={!!errors.estado}>
+                <SelectValue placeholder="Selecciona un estado" />
+              </SelectTrigger>
+              <SelectContent className="max-h-72 overflow-y-auto">
+                {ESTADOS_VENEZUELA.map((e) => (
+                  <SelectItem key={e.iso} value={e.nombre}>
+                    {e.nombre}
+                    <span className="ml-1 text-xs text-gray-400">
+                      — {e.capital}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Input
+              id="estado"
+              value={formData.estado}
+              onChange={(e) => update("estado", e.target.value)}
+              placeholder="Ej. Cundinamarca, Florida…"
+              aria-invalid={!!errors.estado}
+            />
+          )}
           <FieldError message={errors.estado} />
         </div>
 
@@ -2349,15 +2685,45 @@ function renderStep1({
           </div>
 
           <div>
+            <Label htmlFor="partnerDocumentType" className="mb-1.5 block">
+              <Hash className="size-3.5" /> Tipo de documento
+              <RequiredMark />
+            </Label>
+            <div className="grid grid-cols-2 gap-2">
+              {DOC_TYPES.map((t) => (
+                <button
+                  key={t.value}
+                  type="button"
+                  onClick={() => update("partnerDocumentType", t.value)}
+                  className={`rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition-all ${
+                    formData.partnerDocumentType === t.value
+                      ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                      : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
             <Label htmlFor="partnerCedula" className="mb-1.5 block">
-              <Hash className="size-3.5" /> Cédula de identidad
+              <Hash className="size-3.5" />{" "}
+              {formData.partnerDocumentType === "PASAPORTE"
+                ? "Número de pasaporte"
+                : "Cédula de identidad"}
               <RequiredMark />
             </Label>
             <Input
               id="partnerCedula"
               value={formData.partnerCedula}
               onChange={(e) => handlePartnerCedulaChange(e.target.value)}
-              placeholder="V-87654321"
+              placeholder={
+                formData.partnerDocumentType === "PASAPORTE"
+                  ? "Ej. AB876543"
+                  : "V-87654321"
+              }
               autoComplete="off"
               aria-invalid={!!errors.partnerCedula}
             />
@@ -2640,7 +3006,6 @@ function renderStep2({
   partnerAge,
 }: Step2Props) {
   const showClubOtro = formData.club === CLUB_OPCIONES_ESPECIALES[0];
-  const dists = event.distances || [];
   // Texto de la prenda ÚNICA según su configuración (Módulo 6): incluida sin
   // declinar u opcional con «No deseo ($0)»; el precio por prenda solo se
   // menciona cuando el organizador configuró uno.
@@ -2662,123 +3027,9 @@ function renderStep2({
 
   return (
     <div className="space-y-6">
-      {/* ── Distancia (pestañas del evento) ──
-          Solo aparece cuando el organizador configuró distancias. El
-          corredor elige UNA y TODO lo demás (categoría, precio, cupo)
-          aplica las reglas de ESA pestaña. Agotada = deshabilitada. */}
-      {dists.length > 0 && (
-        <div>
-          <div className="mb-3">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-              <Route className="size-4 text-red-600" /> Elige tu distancia
-              <RequiredMark />
-            </h3>
-            <p className="text-xs text-gray-500">
-              Cada distancia tiene su propio cupo, precio y categorías.
-            </p>
-          </div>
-          <div
-            className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-            role="radiogroup"
-            aria-label="Distancia del evento"
-          >
-            {dists.map((d) => {
-              const isSelected = formData.distanceId === d.id;
-              const disabled = !!d.soldOut;
-              const remaining =
-                d.remaining != null
-                  ? d.remaining
-                  : d.maxParticipants > 0
-                    ? Math.max(0, d.maxParticipants - (d.taken || 0))
-                    : null;
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  disabled={disabled}
-                  onClick={() => update("distanceId", d.id)}
-                  className={`flex items-center justify-between gap-3 rounded-xl border-2 p-4 text-left transition-all ${
-                    isSelected
-                      ? "border-red-500 bg-red-50 ring-2 ring-red-100"
-                      : disabled
-                        ? "border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed"
-                        : "border-gray-200 bg-white hover:border-gray-300 cursor-pointer"
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-base font-bold text-gray-900">
-                        {d.label}
-                      </span>
-                      {d.isRecreativa && (
-                        <span className="text-[10px] font-semibold uppercase text-purple-600 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
-                          Recreativa
-                        </span>
-                      )}
-                      {d.distanceKm != null && (
-                        <span className="text-[11px] text-gray-500">
-                          {d.distanceKm} km
-                        </span>
-                      )}
-                    </div>
-                    <p
-                      className={`mt-1 text-xs font-medium ${
-                        disabled
-                          ? "text-red-600"
-                          : remaining != null
-                            ? "text-emerald-700"
-                            : "text-gray-400"
-                      }`}
-                    >
-                      {disabled
-                        ? "Agotada — cupo completo"
-                        : remaining != null
-                          ? `${remaining} cupo${remaining === 1 ? "" : "s"} disponible${remaining === 1 ? "" : "s"}`
-                          : "Cupo disponible"}
-                    </p>
-                  </div>
-                  {(() => {
-                    const distCur =
-                      (d.currency || event.currency || "USD").toUpperCase() === "EUR"
-                        ? "EUR"
-                        : "USD";
-                    const rate =
-                      distCur === "EUR" ? bcvRates.EUR : bcvRates.USD;
-                    const price = d.price ?? 0;
-                    const bs =
-                      rate && rate > 0 && price > 0
-                        ? Math.round(price * rate * 100) / 100
-                        : null;
-                    return (
-                      <div className="shrink-0 text-right">
-                        <p className="text-base font-bold text-red-600">
-                          {distCur === "EUR" ? "€" : "$"}
-                          {price.toFixed(2)}
-                        </p>
-                        <p className="text-[10px] uppercase text-gray-400">
-                          {distCur}
-                        </p>
-                        {bs !== null && (
-                          <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
-                            ≈ Bs.{" "}
-                            {bs.toLocaleString("es-VE", {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </button>
-              );
-            })}
-          </div>
-          <FieldError message={errors.distanceId} />
-        </div>
-      )}
+      {/* ── Distancia: se elige PRIMERO, en el Paso 1 (antes del documento y
+          las categorías) — el bloque vive en renderStep1. Aquí solo queda
+          la categoría/prenda, ya acotada a la pestaña elegida. */}
 
       <Separator />
 
@@ -3316,6 +3567,101 @@ interface Step3Props {
   perPersonBase: number;
 }
 
+/**
+ * Selector BUSCABLE/FILTRABLE del banco emisor (Pago Móvil): busca por nombre
+ * O por código interbancario (ej. "Banesco" o "0134"). Guarda
+ * "0134 - Banesco" en formData.paymentBank.
+ */
+function BancoEmisorSelector({
+  value,
+  onChange,
+  invalid,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  invalid: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = BANCOS_VENEZUELA.find(
+    (b) => `${b.codigo} - ${b.nombre}` === value
+  );
+  const isOtro = !!value && !selected;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          role="combobox"
+          aria-expanded={open}
+          aria-invalid={invalid}
+          className={`flex h-9 w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm transition-[color,box-shadow] ${
+            invalid
+              ? "border-red-500 ring-2 ring-red-100"
+              : "border-gray-200 bg-white"
+          } ${value ? "text-gray-900" : "text-gray-400"}`}
+        >
+          <span className="truncate text-left">
+            {value || "Busca por nombre o código (ej. Banesco, 0134)…"}
+          </span>
+          <ChevronRight className="size-4 shrink-0 rotate-90 text-gray-400" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="w-[min(420px,var(--radix-popover-trigger-width))] p-0"
+        align="start"
+      >
+        <Command>
+          <CommandInput placeholder="Banco emisor — nombre o código…" />
+          <CommandList className="max-h-64">
+            <CommandEmpty>Sin coincidencias.</CommandEmpty>
+            <CommandGroup>
+              {BANCOS_VENEZUELA.map((b) => {
+                const bankValue = `${b.codigo} - ${b.nombre}`;
+                return (
+                  <CommandItem
+                    key={b.codigo}
+                    value={`${b.nombre} ${b.codigo}`}
+                    onSelect={() => {
+                      onChange(bankValue);
+                      setOpen(false);
+                    }}
+                    className="cursor-pointer"
+                  >
+                    <Check
+                      className={`mr-2 size-4 ${
+                        value === bankValue ? "opacity-100" : "opacity-0"
+                      }`}
+                    />
+                    <span className="font-mono text-xs text-gray-500">
+                      {b.codigo}
+                    </span>
+                    <span className="font-medium">{b.nombre}</span>
+                  </CommandItem>
+                );
+              })}
+              <CommandItem
+                value="otro banco"
+                onSelect={() => {
+                  onChange("Otro banco");
+                  setOpen(false);
+                }}
+                className="cursor-pointer"
+              >
+                <Check
+                  className={`mr-2 size-4 ${
+                    isOtro ? "opacity-100" : "opacity-0"
+                  }`}
+                />
+                Otro banco (no listado)
+              </CommandItem>
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function renderStep3({
   formData,
   errors,
@@ -3563,6 +3909,30 @@ function renderStep3({
             </div>
           )}
 
+          {/* BANCO EMISOR (Pago Móvil): desde qué banco pagó el corredor.
+              Obligatorio para identificar el pago aunque la referencia
+              esté incompleta o se repita. */}
+          {formData.paymentMethod === "movil" && (
+            <div>
+              <Label className="mb-1.5 block">
+                <Landmark className="size-3.5" /> Banco emisor (desde donde
+                pagaste)
+                <RequiredMark />
+              </Label>
+              <BancoEmisorSelector
+                value={formData.paymentBank}
+                onChange={(v) => update("paymentBank", v)}
+                invalid={!!errors.paymentBank}
+              />
+              <FieldError message={errors.paymentBank} />
+              <p className="mt-1.5 flex items-start gap-1 text-[11px] text-gray-400">
+                <Info className="mt-0.5 size-3 shrink-0" />
+                Necesitamos saber desde qué banco hiciste el Pago Móvil para
+                conciliar tu pago más rápido.
+              </p>
+            </div>
+          )}
+
           {selectedPaymentMethod.requiereComprobante && (
             <div>
               <Label className="mb-1.5 block">
@@ -3590,6 +3960,21 @@ function renderStep3({
             )}
         </motion.div>
       )}
+
+      {/* AVISO NO REEMBOLSABLE — política de inscripciones */}
+      <div className="rounded-xl border-2 border-red-300 bg-red-50 p-4">
+        <p className="flex items-start gap-2 text-sm font-bold text-red-800">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          Las inscripciones NO son reembolsables bajo ninguna circunstancia.
+        </p>
+        <p className="mt-1.5 pl-6 text-xs leading-relaxed text-red-700">
+          Al completar esta inscripción aceptas que el pago realizado es
+          definitivo y no admite devolución, ni reembolso parcial o total, por
+          cambio de planes, ausencia el día del evento, suspensión o cualquier
+          otra causa. Revisa bien tu categoría, distancia y datos antes de
+          enviar.
+        </p>
+      </div>
 
       {/* Waiver */}
       <div className="rounded-xl border border-gray-200 p-4">

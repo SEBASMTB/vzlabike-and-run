@@ -62,6 +62,8 @@ export interface DistanceValidationResult {
   /** Filas normalizadas listas para BD (solo si ok) */
   rows?: Array<{
     label: string;
+    // Modalidad/disciplina libre de la pestaña ("Triatlón", "Duatlón"…)
+    modalidad: string;
     distanceKm: number | null;
     isRecreativa: boolean;
     maxParticipants: number;
@@ -115,6 +117,8 @@ export function validateDistancesPayload(
     const maxP = Math.max(0, Math.floor(Number(raw?.maxParticipants) || 0));
     rows.push({
       label,
+      // Modalidad/disciplina libre (texto corto; vacío = la del evento)
+      modalidad: String(raw?.modalidad ?? "").trim().slice(0, 60),
       distanceKm: km,
       isRecreativa,
       maxParticipants: maxP,

@@ -22,6 +22,9 @@ model Runner {
 
   // --- Identificación ---
   cedula          String   @unique
+  // Tipo de documento de identidad: 'CEDULA' | 'PASAPORTE'. La cédula única
+  // guarda el número (venezolano o pasaporte internacional).
+  documentType    String   @default("CEDULA")
   nombres         String
   apellidos       String
   fechaNacimiento DateTime
@@ -195,6 +198,10 @@ model EventDistance {
 
   // --- Definición ---
   label        String  // "21K", "5K", "Caminata 3K"… (visible al público)
+  // Modalidad/disciplina de la pestaña (texto libre del organizador:
+  // "Triatlón", "Duatlón", "Acuatlón", "Carrera"…). Un mismo evento puede
+  // combinar varias; vacío = hereda la disciplina del evento.
+  modalidad    String  @default("")
   distanceKm   Float?  // 1–42 km; null si recreativa sin km definido
   isRecreativa Boolean @default(false) // Recreativa / caminata
 
@@ -309,6 +316,10 @@ model Registration {
   recipientName     String  @default("")  // Si es "other", nombre de quien recibe
   recipientCedula   String  @default("")  // Cédula del receptor
 
+  // --- Documento y país (snapshot al inscribirse) ---
+  documentType    String  @default("CEDULA")  // CEDULA | PASAPORTE
+  pais            String  @default("Venezuela") // País de residencia (admite internacionales)
+
   // --- Datos Geográficos (snapshot al momento de inscripción) ---
   estado           String  @default("")
   ciudad           String  @default("")
@@ -328,6 +339,9 @@ model Registration {
   currency        String  @default("")   // Divisa del monto al inscribirse: 'USD' | 'EUR'
   paymentMethod   String  @default("")   // transferencia | movil | divisas | zelle | binance
   paymentRef      String  @default("")
+  // Banco EMISOR del Pago Móvil (desde qué banco pagó el corredor, con código
+  // y nombre — ej. "0134 - Banesco"). Vacío en métodos que no lo piden.
+  paymentBank     String  @default("")
   paymentProofUrl String? // URL del comprobante de pago (imagen)
   status          String  @default("PENDING") // PENDING, APPROVED, REJECTED (únicos)
   rejectReason    String  @default("")   // Motivo obligatorio cuando status = REJECTED

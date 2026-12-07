@@ -22,6 +22,7 @@ interface EventEditPageProps {
   distances?: Array<{
     id: string;
     label: string;
+    modalidad?: string; // Modalidad/disciplina de la pestaña ('' = la del evento)
     distanceKm: number | null;
     isRecreativa: boolean;
     maxParticipants: number;
@@ -102,6 +103,8 @@ export default function EventEditPage({
     key: String(d.id),
     id: String(d.id),
     label: String(d.label || ""),
+    // Modalidad/disciplina libre de la pestaña (Triatlón, Duatlón…)
+    modalidad: String(d.modalidad || ""),
     km: d.distanceKm != null ? String(d.distanceKm) : "",
     isRecreativa: Boolean(d.isRecreativa),
     maxParticipants: String(d.maxParticipants ?? 0),

@@ -132,6 +132,8 @@ interface Registration {
   currency?: string; // Divisa del monto (tasa BCV): 'USD' | 'EUR'
   paymentMethod: string;
   paymentRef: string;
+  /** Banco EMISOR del Pago Móvil (ej. "0134 - Banesco") */
+  paymentBank?: string;
   paymentProofUrl: string | null;
   status: string;
   waiverAccepted: boolean;
@@ -1322,6 +1324,12 @@ export default function AdminInscripcionesPage() {
                           <TableCell className="hidden xl:table-cell text-sm">
                             <div className="flex flex-col">
                               <span>{reg.paymentMethod || "—"}</span>
+                              {(reg as { paymentBank?: string }).paymentBank && (
+                                <span className="text-[10px] text-muted-foreground">
+                                  <Landmark className="inline size-3 mr-0.5" />
+                                  {(reg as { paymentBank?: string }).paymentBank}
+                                </span>
+                              )}
                               {reg.paymentRef && (
                                 <span className="text-[10px] text-muted-foreground font-mono">
                                   ref {reg.paymentRef}

@@ -259,6 +259,7 @@ CREATE TABLE IF NOT EXISTS "EventDistance" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "eventId" TEXT NOT NULL,
     "label" TEXT NOT NULL,
+    "modalidad" TEXT NOT NULL DEFAULT '',
     "distanceKm" REAL,
     "isRecreativa" BOOLEAN NOT NULL DEFAULT 0,
     "maxParticipants" INTEGER NOT NULL DEFAULT 0,
@@ -534,6 +535,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     id: 'TEXT NOT NULL PRIMARY KEY',
     eventId: 'TEXT NOT NULL',
     label: 'TEXT NOT NULL',
+    // Modalidad/disciplina de la pestaña ("Triatlón", "Duatlón"… texto libre)
+    modalidad: "TEXT NOT NULL DEFAULT ''",
     distanceKm: 'REAL',
     isRecreativa: 'BOOLEAN NOT NULL DEFAULT 0',
     maxParticipants: 'INTEGER NOT NULL DEFAULT 0',
@@ -569,6 +572,11 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     emergencyPhone: "TEXT NOT NULL DEFAULT ''",
     paymentMethod: "TEXT NOT NULL DEFAULT ''",
     paymentRef: "TEXT NOT NULL DEFAULT ''",
+    // Banco EMISOR del Pago Móvil (desde qué banco pagó el corredor)
+    paymentBank: "TEXT NOT NULL DEFAULT ''",
+    // Tipo de documento y país de residencia (admite pasaporte/extranjeros)
+    documentType: "TEXT NOT NULL DEFAULT 'CEDULA'",
+    pais: "TEXT NOT NULL DEFAULT 'Venezuela'",
     status: "TEXT NOT NULL DEFAULT 'pending'",
     waiverAccepted: 'BOOLEAN NOT NULL DEFAULT 0',
     bibNumber: 'INTEGER',
@@ -607,6 +615,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
   Runner: {
     id: 'TEXT NOT NULL PRIMARY KEY',
     cedula: 'TEXT NOT NULL',
+    // Tipo de documento de identidad: 'CEDULA' | 'PASAPORTE'
+    documentType: "TEXT NOT NULL DEFAULT 'CEDULA'",
     nombres: 'TEXT NOT NULL',
     apellidos: 'TEXT NOT NULL',
     fechaNacimiento: 'DATETIME NOT NULL',
