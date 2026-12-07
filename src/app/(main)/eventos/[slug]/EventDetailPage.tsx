@@ -45,6 +45,7 @@ import {
   Zap,
   Activity,
   ExternalLink,
+  FileDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +54,7 @@ import { CountdownTimer } from "@/components/CountdownTimer";
 import { BibLookupWidget } from "@/components/BibLookupWidget";
 import { SponsorsCarousel } from "@/components/SponsorsCarousel";
 import { Header } from "@/components/Header";
+import { generateReglamentoDocument } from "@/lib/reglamento";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 
@@ -922,56 +924,71 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 } catch { return null; }
               })()}
 
-              {/* Rules */}
-              {event.rules && (
-                <motion.section
-                  id="reglamento"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.35 }}
-                >
-                  <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
-                    <BookOpen className="size-5 text-red-500" />
-                    Reglas y Reglamento
-                  </h2>
-                  <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
-                    <div className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-line leading-relaxed">
-                      {event.rules}
-                    </div>
+              {/* Rules — Reglamento AUTOMÁTICO por disciplina (Running/Ciclismo)
+                  + cláusulas propias del organizador + descarga directa en PDF */}
+              {(() => {
+                const customRules = (event.rules || "").trim();
+                const reglamentoAuto = generateReglamentoDocument({
+                  title: event.title,
+                  date: event.date,
+                  location: event.location,
+                  organizer: event.organizer,
+                  sportType: event.sportType,
+                });
+                return (
+                  <motion.section
+                    id="reglamento"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.35 }}
+                  >
+                    <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
+                      <BookOpen className="size-5 text-red-500" />
+                      Reglas y Reglamento
+                    </h2>
+                    <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
+                      <div className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-line leading-relaxed">
+                        {reglamentoAuto}
+                        {customRules ? `\n\n${customRules}` : ""}
+                      </div>
 
-                    {/* Reglamento completo descargable (PDF o imagen) */}
-                    {event.rulesFile && (
-                      <div className="mt-4 pt-4 border-t border-gray-200/50">
+                      {/* Descarga directa en PDF — reglamento y liberación */}
+                      <div className="mt-4 flex flex-wrap gap-3 pt-4 border-t border-gray-200/50">
                         <a
-                          href={event.rulesFile}
+                          href={`/api/events/${event.slug}/reglamento/pdf`}
                           download={`reglamento-${event.slug}.pdf`}
-                          target="_blank"
-                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-medium transition-colors shadow-sm"
                         >
-                          <FileText className="size-4" />
-                          Descargar Reglamento Completo
-                          <ArrowRight className="size-4" />
+                          <FileDown className="size-4" />
+                          Descargar Reglamento (PDF)
                         </a>
+                        <a
+                          href={`/api/events/${event.slug}/liberacion/pdf`}
+                          download={`liberacion-${event.slug}.pdf`}
+                          className="inline-flex items-center gap-2 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 px-5 py-2.5 rounded-lg text-sm font-medium transition-colors"
+                        >
+                          <FileDown className="size-4" />
+                          Liberación de Responsabilidad (PDF)
+                        </a>
+                        {/* Reglamento completo subido por el organizador (si hay) */}
+                        {event.rulesFile && (
+                          <a
+                            href={event.rulesFile}
+                            download={`reglamento-${event.slug}-completo.pdf`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium transition-colors"
+                          >
+                            <FileText className="size-4" />
+                            Reglamento del organizador (archivo)
+                            <ArrowRight className="size-4" />
+                          </a>
+                        )}
                       </div>
-                    )}
-
-                    {/* Liberación de Responsabilidad — plantilla automática
-                        del evento (datos y fecha), lista para imprimir */}
-                    <div className="mt-4 pt-4 border-t border-gray-200/50">
-                      <a
-                        href={`/eventos/${event.slug}/liberacion`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 px-5 py-2.5 rounded-lg text-sm font-medium transition-colors"
-                      >
-                        <FileText className="size-4" />
-                        Liberación de Responsabilidad (imprimir)
-                      </a>
                     </div>
-                  </div>
-                </motion.section>
-              )}
+                  </motion.section>
+                );
+              })()}
 
               {/* Sponsors — Carrusel de logos + texto */}
               {(event.sponsorsLogos || event.sponsors) && (
