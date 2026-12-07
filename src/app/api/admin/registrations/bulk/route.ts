@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration } from "@/lib/bib-assignment";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
-import { APP_BASE_URL, waiverUrlFor } from "@/lib/waiver";
+import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
+import { reglamentoPdfUrlFor } from "@/lib/reglamento";
 
 /** Correo de aprobación por inscripción; jamás lanza */
 async function notifyApprovalSafe(regId: string): Promise<boolean> {
@@ -36,10 +37,10 @@ async function notifyApprovalSafe(regId: string): Promise<boolean> {
       // Paquete automático: liberación rellenada + reglamento (idéntico al
       // envío individual del PATCH)
       waiverUrl: event?.slug
-        ? waiverUrlFor(APP_BASE_URL, event.slug, reg.id)
+        ? waiverPdfUrlFor(APP_BASE_URL, event.slug, reg.id)
         : null,
       reglamentoUrl: event?.slug
-        ? `${APP_BASE_URL}/eventos/${event.slug}`
+        ? reglamentoPdfUrlFor(APP_BASE_URL, event.slug)
         : null,
     });
     return result.sent;

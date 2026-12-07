@@ -300,13 +300,13 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
       <td align="center">
         <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.08);">
 
-          <!-- Header Banner -->
+          <!-- Header Banner — paleta corporativa NEGRO/BLANCO/ROJO -->
           <tr>
-            <td style="background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); padding: 30px 40px; text-align: center;">
-              <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: bold;">
+            <td style="background-color: #111111; padding: 30px 40px; text-align: center; border-bottom: 4px solid #dc2626;">
+              <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: bold; letter-spacing: 1px;">
                 VzlaBike and Run
               </h1>
-              <p style="margin: 8px 0 0 0; color: rgba(255,255,255,0.7); font-size: 14px;">
+              <p style="margin: 8px 0 0 0; color: #dc2626; font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 2px;">
                 Inscripcion Aprobada
               </p>
             </td>
@@ -318,21 +318,21 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
               <p style="margin: 0 0 8px 0; font-size: 16px; color: #333333;">
                 Hola <strong>${data.firstName} ${data.lastName}</strong>,
               </p>
-              <p style="margin: 0 0 24px 0; font-size: 16px; color: #16a34a; font-weight: bold;">
+              <p style="margin: 0 0 24px 0; font-size: 16px; color: #dc2626; font-weight: bold;">
                 Tu pago fue aprobado. Ya estas inscrito en el evento.
               </p>
 
               <!-- Dorsal Destacado -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background: linear-gradient(135deg, #0f3460 0%, #16213e 100%); border-radius: 12px; margin-bottom: 24px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #111111; border-radius: 12px; margin-bottom: 24px; border-bottom: 4px solid #dc2626;">
                 <tr>
                   <td style="padding: 28px 20px; text-align: center;">
-                    <p style="margin: 0; color: rgba(255,255,255,0.75); font-size: 13px; text-transform: uppercase; letter-spacing: 1px;">Tu numero de corredor</p>
+                    <p style="margin: 0; color: #cccccc; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;">Tu numero de corredor</p>
                     <p style="margin: 8px 0 0 0; color: #ffffff; font-size: 52px; font-weight: bold; line-height: 1;">${
                       data.bibNumber != null ? `#${data.bibNumber}` : "En asignacion"
                     }</p>
                     ${
                       data.bibBoxLabel
-                        ? `<p style="margin: 12px 0 0 0; color: #fbbf24; font-size: 16px; font-weight: 600;">Caja de retiro del kit: ${data.bibBoxLabel}</p>`
+                        ? `<p style="margin: 12px 0 0 0; color: #dc2626; font-size: 16px; font-weight: 600;">Caja de retiro del kit: ${data.bibBoxLabel}</p>`
                         : ""
                     }
                   </td>
@@ -393,11 +393,11 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
               </table>
 
               <!-- Important Notice -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fffbeb; border-radius: 8px; border: 1px solid #fbbf24; margin-bottom: 24px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 8px; border: 2px solid #111111; margin-bottom: 24px;">
                 <tr>
                   <td style="padding: 16px 20px;">
-                    <p style="margin: 0; color: #92400e; font-size: 14px; line-height: 1.5;">
-                      <strong>El dia del evento:</strong> presenta este correo o tu cedula en la caja de retiro${data.bibBoxLabel ? ` (${data.bibBoxLabel})` : ""} para recibir tu kit: franela, numero de corredor y chip de cronometraje.
+                    <p style="margin: 0; color: #111111; font-size: 14px; line-height: 1.5;">
+                      <strong style="color: #dc2626;">El dia del evento:</strong> presenta este correo o tu cedula en la caja de retiro${data.bibBoxLabel ? ` (${data.bibBoxLabel})` : ""} para recibir tu kit: franela, numero de corredor y chip de cronometraje.
                     </p>
                   </td>
                 </tr>
@@ -407,10 +407,10 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
               ${
                 data.waiverUrl || data.reglamentoUrl
                   ? `
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #eff6ff; border-radius: 8px; border: 1px solid #bfdbfe; margin-bottom: 24px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f5f5f5; border-radius: 8px; border: 2px solid #111111; margin-bottom: 24px;">
                 <tr>
                   <td style="padding: 18px 20px;">
-                    <p style="margin: 0 0 6px 0; color: #1e40af; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;">
+                    <p style="margin: 0 0 6px 0; color: #111111; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;">
                       Documentos listos para descargar e imprimir
                     </p>
                     <p style="margin: 0 0 14px 0; color: #555555; font-size: 14px; line-height: 1.6;">
@@ -421,8 +421,8 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
                         ${
                           data.waiverUrl
                             ? `<td style="padding: 0 6px;">
-                          <a href="${data.waiverUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 600; font-size: 14px;">
-                            Liberación de responsabilidad (imprimir)
+                          <a href="${data.waiverUrl}" style="display: inline-block; background-color: #dc2626; color: #ffffff; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 600; font-size: 14px;">
+                            Descargar Liberación de Responsabilidad (PDF)
                           </a>
                         </td>`
                             : ""
@@ -430,8 +430,8 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
                         ${
                           data.reglamentoUrl
                             ? `<td style="padding: 0 6px;">
-                          <a href="${data.reglamentoUrl}" style="display: inline-block; background-color: #ffffff; color: #1d4ed8; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 600; font-size: 14px; border: 1px solid #93c5fd;">
-                            Ver reglamento del evento
+                          <a href="${data.reglamentoUrl}" style="display: inline-block; background-color: #ffffff; color: #111111; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 600; font-size: 14px; border: 2px solid #111111;">
+                            Descargar Reglamento (PDF)
                           </a>
                         </td>`
                             : ""
@@ -448,7 +448,7 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom: 24px;">
                 <tr>
                   <td align="center">
-                    <a href="${eventUrl}" style="display: inline-block; background-color: #0f3460; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 8px; font-weight: 600; font-size: 14px;">
+                    <a href="${eventUrl}" style="display: inline-block; background-color: #111111; color: #ffffff; text-decoration: none; padding: 12px 28px; border-radius: 8px; font-weight: 600; font-size: 14px;">
                       Ver detalles del evento
                     </a>
                   </td>
@@ -463,7 +463,7 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
 
           <!-- Footer -->
           <tr>
-            <td style="background-color: #f8fafc; padding: 24px 40px; border-top: 1px solid #e2e8f0; text-align: center;">
+            <td style="background-color: #ffffff; padding: 24px 40px; border-top: 3px solid #111111; text-align: center;">
               <p style="margin: 0 0 4px 0; font-size: 14px; color: #333333; font-weight: 600;">
                 VzlaBike and Run
               </p>
@@ -471,7 +471,7 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
                 ${FROM_EMAIL}
               </p>
               <p style="margin: 0; font-size: 12px; color: #bbb;">
-                <a href="${SITE_URL}" style="color: #0f3460; text-decoration: none;">${SITE_URL}</a>
+                <a href="${SITE_URL}" style="color: #dc2626; text-decoration: none;">${SITE_URL}</a>
               </p>
             </td>
           </tr>
