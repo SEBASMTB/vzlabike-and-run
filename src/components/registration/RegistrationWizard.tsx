@@ -3986,11 +3986,23 @@ function renderStep3({
           otra causa. Revisa bien tu categoría, distancia y datos antes de
           enviar.
         </p>
-        <p className="mt-2 pl-6 text-xs font-semibold leading-relaxed text-red-800">
-          Cambios y traspasos tienen costo: cualquier cambio de categoría, de
-          modalidad o traspaso de cupo a otra persona tiene un costo de 10 $ a
-          la tasa BCV vigente, pagadero antes del evento.
-        </p>
+        {/* Costo de cambios y traspasos — destacado */}
+        <div className="mt-3 flex items-start gap-3 rounded-lg border-2 border-red-400 bg-white px-3.5 py-3 shadow-sm">
+          <DollarSign className="mt-0.5 size-5 shrink-0 text-red-600" />
+          <div className="flex-1">
+            <p className="text-sm font-extrabold uppercase tracking-wide text-red-700">
+              Cambios y traspasos tienen un costo de 10 $ a la tasa BCV
+            </p>
+            <ul className="mt-1.5 space-y-0.5 text-xs font-medium leading-relaxed text-red-800">
+              <li>• Cambio de categoría — 10 $</li>
+              <li>• Cambio de modalidad (individual ↔ dupla) — 10 $</li>
+              <li>• Traspaso de cupo a otra persona — 10 $</li>
+            </ul>
+            <p className="mt-1.5 text-xs text-red-700">
+              Se paga antes del evento, al día de la tasa BCV vigente.
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* Waiver */}
