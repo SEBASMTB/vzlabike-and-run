@@ -3986,6 +3986,11 @@ function renderStep3({
           otra causa. Revisa bien tu categoría, distancia y datos antes de
           enviar.
         </p>
+        <p className="mt-2 pl-6 text-xs font-semibold leading-relaxed text-red-800">
+          Cambios y traspasos tienen costo: cualquier cambio de categoría, de
+          modalidad o traspaso de cupo a otra persona tiene un costo de 10 $ a
+          la tasa BCV vigente, pagadero antes del evento.
+        </p>
       </div>
 
       {/* Waiver */}
