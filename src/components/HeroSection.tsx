@@ -211,7 +211,7 @@ export function HeroSection() {
         <div className="bg-black/40 backdrop-blur-sm border-t border-white/10">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-              <AnimatedCounter target={500} label="Eventos Organizados" suffix="+" />
+              <AnimatedCounter target={600} label="Eventos Organizados" suffix="+" />
               <AnimatedCounter target={50000} label="Participantes" suffix="+" />
               <AnimatedCounter target={25} label="Años de Experiencia" suffix="+" />
               <div className="text-center">
