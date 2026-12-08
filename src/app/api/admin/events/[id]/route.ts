@@ -4,8 +4,8 @@ import { requireAuth } from "@/lib/auth";
 import { invalidateEventsCache } from "@/lib/events-cache";
 import { normalizeEventDate } from "@/lib/date-utils";
 import {
-  caracasWallClockToUtc,
   normalizeNotificationEmails,
+  parseWindowValueToUtc,
 } from "@/lib/registration-window";
 import { computeTakenByDistance } from "@/lib/distances";
 
@@ -160,13 +160,15 @@ export async function PUT(
     }
 
     // Ventana de inscripción (autoprogramación, hora America/Caracas):
-    // el admin escribe hora local Caracas → se guarda en UTC (ISO).
-    // Vacío/inválido → NULL = sin límite (inscripción siempre abierta).
+    // el admin escribe hora local Caracas (datetime-local) → se guarda en UTC
+    // (ISO). Si el payload ya viene en ISO absoluto (con Z/offset) se respeta
+    // tal cual — jamás se borra una ventana configurada por llegar en otro
+    // formato. Vacío/inválido → NULL = sin límite (inscripción siempre abierta).
     // El sentinel `values.push(null)` mantiene los índices fields/values
     // alineados: los fragments "= NULL" no consumen placeholder "?".
     for (const key of ["registrationOpensAt", "registrationClosesAt"] as const) {
       if (body[key] !== undefined) {
-        const parsed = caracasWallClockToUtc(String(body[key] || ""));
+        const parsed = parseWindowValueToUtc(body[key]);
         if (parsed) {
           fields.push(`"${key}" = ?`);
           values.push(parsed.toISOString());

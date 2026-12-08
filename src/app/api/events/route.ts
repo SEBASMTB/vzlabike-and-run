@@ -3,8 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { normalizeEventDate } from "@/lib/date-utils";
 import {
-  caracasWallClockToUtc,
   normalizeNotificationEmails,
+  parseWindowValueToUtc,
 } from "@/lib/registration-window";
 import { validateDistancesPayload } from "@/lib/distances";
 import {
@@ -192,10 +192,11 @@ export async function POST(request: NextRequest) {
         notificationEmails: normalizeNotificationEmails(
           typeof notificationEmails === "string" ? notificationEmails : ""
         ),
-        // Ventana de inscripción: el admin escribe hora Caracas → se guarda UTC.
+        // Ventana de inscripción: el admin escribe hora Caracas (datetime-local)
+        // → se guarda UTC; si llega ISO absoluto (con Z) se respeta tal cual.
         // null/inválido → sin ventana (inscripción siempre abierta).
-        registrationOpensAt: caracasWallClockToUtc(String(registrationOpensAt || "")),
-        registrationClosesAt: caracasWallClockToUtc(String(registrationClosesAt || "")),
+        registrationOpensAt: parseWindowValueToUtc(registrationOpensAt),
+        registrationClosesAt: parseWindowValueToUtc(registrationClosesAt),
         registrationForceOpen: registrationForceOpen === true || registrationForceOpen === 1,
         },
       });

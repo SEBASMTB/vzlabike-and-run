@@ -37,6 +37,53 @@ export function EventDetailClient({ slug }: EventDetailClientProps) {
     fetchEvent();
   }, [slug]);
 
+  // ── Re-sincronización viva de la ventana de inscripción ──
+  // Cuando el organizador GUARDA la programación (apertura/cierre/forzado)
+  // en el admin, esta página ya abierta debe reflejar el nuevo estado SIN
+  // recargar manualmente: al volver a la pestaña (visibilitychange/focus)
+  // se vuelve a leer el evento y EventDetailPage re-evalúa la ventana con
+  // los datos frescos (su intervalo de 60 s compara en hora Venezuela).
+  useEffect(() => {
+    let alive = true;
+    async function resync() {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      try {
+        const res = await fetch(`/api/events/${slug}`, { cache: "no-store" });
+        if (!res.ok || !alive) return;
+        const data = await res.json();
+        if (!alive) return;
+        setEvent((prev: any) => {
+          if (!prev) return data;
+          // Misma identidad si nada relevante cambió (evita re-render inútil)
+          const same =
+            prev.registrationOpensAt === data.registrationOpensAt &&
+            prev.registrationClosesAt === data.registrationClosesAt &&
+            prev.registrationForceOpen === data.registrationForceOpen &&
+            prev.registrationCount === data.registrationCount &&
+            prev.maxParticipants === data.maxParticipants &&
+            prev.status === data.status;
+          return same ? prev : data;
+        });
+      } catch {
+        // Silencioso: el estado actual sigue siendo válido hasta el próximo sync
+      }
+    }
+    const onVisible = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        resync();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [slug]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex flex-col bg-white">

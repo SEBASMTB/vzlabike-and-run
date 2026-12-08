@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { RegistrationWizard } from "@/components/registration/RegistrationWizard";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
@@ -40,6 +40,37 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [windowInfo, setWindowInfo] = useState<RegistrationWindowInfo | null>(null);
+  // Categorías ya cargadas (para no repetir la llamada al desbloquear la
+  // ventana sin recargar) y espejo del aviso de ventana cerrada actual.
+  const categoriesLoadedRef = useRef(false);
+  const windowInfoRef = useRef<RegistrationWindowInfo | null>(null);
+  useEffect(() => {
+    windowInfoRef.current = windowInfo;
+  }, [windowInfo]);
+
+  // ── Carga de categorías/distancias (compartida por carga inicial y
+  //    desbloqueo en vivo; categorías opcionales, fallo silencioso) ──
+  async function loadCategories(s: string) {
+    if (categoriesLoadedRef.current) return;
+    try {
+      const catRes = await fetch(`/api/events/${s}/categories`);
+      if (!catRes.ok) return;
+      const catData = await catRes.json();
+      // Respuesta: { categories: [...], distances: [...], ageCalcMode, eventDate, source }
+      const list = Array.isArray(catData)
+        ? catData
+        : Array.isArray(catData?.categories)
+          ? catData.categories
+          : [];
+      setCategories(list);
+      // Pestañas de distancia con cupos VIVOS y flag "agotada" (vacío
+      // = modo clásico sin distancias; el wizard no muestra selector)
+      if (Array.isArray(catData?.distances)) setDistances(catData.distances);
+      categoriesLoadedRef.current = true;
+    } catch {
+      // Categories are optional
+    }
+  }
 
   useEffect(() => {
     async function fetchData() {
@@ -89,24 +120,7 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
         }
 
         // Fetch categories
-        try {
-          const catRes = await fetch(`/api/events/${slug}/categories`);
-          if (catRes.ok) {
-            const catData = await catRes.json();
-            // Respuesta: { categories: [...], distances: [...], ageCalcMode, eventDate, source }
-            const list = Array.isArray(catData)
-              ? catData
-              : Array.isArray(catData?.categories)
-                ? catData.categories
-                : [];
-            setCategories(list);
-            // Pestañas de distancia con cupos VIVOS y flag "agotada" (vacío
-            // = modo clásico sin distancias; el wizard no muestra selector)
-            if (Array.isArray(catData?.distances)) setDistances(catData.distances);
-          }
-        } catch {
-          // Categories are optional
-        }
+        await loadCategories(slug);
 
         setLoading(false);
       } catch {
@@ -115,6 +129,65 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
       }
     }
     fetchData();
+  }, [slug]);
+
+  // ── Re-chequeo VIVO de la ventana mientras el aviso "cerrada" está visible ──
+  // Cuando el organizador guarda la programación (o marca "Abrir inscripciones
+  // ahora") en el admin, este formulario —ya abierto en otra pestaña— pasa a
+  // mostrar el wizard SIN recargar manualmente. En hora America/Caracas
+  // (UTC-4): la evaluación comparte la misma librería canónica en ambos lados.
+  //  - Solo sondea mientras la pantalla cerrada está visible (nada de polling
+  //    con el wizard activo: no se interrumpe una inscripción a medio llenar;
+  //    el cierre real lo refuerza la API al enviar).
+  //  - Se re-chequea al volver a la pestaña (visibilitychange/focus) y cada
+  //    60 s mientras la pestaña esté visible.
+  useEffect(() => {
+    let alive = true;
+    async function recheck() {
+      if (!alive) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      // Solo cuando el aviso de ventana cerrada está mostrándose
+      if (!windowInfoRef.current) return;
+      try {
+        const res = await fetch(`/api/events/${slug}`, { cache: "no-store" });
+        if (!res.ok || !alive) return;
+        const ed = await res.json();
+        if (!alive) return;
+        const wi = evaluateRegistrationWindow({
+          registrationOpensAt: ed.registrationOpensAt,
+          registrationClosesAt: ed.registrationClosesAt,
+          registrationForceOpen: ed.registrationForceOpen,
+        });
+        if (!alive) return;
+        if (wi.isOpen) {
+          // Se abrió (guardado del admin o llegó la hora Venezuela): desbloquear
+          windowInfoRef.current = null;
+          setWindowInfo(null);
+          await loadCategories(slug);
+        } else {
+          // Sigue cerrada: refrescar el mensaje (cuenta atrás, cierre, etc.)
+          setWindowInfo(wi);
+        }
+      } catch {
+        // Silencioso: se reintenta en el próximo tick/visibilidad
+      }
+    }
+    const onVisible = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        recheck();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    const t = setInterval(recheck, 60_000);
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      clearInterval(t);
+    };
   }, [slug]);
 
   if (loading) {

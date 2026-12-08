@@ -44,6 +44,39 @@ function getZoneOffsetMs(date: Date, timeZone: string): number {
   return asUTC - date.getTime();
 }
 
+/** Detecta si el string trae zona horaria explícita (Z o ±hh:mm / ±hhmm) */
+function hasExplicitTimeZone(s: string): boolean {
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s.trim());
+}
+
+/**
+ * Normaliza CUALQUIER valor guardado de la ventana a un instante UTC único,
+ * para que servidor y navegador comparen SIEMPRE el mismo instante en hora
+ * de Venezuela (UTC-4) sin depender de la zona del servidor ni del cliente:
+ *  - Date          → se usa tal cual (ya es un instante absoluto).
+ *  - ISO con Z/u offset explícito → instante absoluto (new Date).
+ *  - Reloj de pared sin zona ("YYYY-MM-DDTHH:mm[:ss]" o con espacio) → se
+ *    interpreta como hora de Venezuela (UTC-4) vía caracasWallClockToUtc.
+ *    Así un valor sin Z jamás se parsea como hora local del servidor
+ *    (UTC) ni del visitante: los dos lados ven la misma hora Caracas.
+ *  - vacío/inválido → null (sin límite).
+ */
+export function parseWindowValueToUtc(value: unknown): Date | null {
+  if (value instanceof Date) {
+    return isNaN(value.getTime()) ? null : value;
+  }
+  const s = String(value ?? "").trim();
+  if (!s) return null;
+  if (hasExplicitTimeZone(s)) {
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const normalized = s.includes(" ") && !s.includes("T")
+    ? s.replace(" ", "T")
+    : s;
+  return caracasWallClockToUtc(normalized);
+}
+
 /**
  * Convierte un valor de <input type="datetime-local"> ("YYYY-MM-DDTHH:mm")
  * interpretado como hora de Venezuela → Date en UTC.
@@ -151,23 +184,11 @@ export function evaluateRegistrationWindow(
     event?.registrationForceOpen === true ||
     event?.registrationForceOpen === 1;
 
-  const opensRaw = event?.registrationOpensAt
-    ? typeof event.registrationOpensAt === "string"
-      ? new Date(event.registrationOpensAt)
-      : event.registrationOpensAt
-    : null;
-  const closesRaw = event?.registrationClosesAt
-    ? typeof event.registrationClosesAt === "string"
-      ? new Date(event.registrationClosesAt)
-      : event.registrationClosesAt
-    : null;
-
-  const opensAt =
-    opensRaw && !isNaN(new Date(opensRaw).getTime()) ? new Date(opensRaw) : null;
-  const closesAt =
-    closesRaw && !isNaN(new Date(closesRaw).getTime())
-      ? new Date(closesRaw)
-      : null;
+  // Parseo CANÓNICO en hora de Venezuela (UTC-4): un valor guardado sin zona
+  // explícita jamás se interpreta con el reloj local del servidor (UTC) ni del
+  // navegador — ambos lados comparan exactamente el mismo instante.
+  const opensAt = parseWindowValueToUtc(event?.registrationOpensAt);
+  const closesAt = parseWindowValueToUtc(event?.registrationClosesAt);
 
   const opensAtLabel = opensAt ? formatCaracasDateTime(opensAt) : "";
   const closesAtLabel = closesAt ? formatCaracasDateTime(closesAt) : "";
