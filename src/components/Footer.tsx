@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { MapPin, Phone, Mail, ArrowUp, Facebook, Twitter, Instagram } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
+import { LegalModal } from "./LegalModal";
+import type { LegalKind } from "@/lib/legal-content";
 
 const quickLinks = [
   { label: "nav.inicio", href: "/", anchor: "#inicio" },
@@ -47,6 +50,15 @@ export function Footer() {
   const router = useRouter();
   const { t } = useLanguage();
   const isHomePage = pathname === "/";
+  const [legalModal, setLegalModal] = useState<LegalKind | null>(null);
+
+  const goHome = () => {
+    if (isHomePage) {
+      scrollToTop();
+    } else {
+      router.push("/");
+    }
+  };
 
   const handleLinkClick = (href: string, anchor?: string) => {
     // External links: open in new tab
@@ -77,7 +89,7 @@ export function Footer() {
   return (
     <footer className="gradient-dark text-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-10">
           {/* Company Info */}
           <div className="lg:col-span-1">
             <div className="flex items-center gap-2 mb-4">
@@ -157,6 +169,51 @@ export function Footer() {
             </ul>
           </div>
 
+          {/* Legal — Términos, Privacidad y Volver al inicio (modales de lectura) */}
+          <div>
+            <h3 className="font-bold text-sm mb-4 text-red-400 uppercase tracking-wider">
+              {t("footer.legal")}
+            </h3>
+            <ul className="space-y-2">
+              <li>
+                <a
+                  href="/terminos"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setLegalModal("terminos");
+                  }}
+                  className="text-white/60 hover:text-red-400 text-sm transition-colors cursor-pointer"
+                >
+                  {t("footer.terminos")}
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/privacidad"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setLegalModal("privacidad");
+                  }}
+                  className="text-white/60 hover:text-red-400 text-sm transition-colors cursor-pointer"
+                >
+                  {t("footer.privacidad")}
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    goHome();
+                  }}
+                  className="text-white/60 hover:text-red-400 text-sm transition-colors cursor-pointer"
+                >
+                  {t("footer.volverInicio")}
+                </a>
+              </li>
+            </ul>
+          </div>
+
           {/* Contact */}
           <div>
             <h3 className="font-bold text-sm mb-4 text-red-400 uppercase tracking-wider">
@@ -203,7 +260,7 @@ export function Footer() {
               href="/terminos"
               onClick={(e) => {
                 e.preventDefault();
-                router.push("/terminos");
+                setLegalModal("terminos");
               }}
               className="text-white/40 hover:text-red-400 text-sm transition-colors"
             >
@@ -213,7 +270,7 @@ export function Footer() {
               href="/privacidad"
               onClick={(e) => {
                 e.preventDefault();
-                router.push("/privacidad");
+                setLegalModal("privacidad");
               }}
               className="text-white/40 hover:text-red-400 text-sm transition-colors"
             >
@@ -223,11 +280,7 @@ export function Footer() {
               href="/"
               onClick={(e) => {
                 e.preventDefault();
-                if (isHomePage) {
-                  scrollToTop();
-                } else {
-                  router.push("/");
-                }
+                goHome();
               }}
               className="text-white/40 hover:text-red-400 text-sm transition-colors"
             >
@@ -243,6 +296,9 @@ export function Footer() {
           </div>
         </div>
       </div>
+
+      {/* Modal de lectura completa (Términos / Privacidad) */}
+      <LegalModal kind={legalModal} onClose={() => setLegalModal(null)} />
     </footer>
   );
 }

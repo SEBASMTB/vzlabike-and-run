@@ -392,6 +392,7 @@ export const STR: Record<string, Entry> = {
   "footer.enlacesRapidos": { es: "Enlaces Rápidos", en: "Quick Links" },
   "footer.servicios": { es: "Servicios", en: "Services" },
   "footer.contacto": { es: "Contacto", en: "Contact" },
+  "footer.legal": { es: "Legal", en: "Legal" },
   "footer.cronometraje": { es: "Cronometraje", en: "Timing" },
   "footer.inscripciones": { es: "Inscripciones", en: "Registrations" },
   "footer.resultadosVivo": { es: "Resultados en Vivo", en: "Live Results" },
@@ -405,6 +406,9 @@ export const STR: Record<string, Entry> = {
     es: "Todos los derechos reservados.",
     en: "All rights reserved.",
   },
+
+  // ─── Modales legales ────────────────────────────────────────────────
+  "legal.cerrar": { es: "Cerrar", en: "Close" },
 
   // ─── Banner / botones flotantes ────────────────────────────────────────
   "banner.envivo": { es: "En Vivo", en: "Live" },
