@@ -35,8 +35,8 @@ const features: Feature[] = [
     icon: Waypoints,
     title: "Experiencia Organizativa",
     description:
-      "Más de 10 años organizando eventos deportivos de primer nivel en Venezuela. Cada carrera es una experiencia perfecta.",
-    spec: "TRACK RECORD · 10+ AÑOS · 500+ EVENTOS",
+      "Más de 25 años organizando eventos deportivos de primer nivel en Venezuela y Colombia. Cada carrera es una experiencia perfecta.",
+    spec: "TRACK RECORD · 25+ AÑOS · 600+ EVENTOS",
   },
   {
     icon: PenTool,
@@ -134,7 +134,7 @@ export function FeaturesSection() {
         <SectionHeading
           light
           title="¿Por Qué Elegirnos?"
-          subtitle="Somos líderes en cronometraje deportivo y organización de eventos en Venezuela. Nuestra pasión por el deporte nos impulsa a ser mejores cada día."
+          subtitle="25 años de experiencia nos han llevado a ser líderes en cronometraje deportivo y organización de eventos en Venezuela y Colombia. Esa pasión por el deporte nos impulsa a superarnos cada día."
         />
 
         <motion.div
