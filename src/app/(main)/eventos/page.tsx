@@ -144,19 +144,19 @@ function EventListCard({ event }: { event: EventData }) {
             {event.category}
           </Badge>
 
-          {/* Featured Badge */}
-          {event.featured && (
+          {/* Featured Badge (oculto en eventos finalizados) */}
+          {event.featured && status !== "past" && (
             <Badge className="absolute top-3 right-3 bg-red-500 text-white border-0 font-medium">
               <Flame className="size-3 mr-1" />
               Destacado
             </Badge>
           )}
 
-          {/* Status Badge */}
+          {/* Cinta de evento finalizado sobre la imagen */}
           {status === "past" && (
-            <Badge className="absolute bottom-3 left-3 bg-gray-800 text-white border-0">
-              Evento pasado
-            </Badge>
+            <div className="absolute top-3 -right-9 rotate-45 bg-gray-900 text-white text-[11px] font-bold uppercase tracking-widest px-10 py-1 shadow-lg">
+              Finalizado
+            </div>
           )}
 
           {/* Distance */}

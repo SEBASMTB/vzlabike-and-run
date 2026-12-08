@@ -102,6 +102,11 @@ export function EventCard({
   const gradientClass = categoryGradients[category] || "from-red-500 to-red-500";
   const colorClass = categoryColors[category] || "bg-red-100 text-red-700";
 
+  // Ciclo de vida: evento finalizado (fecha ya pasada) → cinta sobre la imagen,
+  // sin cuenta regresiva y con CTA de consulta. La cartelera pública lo oculta
+  // automáticamente 5 días después (lo hace la API /api/events).
+  const isFinished = new Date(date).getTime() <= Date.now();
+
   const eventData: EventCardProps = {
     id,
     slug,
@@ -160,11 +165,18 @@ export function EventCard({
           {category}
         </Badge>
 
-        {/* Featured Badge */}
-        {featured && (
+        {/* Featured Badge (oculto en eventos finalizados: ahí manda la cinta) */}
+        {featured && !isFinished && (
           <Badge className="absolute top-3 right-3 bg-red-500 text-white border-0 font-medium">
             ⭐ Destacado
           </Badge>
+        )}
+
+        {/* Cinta de evento finalizado sobre la imagen */}
+        {isFinished && (
+          <div className="absolute top-3 -right-9 rotate-45 bg-gray-900 text-white text-[11px] font-bold uppercase tracking-widest px-10 py-1 shadow-lg">
+            Finalizado
+          </div>
         )}
 
         {/* Distance */}
@@ -191,9 +203,15 @@ export function EventCard({
           </div>
         </div>
 
-        {/* Countdown */}
+        {/* Countdown / estado finalizado */}
         <div className="mb-4">
-          <CountdownTimer targetDate={date} compact />
+          {isFinished ? (
+            <div className="rounded-lg bg-gray-100 border border-gray-200 px-3 py-2 text-sm font-semibold text-muted-foreground">
+              Evento finalizado — consulta los resultados
+            </div>
+          ) : (
+            <CountdownTimer targetDate={date} compact />
+          )}
         </div>
 
         {/* Price & CTA */}
@@ -209,7 +227,7 @@ export function EventCard({
             size="lg"
             className="gradient-primary text-white border-0 hover:opacity-90"
           >
-            Inscribirme
+            {isFinished ? "Ver Evento" : "Inscribirme"}
             <ArrowRight className="size-4" />
           </Button>
         </div>

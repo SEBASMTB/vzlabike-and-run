@@ -109,7 +109,26 @@ export async function GET(request: NextRequest) {
        ORDER BY date ASC`
     );
 
-    const data = stringifySafe(events);
+    // Ciclo de vida de eventos finalizados (solo cartelera pública):
+    // - finished=1 cuando la fecha del evento ya pasó → la tarjeta muestra la
+    //   cinta "Finalizado" durante hasta 5 días después del evento.
+    // - Tras 5 días de finalizado el evento se OCULTA de la cartelera pública
+    //   (el admin sigue viéndolo todo vía ?fresh=1, que no se filtra).
+    const FINISHED_HIDE_AFTER_MS = 5 * 24 * 60 * 60 * 1000; // 5 días
+    const nowMs = Date.now();
+    const eventList = Array.isArray(events) ? (events as Array<Record<string, unknown>>) : [];
+    const publicEvents = eventList
+      .map((e): Record<string, unknown> & { finished: number } => {
+        const t = new Date(String(e.date ?? "")).getTime();
+        return { ...e, finished: Number.isFinite(t) && t <= nowMs ? 1 : 0 };
+      })
+      .filter((e) => {
+        const t = new Date(String(e.date ?? "")).getTime();
+        // Fecha inválida nunca se oculta; finalizado hace >5 días sí.
+        return !Number.isFinite(t) || nowMs - t <= FINISHED_HIDE_AFTER_MS;
+      });
+
+    const data = stringifySafe(publicEvents);
 
     // Store in cache
     setEventsCache(data, now);
