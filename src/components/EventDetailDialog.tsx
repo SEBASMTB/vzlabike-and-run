@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { CountdownTimer } from "./CountdownTimer";
 import type { EventCardProps } from "./EventCard";
+import { renderInfoGeneral } from "@/lib/info-general";
 
 interface EventDetailDialogProps {
   event: EventCardProps | null;
@@ -154,9 +155,10 @@ export function EventDetailDialog({
                 <BookOpen className="size-4 text-red-500" />
                 Descripcion del Evento
               </h3>
-              <div className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
-                {event.description}
-              </div>
+              <div
+                className="text-sm text-muted-foreground leading-relaxed [&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_h3]:my-2 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-foreground [&_strong]:font-semibold [&_strong]:text-foreground [&_b]:font-semibold [&_b]:text-foreground [&_em]:italic"
+                dangerouslySetInnerHTML={{ __html: renderInfoGeneral(event.description) }}
+              />
             </div>
           )}
 

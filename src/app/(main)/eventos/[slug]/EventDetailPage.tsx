@@ -58,6 +58,7 @@ import { Header } from "@/components/Header";
 import { generateReglamentoDocument } from "@/lib/reglamento";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { renderInfoGeneral } from "@/lib/info-general";
 
 // ============================================================
 // Interfaces
@@ -489,9 +490,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     Información General
                   </h2>
                   <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
-                    <div className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-line leading-relaxed">
-                      {event.description}
-                    </div>
+                    <div
+                      className="max-w-none text-sm text-muted-foreground leading-relaxed [&_p]:my-2.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-2.5 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2.5 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-1 [&_h2]:my-4 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-foreground [&_h3]:my-3 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-foreground [&_strong]:font-semibold [&_strong]:text-foreground [&_b]:font-semibold [&_b]:text-foreground [&_em]:italic [&_u]:underline"
+                      dangerouslySetInnerHTML={{ __html: renderInfoGeneral(event.description) }}
+                    />
                   </div>
                 </motion.section>
               )}
