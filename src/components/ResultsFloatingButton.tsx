@@ -3,10 +3,12 @@
 import { useState } from "react";
 import { BarChart3, X, ExternalLink, Trophy } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useLanguage } from "@/lib/i18n";
 
 const RESULTS_URL = "https://vbr-results.vercel.app";
 
 export function ResultsFloatingButton() {
+  const { t } = useLanguage();
   const [tooltip, setTooltip] = useState(false);
 
   return (
@@ -34,7 +36,7 @@ export function ResultsFloatingButton() {
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
                       <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-green-500" />
                     </span>
-                    Plataforma activa
+                    {t("float.plataformaActiva")}
                   </p>
                 </div>
               </div>
@@ -46,7 +48,7 @@ export function ResultsFloatingButton() {
               </button>
             </div>
             <p className="text-xs text-white/50 leading-relaxed mb-3">
-              Consulta clasificaciones, tiempos oficiales y estadísticas detalladas de todos los eventos.
+              {t("float.texto")}
             </p>
             <a
               href={RESULTS_URL}
@@ -55,7 +57,7 @@ export function ResultsFloatingButton() {
               className="block w-full text-center bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white text-sm font-semibold py-2.5 rounded-lg transition-all duration-300 hover:shadow-lg hover:shadow-red-500/25 flex items-center justify-center gap-2"
             >
               <BarChart3 className="size-4" />
-              Consultar Resultados
+              {t("float.consultar")}
               <ExternalLink className="size-3" />
             </a>
           </motion.div>
@@ -69,7 +71,7 @@ export function ResultsFloatingButton() {
         transition={{ type: "spring", stiffness: 260, damping: 20, delay: 1.5 }}
         onClick={() => setTooltip(!tooltip)}
         className="relative w-14 h-14 bg-gradient-to-br from-[#111827] to-[#0B0D17] hover:from-[#1a1d2e] hover:to-[#111827] border border-white/10 hover:border-red-500/30 rounded-full flex items-center justify-center shadow-lg shadow-black/20 transition-all duration-300 group"
-        aria-label="Ver Plataforma de Resultados"
+        aria-label={t("float.verPlataforma")}
       >
         <BarChart3 className="size-6 text-red-400 group-hover:text-red-300 transition-colors" />
 

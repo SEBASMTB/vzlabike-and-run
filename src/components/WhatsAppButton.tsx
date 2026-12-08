@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { MessageCircle, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useLanguage } from "@/lib/i18n";
 
 const WHATSAPP_NUMBER = "584120162685";
 const WHATSAPP_MESSAGE = encodeURIComponent(
@@ -10,6 +11,7 @@ const WHATSAPP_MESSAGE = encodeURIComponent(
 );
 
 export function WhatsAppButton() {
+  const { t } = useLanguage();
   const [tooltip, setTooltip] = useState(false);
 
   return (
@@ -30,7 +32,7 @@ export function WhatsAppButton() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-gray-800">VzlaBike and Run</p>
-                  <p className="text-[11px] text-green-600">En línea</p>
+                  <p className="text-[11px] text-green-600">{t("whatsapp.enlinea")}</p>
                 </div>
               </div>
               <button
@@ -41,7 +43,7 @@ export function WhatsAppButton() {
               </button>
             </div>
             <p className="text-xs text-gray-600 leading-relaxed">
-              ¿Necesitas información? Escríbenos por WhatsApp y te responderemos lo antes posible.
+              {t("whatsapp.texto")}
             </p>
             <a
               href={`https://wa.me/${WHATSAPP_NUMBER}?text=${WHATSAPP_MESSAGE}`}
@@ -49,7 +51,7 @@ export function WhatsAppButton() {
               rel="noopener noreferrer"
               className="mt-3 block w-full text-center bg-green-500 hover:bg-green-600 text-white text-sm font-medium py-2 rounded-lg transition-colors"
             >
-              Chatear ahora
+              {t("whatsapp.chatear")}
             </a>
           </motion.div>
         )}
@@ -62,7 +64,7 @@ export function WhatsAppButton() {
         transition={{ type: "spring", stiffness: 260, damping: 20, delay: 1 }}
         onClick={() => setTooltip(!tooltip)}
         className="relative w-14 h-14 bg-green-500 hover:bg-green-600 rounded-full flex items-center justify-center shadow-lg shadow-green-500/30 transition-colors group"
-        aria-label="Contactar por WhatsApp"
+        aria-label={t("whatsapp.contactar")}
       >
         <MessageCircle className="size-6 text-white" />
 

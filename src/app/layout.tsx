@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Figtree } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
+import { LanguageProvider } from "@/lib/i18n";
 
 // Figtree — alternativa libre a "GP Commerce" (la tipografía de activenetwork.com)
 // Rango 300–900 variable: body ligero (300), botones (600), títulos Black (900)
@@ -60,7 +61,7 @@ export default function RootLayout({
         <link rel="dns-prefetch" href="https://wa.me" />
       </head>
       <body className="antialiased bg-background text-foreground">
-        {children}
+        <LanguageProvider>{children}</LanguageProvider>
         <Toaster />
       </body>
     </html>

@@ -2,24 +2,25 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { MapPin, Phone, Mail, ArrowUp, Facebook, Twitter, Instagram } from "lucide-react";
+import { useLanguage } from "@/lib/i18n";
 
 const quickLinks = [
-  { label: "Inicio", href: "/", anchor: "#inicio" },
-  { label: "Nosotros", href: "/", anchor: "#nosotros" },
-  { label: "Servicios", href: "/", anchor: "#servicios" },
-  { label: "Eventos", href: "/", anchor: "#eventos" },
-  { label: "Tienda", href: "/tienda" },
-  { label: "Resultados", href: "https://vbr-results.vercel.app" },
-  { label: "Contacto", href: "/", anchor: "#contacto" },
+  { label: "nav.inicio", href: "/", anchor: "#inicio" },
+  { label: "nav.nosotros", href: "/", anchor: "#nosotros" },
+  { label: "nav.servicios", href: "/", anchor: "#servicios" },
+  { label: "nav.eventos", href: "/", anchor: "#eventos" },
+  { label: "nav.tienda", href: "/tienda" },
+  { label: "nav.resultados", href: "https://vbr-results.vercel.app" },
+  { label: "nav.contacto", href: "/", anchor: "#contacto" },
 ];
 
 const serviceLinks = [
-  { label: "Cronometraje", href: "/", anchor: "#servicios" },
-  { label: "Inscripciones", href: "/", anchor: "#eventos" },
-  { label: "Resultados en Vivo", href: "https://vbr-results.vercel.app" },
-  { label: "VBRWorks®", href: "https://vbr-results.vercel.app" },
-  { label: "Fotografía", href: "/", anchor: "#servicios" },
-  { label: "Timing Tags", href: "/", anchor: "#servicios" },
+  { label: "footer.cronometraje", href: "/", anchor: "#servicios" },
+  { label: "footer.inscripciones", href: "/", anchor: "#eventos" },
+  { label: "footer.resultadosVivo", href: "https://vbr-results.vercel.app" },
+  { label: "nav.tienda", href: "https://vbr-results.vercel.app" },
+  { label: "footer.fotografia", href: "/", anchor: "#servicios" },
+  { label: "footer.timingTags", href: "/", anchor: "#servicios" },
 ];
 
 // Redes sociales oficiales de Venezuela Bike and Run (íconos reales, enlaces oficiales)
@@ -44,6 +45,7 @@ const socialLinks = [
 export function Footer() {
   const pathname = usePathname();
   const router = useRouter();
+  const { t } = useLanguage();
   const isHomePage = pathname === "/";
 
   const handleLinkClick = (href: string, anchor?: string) => {
@@ -90,9 +92,7 @@ export function Footer() {
               </div>
             </div>
             <p className="text-white/60 text-sm leading-relaxed mb-4">
-              Empresa líder en cronometraje deportivo y organización de eventos
-              en Venezuela. Más de 25 años de experiencia garantizando
-              resultados de primer nivel.
+              {t("footer.descripcion")}
             </p>
             <div className="flex gap-3">
               {socialLinks.map((social) => (
@@ -114,7 +114,7 @@ export function Footer() {
           {/* Quick Links */}
           <div>
             <h3 className="font-bold text-sm mb-4 text-red-400 uppercase tracking-wider">
-              Enlaces Rápidos
+              {t("footer.enlacesRapidos")}
             </h3>
             <ul className="space-y-2">
               {quickLinks.map((link) => (
@@ -127,7 +127,7 @@ export function Footer() {
                     }}
                     className="text-white/60 hover:text-red-400 text-sm transition-colors cursor-pointer"
                   >
-                    {link.label}
+                    {t(link.label)}
                   </a>
                 </li>
               ))}
@@ -137,7 +137,7 @@ export function Footer() {
           {/* Services */}
           <div>
             <h3 className="font-bold text-sm mb-4 text-red-400 uppercase tracking-wider">
-              Servicios
+              {t("footer.servicios")}
             </h3>
             <ul className="space-y-2">
               {serviceLinks.map((link) => (
@@ -150,7 +150,7 @@ export function Footer() {
                     }}
                     className="text-white/60 hover:text-red-400 text-sm transition-colors cursor-pointer"
                   >
-                    {link.label}
+                    {t(link.label)}
                   </a>
                 </li>
               ))}
@@ -160,7 +160,7 @@ export function Footer() {
           {/* Contact */}
           <div>
             <h3 className="font-bold text-sm mb-4 text-red-400 uppercase tracking-wider">
-              Contacto
+              {t("footer.contacto")}
             </h3>
             <ul className="space-y-3">
               <li className="flex items-start gap-2">
@@ -196,7 +196,7 @@ export function Footer() {
       <div className="border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-white/40 text-sm text-center sm:text-left">
-            © {new Date().getFullYear()} VzlaBike and Run®. Todos los derechos reservados.
+            © {new Date().getFullYear()} VzlaBike and Run®. {t("footer.copyright")}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
             <a
@@ -207,7 +207,7 @@ export function Footer() {
               }}
               className="text-white/40 hover:text-red-400 text-sm transition-colors"
             >
-              Términos de Servicio
+              {t("footer.terminos")}
             </a>
             <a
               href="/privacidad"
@@ -217,7 +217,7 @@ export function Footer() {
               }}
               className="text-white/40 hover:text-red-400 text-sm transition-colors"
             >
-              Política de Privacidad
+              {t("footer.privacidad")}
             </a>
             <a
               href="/"
@@ -231,12 +231,12 @@ export function Footer() {
               }}
               className="text-white/40 hover:text-red-400 text-sm transition-colors"
             >
-              Volver al inicio
+              {t("footer.volverInicio")}
             </a>
             <button
               onClick={scrollToTop}
               className="w-10 h-10 gradient-primary rounded-lg flex items-center justify-center text-white hover:opacity-90 transition-opacity"
-              aria-label="Volver arriba"
+              aria-label={t("footer.volverArriba")}
             >
               <ArrowUp className="size-5" />
             </button>

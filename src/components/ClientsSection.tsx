@@ -7,29 +7,28 @@ import { ChevronLeft, ChevronRight, Quote } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionHeading } from "./SectionHeading";
 import { partners } from "@/config/partners";
+import { useLanguage } from "@/lib/i18n";
 
 const testimonials = [
   {
-    name: "Dirección de Evento",
-    role: "Maratón de Caracas",
-    quote:
-      "VzlaBike and Run transformó nuestro evento. Los resultados en tiempo real y la plataforma VBRWorks nos dieron un nivel de profesionalismo que nunca habíamos tenido.",
+    name: "clientes.t1.nombre",
+    role: "clientes.t1.rol",
+    quote: "clientes.t1.cita",
   },
   {
-    name: "Organizadora Deportiva",
-    role: "Circuito Running Femenino",
-    quote:
-      "La atención al detalle y el soporte técnico 24/7 hacen de VzlaBike and Run el mejor aliado para cualquier evento deportivo. Altamente recomendados.",
+    name: "clientes.t2.nombre",
+    role: "clientes.t2.rol",
+    quote: "clientes.t2.cita",
   },
   {
-    name: "Atleta Profesional",
-    role: "Running y Triatlón",
-    quote:
-      "Como atleta, poder ver mis tiempos parciales y resultados en tiempo real durante la carrera es increíble. La tecnología que usan es de primer nivel mundial.",
+    name: "clientes.t3.nombre",
+    role: "clientes.t3.rol",
+    quote: "clientes.t3.cita",
   },
 ];
 
 export function ClientsSection() {
+  const { t } = useLanguage();
   const [currentTestimonial, setCurrentTestimonial] = useState(0);
 
   const nextTestimonial = useCallback(() => {
@@ -51,8 +50,8 @@ export function ClientsSection() {
     <section className="py-20 md:py-28 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          title="Clientes y Aliados"
-          subtitle="Trabajamos con las marcas y organizaciones más importantes del deporte de Venezuela y Colombia."
+          title={t("clientes.titulo")}
+          subtitle={t("clientes.subtitulo")}
         />
 
         {/* Partner Logos */}
@@ -102,14 +101,14 @@ export function ClientsSection() {
                 transition={{ duration: 0.3 }}
               >
                 <p className="text-lg md:text-xl text-foreground leading-relaxed mb-6">
-                  &ldquo;{testimonials[currentTestimonial].quote}&rdquo;
+                  &ldquo;{t(testimonials[currentTestimonial].quote)}&rdquo;
                 </p>
                 <div>
                   <p className="font-bold text-foreground">
-                    {testimonials[currentTestimonial].name}
+                    {t(testimonials[currentTestimonial].name)}
                   </p>
                   <p className="text-sm text-muted-foreground">
-                    {testimonials[currentTestimonial].role}
+                    {t(testimonials[currentTestimonial].role)}
                   </p>
                 </div>
               </motion.div>
@@ -135,7 +134,7 @@ export function ClientsSection() {
                         ? "bg-red-500"
                         : "bg-gray-300"
                     }`}
-                    aria-label={`Testimonial ${i + 1}`}
+                    aria-label={`${t("clientes.testimonioAria")} ${i + 1}`}
                   />
                 ))}
               </div>

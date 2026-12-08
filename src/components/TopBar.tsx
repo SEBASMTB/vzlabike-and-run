@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Clock, Calendar, MapPin, Phone, Mail } from "lucide-react";
+import { useLanguage } from "@/lib/i18n";
 
 /**
  * Professional top info bar with live Venezuela clock and date.
@@ -11,8 +12,8 @@ import { Clock, Calendar, MapPin, Phone, Mail } from "lucide-react";
 
 const TZ = "America/Caracas";
 
-function formatVenezuelaTime(date: Date) {
-  return date.toLocaleTimeString("es-VE", {
+function formatVenezuelaTime(date: Date, locale: string) {
+  return date.toLocaleTimeString(locale, {
     timeZone: TZ,
     hour: "2-digit",
     minute: "2-digit",
@@ -21,8 +22,8 @@ function formatVenezuelaTime(date: Date) {
   });
 }
 
-function formatVenezuelaDate(date: Date) {
-  const parts = new Intl.DateTimeFormat("es-VE", {
+function formatVenezuelaDate(date: Date, locale: string) {
+  const parts = new Intl.DateTimeFormat(locale, {
     timeZone: TZ,
     weekday: "long",
     day: "numeric",
@@ -36,10 +37,15 @@ function formatVenezuelaDate(date: Date) {
   const year = parts.find((p) => p.type === "year")?.value ?? "";
 
   const capitalized = dayName.charAt(0).toUpperCase() + dayName.slice(1);
+  if (locale.startsWith("en")) {
+    return `${capitalized}, ${monthName} ${dayNum}, ${year}`;
+  }
   return `${capitalized}, ${dayNum} de ${monthName} de ${year}`;
 }
 
 export function TopBar() {
+  const { lang, t } = useLanguage();
+  const locale = lang === "en" ? "en-US" : "es-VE";
   const [time, setTime] = useState("");
   const [date, setDate] = useState("");
 
@@ -47,14 +53,14 @@ export function TopBar() {
     // Only runs on the client after hydration
     function tick() {
       const now = new Date();
-      setTime(formatVenezuelaTime(now));
-      setDate(formatVenezuelaDate(now));
+      setTime(formatVenezuelaTime(now, locale));
+      setDate(formatVenezuelaDate(now, locale));
     }
 
     tick(); // set immediately
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [locale]);
 
   return (
     <div className="bg-gradient-to-r from-[#0d0d0d] to-[#1a1a1a] border-b border-white/5">
@@ -107,7 +113,7 @@ export function TopBar() {
             </a>
             <div className="hidden lg:flex items-center gap-1 text-white/40">
               <MapPin className="size-3" />
-              <span className="text-[11px]">Caracas, Venezuela</span>
+              <span className="text-[11px]">{t("topbar.ubicacion")}</span>
             </div>
           </div>
         </div>

@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { SectionHeading } from "./SectionHeading";
 import { useToast } from "@/hooks/use-toast";
+import { useLanguage } from "@/lib/i18n";
 
 const contactSchema = z.object({
   name: z.string().min(2, "Ingresa tu nombre"),
@@ -44,37 +45,38 @@ type ContactForm = z.infer<typeof contactSchema>;
 const contactInfo = [
   {
     icon: Phone,
-    title: "Teléfono",
+    title: "contacto.telefonoTitulo",
     details: ["+58 412-016-2685"],
     action: "tel:+584120162685",
   },
   {
     icon: Mail,
-    title: "Email",
+    title: "contacto.emailTitulo",
     details: ["info@vzlabikeandrun.com", "soporte@vzlabikeandrun.com"],
     action: "mailto:info@vzlabikeandrun.com",
   },
   {
     icon: MessageCircle,
-    title: "WhatsApp",
+    title: "contacto.whatsapp",
     details: ["+58 412-016-2685"],
     action: "https://wa.me/584120162685",
   },
   {
     icon: MapPin,
-    title: "Dirección",
-    details: ["Caracas, Venezuela"],
+    title: "contacto.direccion",
+    details: ["contacto.ubicacion"],
     action: "#",
   },
   {
     icon: Clock,
-    title: "Horario",
-    details: ["Lun - Vie: 8:00 AM - 6:00 PM", "Sáb: 9:00 AM - 2:00 PM"],
+    title: "contacto.horario",
+    details: ["contacto.horario1", "contacto.horario2"],
     action: "#",
   },
 ];
 
 export function ContactSection() {
+  const { t } = useLanguage();
   const [submitting, setSubmitting] = useState(false);
   const [eventType, setEventType] = useState("");
   const { toast } = useToast();
@@ -106,9 +108,8 @@ export function ContactSection() {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     setSubmitting(false);
     toast({
-      title: "¡Mensaje Enviado! 📬",
-      description:
-        "Hemos recibido tu mensaje. Nos pondremos en contacto contigo pronto.",
+      title: t("contacto.toast.titulo"),
+      description: t("contacto.toast.desc"),
     });
   };
 
@@ -116,8 +117,8 @@ export function ContactSection() {
     <section id="contacto" className="py-20 md:py-28 bg-gray-50/80">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          title="Contáctanos"
-          subtitle="¿Listo para llevar tu evento al siguiente nivel? Contáctanos y recibe una cotización personalizada."
+          title={t("contacto.titulo")}
+          subtitle={t("contacto.subtitulo")}
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
@@ -131,10 +132,10 @@ export function ContactSection() {
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="contact-name">Nombre Completo *</Label>
+                  <Label htmlFor="contact-name">{t("contacto.nombre")}</Label>
                   <Input
                     id="contact-name"
-                    placeholder="Tu nombre"
+                    placeholder={t("contacto.nombrePh")}
                     {...register("name")}
                   />
                   {errors.name && (
@@ -144,7 +145,7 @@ export function ContactSection() {
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="contact-email">Email *</Label>
+                  <Label htmlFor="contact-email">{t("contacto.email")}</Label>
                   <Input
                     id="contact-email"
                     type="email"
@@ -161,7 +162,7 @@ export function ContactSection() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="contact-phone">Teléfono *</Label>
+                  <Label htmlFor="contact-phone">{t("contacto.telefono")}</Label>
                   <Input
                     id="contact-phone"
                     type="tel"
@@ -175,20 +176,20 @@ export function ContactSection() {
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="contact-event">Tipo de Evento *</Label>
+                  <Label htmlFor="contact-event">{t("contacto.tipoEvento")}</Label>
                   <Select
                     value={eventType}
                     onValueChange={handleEventTypeChange}
                   >
                     <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Seleccionar" />
+                      <SelectValue placeholder={t("contacto.seleccionar")} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="carrera">Carrera (Running)</SelectItem>
-                      <SelectItem value="triatlon">Triatlón</SelectItem>
-                      <SelectItem value="mtb">MTB / Ciclismo</SelectItem>
-                      <SelectItem value="virtual">Evento Virtual</SelectItem>
-                      <SelectItem value="otro">Otro</SelectItem>
+                      <SelectItem value="carrera">{t("contacto.carrera")}</SelectItem>
+                      <SelectItem value="triatlon">{t("contacto.triatlon")}</SelectItem>
+                      <SelectItem value="mtb">{t("contacto.mtb")}</SelectItem>
+                      <SelectItem value="virtual">{t("contacto.virtual")}</SelectItem>
+                      <SelectItem value="otro">{t("contacto.otro")}</SelectItem>
                     </SelectContent>
                   </Select>
                   {errors.eventType && (
@@ -200,10 +201,10 @@ export function ContactSection() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="contact-message">Mensaje *</Label>
+                <Label htmlFor="contact-message">{t("contacto.mensaje")}</Label>
                 <Textarea
                   id="contact-message"
-                  placeholder="Cuéntanos sobre tu evento..."
+                  placeholder={t("contacto.mensajePh")}
                   className="min-h-[120px]"
                   {...register("message")}
                 />
@@ -223,12 +224,12 @@ export function ContactSection() {
                 {submitting ? (
                   <>
                     <Loader2 className="size-4 mr-2 animate-spin" />
-                    Enviando...
+                    {t("contacto.enviando")}
                   </>
                 ) : (
                   <>
                     <Send className="size-4 mr-2" />
-                    Enviar Mensaje
+                    {t("contacto.enviar")}
                   </>
                 )}
               </Button>
@@ -289,7 +290,7 @@ export function ContactSection() {
 
             {/* Social media — solo las redes oficiales de Venezuela Bike and Run */}
             <div className="bg-card rounded-xl border p-4">
-              <p className="font-semibold text-sm mb-3">Síguenos en Redes Sociales</p>
+              <p className="font-semibold text-sm mb-3">{t("contacto.seguenos")}</p>
               <div className="flex gap-3">
                 {[
                   {

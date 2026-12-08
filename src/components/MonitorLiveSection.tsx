@@ -9,33 +9,35 @@ import {
   Play,
   MessageSquare,
 } from "lucide-react";
+import { useLanguage } from "@/lib/i18n";
 
 const RESULTS_URL = "https://vbr-results.vercel.app";
 
 const highlights = [
   {
     icon: Zap,
-    title: "Resultados inmediatos",
-    desc: "Publicados al instante, al cruzar la meta cada atleta aparece en pantalla.",
+    title: "monitor.h1.titulo",
+    desc: "monitor.h1.desc",
   },
   {
     icon: MonitorPlay,
-    title: "En el mismo sitio del evento",
-    desc: "Pantalla en vivo en la zona de meta: consulta sin esperas ni filas.",
+    title: "monitor.h2.titulo",
+    desc: "monitor.h2.desc",
   },
   {
     icon: Crosshair,
-    title: "Máxima precisión",
-    desc: "Tiempos oficiales por chip, validados por nuestro sistema de cronometraje.",
+    title: "monitor.h3.titulo",
+    desc: "monitor.h3.desc",
   },
   {
     icon: Smartphone,
-    title: "Código QR en la meta",
-    desc: "Escanea el QR con tu teléfono y consulta tus parciales al instante, sin descargar nada.",
+    title: "monitor.h4.titulo",
+    desc: "monitor.h4.desc",
   },
 ];
 
 export function MonitorLiveSection() {
+  const { t } = useLanguage();
   return (
     <section id="monitor-live" className="py-20 md:py-28 bg-gray-50/80 overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -53,27 +55,21 @@ export function MonitorLiveSection() {
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500" />
               </span>
               <span className="text-xs font-semibold tracking-wide text-red-600 uppercase">
-                Nuevo · Monitor Live
+                {t("monitor.badge")}
               </span>
             </div>
 
             <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold text-foreground leading-tight mb-5">
-              Tus resultados,{" "}
-              <span className="text-gradient">en vivo</span> y en el mismo
-              lugar del evento
+              {t("monitor.h2")}{" "}
+              <span className="text-gradient">{t("monitor.h2.resaltado")}</span>{" "}
+              {t("monitor.h2.resto")}
             </h2>
 
             <p className="text-lg text-muted-foreground leading-relaxed mb-4">
-              Tus resultados en vivo y en el mismo lugar del evento, tanto por
-              <strong className="text-foreground"> código QR desde tu teléfono</strong> como en
-              <strong className="text-foreground"> pantalla LED gigante</strong>. Consulta tus
-              parciales y descarga tu certificado digital inmediato al cruzar la meta.
+              {t("monitor.parrafo1")}
             </p>
             <p className="text-base text-muted-foreground leading-relaxed mb-8">
-              El <strong className="text-foreground">Monitor Live</strong> potencia la experiencia
-              dentro del sitio del evento y trabaja de la mano con nuestra plataforma web de
-              resultados <strong className="text-foreground">VBRWorks®</strong>: en el sitio y
-              desde cualquier lugar, siempre en tiempo real.
+              {t("monitor.parrafo2")}
             </p>
 
             <div className="grid sm:grid-cols-2 gap-4 mb-9">
@@ -91,10 +87,10 @@ export function MonitorLiveSection() {
                   </div>
                   <div>
                     <h3 className="font-semibold text-foreground text-sm mb-0.5">
-                      {h.title}
+                      {t(h.title)}
                     </h3>
                     <p className="text-sm text-muted-foreground leading-snug">
-                      {h.desc}
+                      {t(h.desc)}
                     </p>
                   </div>
                 </motion.div>
@@ -109,14 +105,14 @@ export function MonitorLiveSection() {
                 className="inline-flex items-center justify-center gap-2 gradient-primary text-white font-semibold px-7 py-3.5 rounded-xl transition-all duration-300 hover:shadow-lg hover:shadow-red-500/25 text-sm"
               >
                 <Play className="size-4" />
-                Ver resultados en línea
+                {t("monitor.cta1")}
               </a>
               <a
                 href="/#contacto"
                 className="inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-50 border border-gray-200 text-foreground font-medium px-7 py-3.5 rounded-xl transition-all duration-300 text-sm"
               >
                 <MessageSquare className="size-4 text-red-500" />
-                Solicitar para mi evento
+                {t("monitor.cta2")}
               </a>
             </div>
           </motion.div>
@@ -154,7 +150,7 @@ export function MonitorLiveSection() {
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
                   </span>
                   <span className="text-[11px] font-bold tracking-widest text-white">
-                    EN VIVO
+                    {t("monitor.envivo")}
                   </span>
                 </div>
               </div>
@@ -162,11 +158,11 @@ export function MonitorLiveSection() {
               {/* Pie del monitor */}
               <div className="flex items-center justify-between px-3 pt-2.5 pb-1">
                 <span className="text-[11px] font-medium text-white/60">
-                  VBR Timing System · Pantalla del evento
+                  {t("monitor.piePantalla")}
                 </span>
                 <span className="flex items-center gap-1.5 text-[11px] text-white/40">
                   <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-                  Actualización continua
+                  {t("monitor.actualizacion")}
                 </span>
               </div>
             </div>

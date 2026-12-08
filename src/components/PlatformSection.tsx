@@ -23,6 +23,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useLanguage } from "@/lib/i18n";
 
 const RESULTS_URL = "https://vbr-results.vercel.app";
 
@@ -118,6 +119,7 @@ function LiveDot() {
 // ============================================================
 
 export function PlatformSection() {
+  const { t } = useLanguage();
   return (
     <section id="resultados" className="relative py-20 md:py-28 bg-[#0B0D17] text-white overflow-hidden">
       {/* Background effects */}
@@ -137,15 +139,14 @@ export function PlatformSection() {
         >
           <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 rounded-full px-4 py-1.5 mb-6">
             <LiveDot />
-            <span className="text-xs font-medium text-white/80">Plataforma en Línea</span>
+            <span className="text-xs font-medium text-white/80">{t("plataforma.badge")}</span>
           </div>
           <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold mb-4">
             <span className="text-gradient">VBRWorks</span>
             <span className="text-white/40 font-light ml-2">®</span>
           </h2>
           <p className="text-base md:text-lg text-white/60 max-w-2xl mx-auto leading-relaxed">
-            La plataforma de cronometraje y resultados más avanzada de Venezuela.
-            Resultados en tiempo real, estadísticas y clasificaciones instantáneas.
+            {t("plataforma.subtitulo")}
           </p>
         </motion.div>
 
@@ -188,13 +189,13 @@ export function PlatformSection() {
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <Zap className="size-4 text-yellow-400" />
-                    <h3 className="text-sm font-semibold text-white/90">Panel de Resultados en Vivo</h3>
+                    <h3 className="text-sm font-semibold text-white/90">{t("plataforma.panel")}</h3>
                   </div>
                   <p className="text-xs text-white/40">Desafío a La Culata 2026 — MTB</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <LiveDot />
-                  <span className="text-xs font-medium text-green-400">EN VIVO</span>
+                  <span className="text-xs font-medium text-green-400">{t("plataforma.envivo")}</span>
                 </div>
               </div>
 
@@ -203,41 +204,41 @@ export function PlatformSection() {
                 <div className="bg-white/5 rounded-xl p-4 border border-white/5">
                   <div className="flex items-center gap-2 mb-2">
                     <Users className="size-4 text-blue-400" />
-                    <span className="text-[10px] text-white/40 uppercase tracking-wider">Participantes</span>
+                    <span className="text-[10px] text-white/40 uppercase tracking-wider">{t("plataforma.participantes")}</span>
                   </div>
                   <p className="text-2xl font-bold text-white">1,247</p>
                   <p className="text-[10px] text-green-400 mt-1 flex items-center gap-1">
-                    <TrendingUp className="size-3" /> +89 este minuto
+                    <TrendingUp className="size-3" /> {t("plataforma.minuto")}
                   </p>
                 </div>
                 <div className="bg-white/5 rounded-xl p-4 border border-white/5">
                   <div className="flex items-center gap-2 mb-2">
                     <Wifi className="size-4 text-green-400" />
-                    <span className="text-[10px] text-white/40 uppercase tracking-wider">Lecturas</span>
+                    <span className="text-[10px] text-white/40 uppercase tracking-wider">{t("plataforma.lecturas")}</span>
                   </div>
                   <p className="text-2xl font-bold text-white">99.9<span className="text-sm text-white/60">%</span></p>
                   <p className="text-[10px] text-green-400 mt-1 flex items-center gap-1">
-                    <TrendingUp className="size-3" /> Precisión total
+                    <TrendingUp className="size-3" /> {t("plataforma.precision")}
                   </p>
                 </div>
                 <div className="bg-white/5 rounded-xl p-4 border border-white/5">
                   <div className="flex items-center gap-2 mb-2">
                     <MapPin className="size-4 text-orange-400" />
-                    <span className="text-[10px] text-white/40 uppercase tracking-wider">Controles</span>
+                    <span className="text-[10px] text-white/40 uppercase tracking-wider">{t("plataforma.controles")}</span>
                   </div>
                   <p className="text-2xl font-bold text-white">12</p>
                   <p className="text-[10px] text-blue-400 mt-1 flex items-center gap-1">
-                    <Radio className="size-3" /> Todos activos
+                    <Radio className="size-3" /> {t("plataforma.activos")}
                   </p>
                 </div>
                 <div className="bg-white/5 rounded-xl p-4 border border-white/5">
                   <div className="flex items-center gap-2 mb-2">
                     <Clock className="size-4 text-purple-400" />
-                    <span className="text-[10px] text-white/40 uppercase tracking-wider">Tiempo</span>
+                    <span className="text-[10px] text-white/40 uppercase tracking-wider">{t("plataforma.tiempo")}</span>
                   </div>
                   <p className="text-2xl font-bold text-white">02:34<span className="text-sm text-white/60">:17</span></p>
                   <p className="text-[10px] text-yellow-400 mt-1 flex items-center gap-1">
-                    <Timer className="size-3" /> Cronómetro activo
+                    <Timer className="size-3" /> {t("plataforma.cronometro")}
                   </p>
                 </div>
               </div>
@@ -248,7 +249,7 @@ export function PlatformSection() {
                 <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
                   <div className="flex items-center gap-2">
                     <BarChart3 className="size-4 text-red-400" />
-                    <span className="text-xs font-semibold text-white/70">Clasificación General</span>
+                    <span className="text-xs font-semibold text-white/70">{t("plataforma.clasificacion")}</span>
                   </div>
                   <span className="text-[10px] text-white/30">Máster A Varones (30-39)</span>
                 </div>
@@ -257,7 +258,7 @@ export function PlatformSection() {
                 <div className="flex items-center text-[10px] text-white/30 uppercase tracking-wider px-4 py-2 border-b border-white/5 bg-white/2">
                   <span className="w-10 text-center">#</span>
                   <span className="w-8"></span>
-                  <span className="flex-1">Atleta</span>
+                  <span className="flex-1">{t("plataforma.atleta")}</span>
                   <span className="w-10 text-center hidden sm:block">Cat.</span>
                   <span className="w-16 text-right">Tiempo</span>
                   <span className="w-14 text-right">Pace</span>
@@ -305,7 +306,7 @@ export function PlatformSection() {
                 {/* More results indicator */}
                 <div className="flex items-center justify-center py-2 border-t border-white/5">
                   <span className="text-[10px] text-white/30">
-                    Mostrando 5 de 127 resultados
+                    {t("plataforma.mostrando")}
                   </span>
                 </div>
               </div>
@@ -321,10 +322,10 @@ export function PlatformSection() {
           className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-16"
         >
           {[
-            { icon: <Radio className="size-5" />, label: "Cronometraje Profesional", desc: "Sistema RFID de alta precisión", color: "from-green-500/20 to-emerald-500/20 border-green-500/20" },
-            { icon: <Zap className="size-5" />, label: "Resultados en Vivo", desc: "Publicación instantánea al cruce", color: "from-yellow-500/20 to-amber-500/20 border-yellow-500/20" },
-            { icon: <BarChart3 className="size-5" />, label: "Estadísticas Detalladas", desc: "Tiempos parciales, pace y más", color: "from-blue-500/20 to-indigo-500/20 border-blue-500/20" },
-            { icon: <Smartphone className="size-5" />, label: "Acceso Móvil", desc: "Consulta desde cualquier dispositivo", color: "from-purple-500/20 to-violet-500/20 border-purple-500/20" },
+            { icon: <Radio className="size-5" />, label: "plataforma.cronoProfesional", desc: "plataforma.cronoProfesional.desc", color: "from-green-500/20 to-emerald-500/20 border-green-500/20" },
+            { icon: <Zap className="size-5" />, label: "plataforma.resultadosVivo", desc: "plataforma.resultadosVivo.desc", color: "from-yellow-500/20 to-amber-500/20 border-yellow-500/20" },
+            { icon: <BarChart3 className="size-5" />, label: "plataforma.estadisticas", desc: "plataforma.estadisticas.desc", color: "from-blue-500/20 to-indigo-500/20 border-blue-500/20" },
+            { icon: <Smartphone className="size-5" />, label: "plataforma.accesoMovil", desc: "plataforma.accesoMovil.desc", color: "from-purple-500/20 to-violet-500/20 border-purple-500/20" },
           ].map((f, i) => (
             <motion.div
               key={f.label}
@@ -337,8 +338,8 @@ export function PlatformSection() {
               <div className="text-white/80 mb-3 group-hover:scale-110 transition-transform">
                 {f.icon}
               </div>
-              <h3 className="text-sm font-semibold text-white/90 mb-1">{f.label}</h3>
-              <p className="text-xs text-white/50 leading-relaxed">{f.desc}</p>
+              <h3 className="text-sm font-semibold text-white/90 mb-1">{t(f.label)}</h3>
+              <p className="text-xs text-white/50 leading-relaxed">{t(f.desc)}</p>
             </motion.div>
           ))}
         </motion.div>
@@ -357,13 +358,13 @@ export function PlatformSection() {
             className="inline-flex items-center gap-2 bg-red-500 hover:bg-red-600 text-white font-semibold px-8 py-3.5 rounded-xl transition-all duration-300 hover:shadow-lg hover:shadow-red-500/25 text-base"
           >
             <Play className="size-4" />
-            Ver Plataforma de Resultados
+            {t("plataforma.cta1")}
           </a>
           <a
             href="/resultados"
             className="inline-flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 hover:text-white font-medium px-8 py-3.5 rounded-xl transition-all duration-300 text-sm"
           >
-            Abrir en pantalla completa
+            {t("plataforma.cta2")}
             <ExternalLink className="size-4" />
           </a>
         </motion.div>

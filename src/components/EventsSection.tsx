@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { SectionHeading } from "./SectionHeading";
 import { EventCard, sportTypeToCategory, type EventCardProps } from "./EventCard";
+import { useLanguage } from "@/lib/i18n";
 
 export function EventsSection() {
+  const { t } = useLanguage();
   const [events, setEvents] = useState<EventCardProps[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -52,8 +54,8 @@ export function EventsSection() {
     <section id="eventos" className="py-20 md:py-28 bg-gray-50/80">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          title="Proximos Eventos"
-          subtitle="No te pierdas los eventos deportivos mas emocionantes de Venezuela. Inscríbete ahora y vive la experiencia."
+          title={t("eventos.titulo")}
+          subtitle={t("eventos.subtitulo")}
         />
 
         {/* Featured events strip */}
@@ -118,7 +120,7 @@ export function EventsSection() {
               className="gradient-primary text-white border-0"
             >
               <CalendarDays className="size-4 mr-2" />
-              Ver Todos los Eventos
+              {t("eventos.verTodos")}
               <ArrowRight className="size-4 ml-2" />
             </Button>
           </Link>

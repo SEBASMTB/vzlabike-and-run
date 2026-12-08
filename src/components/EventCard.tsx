@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CountdownTimer } from "./CountdownTimer";
 import { formatEventDate } from "@/lib/date-utils";
+import { useLanguage } from "@/lib/i18n";
 
 export interface EventCardProps {
   id: string;
@@ -99,6 +100,7 @@ export function EventCard({
   onRegister,
 }: EventCardProps) {
   const router = useRouter();
+  const { t } = useLanguage();
   const gradientClass = categoryGradients[category] || "from-red-500 to-red-500";
   const colorClass = categoryColors[category] || "bg-red-100 text-red-700";
 
@@ -168,14 +170,14 @@ export function EventCard({
         {/* Featured Badge (oculto en eventos finalizados: ahí manda la cinta) */}
         {featured && !isFinished && (
           <Badge className="absolute top-3 right-3 bg-red-500 text-white border-0 font-medium">
-            ⭐ Destacado
+            {t("eventcard.destacado")}
           </Badge>
         )}
 
         {/* Cinta de evento finalizado sobre la imagen */}
         {isFinished && (
           <div className="absolute top-3 -right-9 rotate-45 bg-gray-900 text-white text-[11px] font-bold uppercase tracking-widest px-10 py-1 shadow-lg">
-            Finalizado
+            {t("eventcard.finalizado")}
           </div>
         )}
 
@@ -207,7 +209,7 @@ export function EventCard({
         <div className="mb-4">
           {isFinished ? (
             <div className="rounded-lg bg-gray-100 border border-gray-200 px-3 py-2 text-sm font-semibold text-muted-foreground">
-              Evento finalizado — consulta los resultados
+              {t("eventcard.finalizadoAviso")}
             </div>
           ) : (
             <CountdownTimer targetDate={date} compact />
@@ -217,7 +219,7 @@ export function EventCard({
         {/* Price & CTA */}
         <div className="flex items-center justify-between pt-4 border-t">
           <div>
-            <span className="text-sm text-muted-foreground">Desde</span>
+            <span className="text-sm text-muted-foreground">{t("eventcard.desde")}</span>
             <div className="text-2xl font-bold text-foreground">
               {currency === "EUR" ? "€" : "$"}{price.toFixed(0)}
               <span className="text-sm font-normal text-muted-foreground ml-1">{currency === "EUR" ? "EUR" : "USD"}</span>
@@ -227,7 +229,7 @@ export function EventCard({
             size="lg"
             className="gradient-primary text-white border-0 hover:opacity-90"
           >
-            {isFinished ? "Ver Evento" : "Inscribirme"}
+            {isFinished ? t("eventcard.verEvento") : t("eventcard.inscribirme")}
             <ArrowRight className="size-4" />
           </Button>
         </div>

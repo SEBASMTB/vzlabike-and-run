@@ -3,10 +3,12 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { BarChart3, ExternalLink, X } from "lucide-react";
+import { useLanguage } from "@/lib/i18n";
 
 const RESULTS_URL = "https://vbr-results.vercel.app";
 
 export function ResultsBanner() {
+  const { t } = useLanguage();
   const [visible, setVisible] = useState(true);
   const [scrolled, setScrolled] = useState(false);
 
@@ -48,7 +50,7 @@ export function ResultsBanner() {
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" />
               </span>
               <span className="text-[10px] sm:text-xs font-semibold text-green-400 tracking-wide uppercase hidden sm:inline">
-                En Vivo
+                {t("banner.envivo")}
               </span>
             </div>
 
@@ -59,10 +61,10 @@ export function ResultsBanner() {
             <p className="text-xs sm:text-sm text-white/70 flex items-center gap-2">
               <BarChart3 className="size-3.5 text-red-400" />
               <span>
-                Plataforma de Resultados{" "}
+                {t("banner.mensaje1")}{" "}
                 <span className="text-white font-semibold">VBRWorks</span>
                 <span className="text-white/30 font-light">®</span>{" "}
-                activa
+                {t("banner.mensaje2")}
               </span>
             </p>
 
@@ -71,7 +73,7 @@ export function ResultsBanner() {
 
             {/* Stats */}
             <p className="hidden md:flex items-center gap-1.5 text-xs text-white/40">
-              <span className="text-green-400 font-semibold">99.9%</span> lecturas
+              <span className="text-green-400 font-semibold">99.9%</span> {t("banner.lecturas")}
             </p>
 
             {/* CTA Button */}
@@ -81,8 +83,8 @@ export function ResultsBanner() {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 hover:border-red-500/50 text-red-300 hover:text-red-200 text-xs font-semibold rounded-full px-3 sm:px-4 py-1 transition-all duration-300"
             >
-              <span className="hidden sm:inline">Ver Resultados</span>
-              <span className="sm:hidden">Ver</span>
+              <span className="hidden sm:inline">{t("banner.ver")}</span>
+              <span className="sm:hidden">{t("banner.verCorto")}</span>
               <ExternalLink className="size-3" />
             </a>
 
@@ -90,7 +92,7 @@ export function ResultsBanner() {
             <button
               onClick={() => setVisible(false)}
               className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-white/20 hover:text-white/50 transition-colors"
-              aria-label="Cerrar banner"
+              aria-label={t("banner.cerrar")}
             >
               <X className="size-3.5" />
             </button>

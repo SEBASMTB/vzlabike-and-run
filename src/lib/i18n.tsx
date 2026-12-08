@@ -1,0 +1,508 @@
+"use client";
+
+/**
+ * i18n ligero de Venezuela Bike and Run — Español / Inglés.
+ *
+ * - LanguageProvider vive en src/app/layout.tsx y cubre TODO el sitio, así el
+ *   Header/Footer compartidos y todas las secciones de la landing leen el idioma.
+ * - Persistencia en localStorage ("vbr-lang") + actualización de <html lang>.
+ * - Hydration-safe: el servidor y el primer render son ESPAÑOL; si el usuario
+ *   guardó inglés, el cambio ocurre después de montar (sin mismatch).
+ * - t("clave") busca STR[clave][idioma] y cae al español si la clave no existe,
+ *   de modo que un texto faltante jamás rompe la página.
+ */
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+
+export type Lang = "es" | "en";
+
+type Entry = { es: string; en: string };
+
+export const STR: Record<string, Entry> = {
+  // ─── Header / navegación ────────────────────────────────────────────────
+  "nav.inicio": { es: "Inicio", en: "Home" },
+  "nav.nosotros": { es: "Nosotros", en: "About Us" },
+  "nav.servicios": { es: "Servicios", en: "Services" },
+  "nav.eventos": { es: "Eventos", en: "Events" },
+  "nav.tienda": { es: "Tienda", en: "Store" },
+  "nav.resultados": { es: "Resultados", en: "Results" },
+  "nav.contacto": { es: "Contacto", en: "Contact" },
+  "nav.iniciarSesion": { es: "Iniciar Sesión", en: "Sign In" },
+  "nav.registrarse": { es: "Registrarse", en: "Sign Up" },
+  "nav.miPerfil": { es: "Mi Perfil", en: "My Profile" },
+  "nav.cerrarSesion": { es: "Cerrar sesión", en: "Sign Out" },
+  "nav.solicitarPresupuesto": { es: "Solicitar Presupuesto", en: "Request a Quote" },
+  "nav.toggleIdioma": { es: "Cambiar a inglés", en: "Cambiar a español" },
+
+  // ─── TopBar ─────────────────────────────────────────────────────────────
+  "topbar.ubicacion": { es: "Caracas, Venezuela", en: "Caracas, Venezuela" },
+
+  // ─── Hero ───────────────────────────────────────────────────────────────
+  "hero.h1": { es: "25 Años", en: "25 Years" },
+  "hero.h1.resto": { es: "de Experiencia", en: "of Experience" },
+  "hero.subtitulo": {
+    es: "Soluciones Integrales en Ingeniería de Eventos y Cronometraje Deportivo",
+    en: "Integral Solutions in Event Engineering and Sports Timing",
+  },
+  "hero.parrafo": {
+    es: "En Venezuela Bike & Run, no solo medimos el tiempo; diseñamos experiencias competitivas de clase mundial. Ofrecemos una gestión integral de 360°, acompañando a organizadores y marcas desde la concepción de la idea hasta la publicación del último resultado.",
+    en: "At Venezuela Bike & Run, we don't just measure time; we design world-class competitive experiences. We offer comprehensive 360° management, supporting organizers and brands from the initial idea to the publication of the last result.",
+  },
+  "hero.plataforma.titulo": {
+    es: "La Mejor Plataforma de Resultados de Venezuela",
+    en: "The Best Results Platform in Venezuela",
+  },
+  "hero.plataforma.texto": {
+    es: "Consulta resultados en tiempo real, tiempos parciales, clasificaciones por categoría y mucho más. No existe otra plataforma igual en el país.",
+    en: "Check real-time results, split times, category standings and much more. There is no other platform like it in the country.",
+  },
+  "hero.plataforma.boton": { es: "Ver Resultados", en: "View Results" },
+  "hero.tiempoReal": { es: "Tiempo Real", en: "Real Time" },
+  "hero.estadisticas": { es: "Estadísticas", en: "Statistics" },
+  "hero.eventosOrganizados": { es: "Eventos Organizados", en: "Events Organized" },
+  "hero.participantes": { es: "Participantes", en: "Participants" },
+  "hero.aniosExperiencia": { es: "Años de Experiencia", en: "Years of Experience" },
+  "hero.soporteTecnico": { es: "Soporte Técnico", en: "Technical Support" },
+  "hero.proximoEvento": {
+    es: "Próximo evento destacado:",
+    en: "Next featured event:",
+  },
+  "hero.verProximos": { es: "Ver Próximos Eventos", en: "See Upcoming Events" },
+
+  // ─── ¿Por qué elegirnos? ────────────────────────────────────────────────
+  "features.ficha": {
+    es: "// Ficha técnica — Sistema de cronometraje",
+    en: "// Technical sheet — Timing system",
+  },
+  "features.subtitulo": {
+    es: "25 años de experiencia nos han llevado a ser líderes en cronometraje deportivo y organización de eventos en Venezuela y Colombia. Esa pasión por el deporte nos impulsa a superarnos cada día.",
+    en: "25 years of experience have made us leaders in sports timing and event organization in Venezuela and Colombia. That passion for sports drives us to improve every day.",
+  },
+  "features.experiencia.titulo": { es: "Experiencia Organizativa", en: "Organizational Experience" },
+  "features.experiencia.spec": {
+    es: "TRACK RECORD · 25+ AÑOS · 600+ EVENTOS",
+    en: "TRACK RECORD · 25+ YEARS · 600+ EVENTS",
+  },
+  "features.experiencia.desc": {
+    es: "Más de 25 años organizando eventos deportivos de primer nivel en Venezuela y Colombia. Cada carrera es una experiencia perfecta.",
+    en: "Over 25 years organizing top-level sporting events in Venezuela and Colombia. Every race is a perfect experience.",
+  },
+  "features.creatividad.titulo": { es: "Creatividad", en: "Creativity" },
+  "features.creatividad.spec": {
+    es: "OUTPUT · EXPERIENCIAS A MEDIDA",
+    en: "OUTPUT · TAILORED EXPERIENCES",
+  },
+  "features.creatividad.desc": {
+    es: "Diseñamos experiencias únicas y memorables que destacan tu evento entre los demás. Innovación en cada detalle.",
+    en: "We design unique and memorable experiences that make your event stand out. Innovation in every detail.",
+  },
+  "features.innovacion.titulo": { es: "Innovación Tecnológica", en: "Technological Innovation" },
+  "features.innovacion.spec": {
+    es: "CHIP RFID · RF 13.56 MHz · LIVE",
+    en: "RFID CHIP · RF 13.56 MHz · LIVE",
+  },
+  "features.innovacion.desc": {
+    es: "Utilizamos la tecnología más avanzada en cronometraje y gestión de eventos para garantizar precisión total.",
+    en: "We use the most advanced timing and event management technology to guarantee total accuracy.",
+  },
+  "features.milimetro.titulo": { es: "Organización al Milímetro", en: "Millimeter-Perfect Organization" },
+  "features.milimetro.spec": {
+    es: "TOLERANCIA · ±0.1 s · FOTO-FINISH",
+    en: "TOLERANCE · ±0.1 s · PHOTO-FINISH",
+  },
+  "features.milimetro.desc": {
+    es: "Cada aspecto del evento está planificado con precisión milimétrica. Desde la salida hasta los resultados finales.",
+    en: "Every aspect of the event is planned with millimeter precision. From the start line to the final results.",
+  },
+  "features.adaptabilidad.titulo": { es: "Adaptabilidad", en: "Adaptability" },
+  "features.adaptabilidad.spec": {
+    es: "MODOS · RUNNING / MTB / TRIATLÓN / VIRTUAL",
+    en: "MODES · RUNNING / MTB / TRIATHLON / VIRTUAL",
+  },
+  "features.adaptabilidad.desc": {
+    es: "Nos adaptamos a cualquier tipo de evento y modalidad: carreras, triatlones, MTB, ciclismo, virtuales y más.",
+    en: "We adapt to any type of event and discipline: races, triathlons, MTB, cycling, virtual events and more.",
+  },
+  "features.compromiso.titulo": { es: "Compromiso Total", en: "Total Commitment" },
+  "features.compromiso.spec": {
+    es: "SLA · SOPORTE DE SALIDA A META",
+    en: "SLA · START-TO-FINISH SUPPORT",
+  },
+  "features.compromiso.desc": {
+    es: "Nuestro compromiso es con la excelencia. Trabajamos incansablemente para superar las expectativas de cada cliente.",
+    en: "Our commitment is to excellence. We work tirelessly to exceed every client's expectations.",
+  },
+
+  // ─── Próximos eventos ───────────────────────────────────────────────────
+  "eventos.titulo": { es: "Próximos Eventos", en: "Upcoming Events" },
+  "eventos.subtitulo": {
+    es: "No te pierdas los eventos deportivos más emocionantes de Venezuela. Inscríbete ahora y vive la experiencia.",
+    en: "Don't miss the most exciting sporting events in Venezuela. Sign up now and live the experience.",
+  },
+  "eventos.verTodos": { es: "Ver Todos los Eventos", en: "View All Events" },
+  "eventcard.destacado": { es: "Destacado", en: "Featured" },
+  "eventcard.finalizado": { es: "Finalizado", en: "Finished" },
+  "eventcard.finalizadoAviso": {
+    es: "Evento finalizado — consulta los resultados",
+    en: "Event finished — check the results",
+  },
+  "eventcard.desde": { es: "Desde", en: "From" },
+  "eventcard.inscribirme": { es: "Inscribirme", en: "Register" },
+  "eventcard.verEvento": { es: "Ver Evento", en: "View Event" },
+  "countdown.dias": { es: "Días", en: "Days" },
+  "countdown.horas": { es: "Horas", en: "Hours" },
+  "countdown.min": { es: "Min", en: "Min" },
+  "countdown.seg": { es: "Seg", en: "Sec" },
+
+  // ─── Servicios ──────────────────────────────────────────────────────────
+  "servicios.titulo": { es: "Nuestros Servicios", en: "Our Services" },
+  "servicios.subtitulo": {
+    es: "Ofrecemos soluciones integrales para la gestión y cronometraje de eventos deportivos.",
+    en: "We offer comprehensive solutions for sports event management and timing.",
+  },
+  "servicios.cronometraje.titulo": { es: "Cronometraje de Eventos", en: "Event Timing" },
+  "servicios.cronometraje.desc": {
+    es: "Sistema de cronometraje de alta precisión con tecnología RFID para resultados exactos, bajo los estándares de World Athletics (running) y World Triathlon (triatlón).",
+    en: "High-precision RFID timing system for exact results, under World Athletics (running) and World Triathlon (triathlon) standards.",
+  },
+  "servicios.tiempoReal.titulo": { es: "Resultados en Tiempo Real", en: "Real-Time Results" },
+  "servicios.tiempoReal.desc": {
+    es: "Publicación instantánea de resultados en línea durante el desarrollo del evento.",
+    en: "Instant online publication of results during the event.",
+  },
+  "servicios.parciales.titulo": { es: "Tiempos Parciales", en: "Split Times" },
+  "servicios.parciales.desc": {
+    es: "Registros de tiempos intermedios en puntos clave del recorrido.",
+    en: "Intermediate time records at key points along the course.",
+  },
+  "servicios.tracking.titulo": { es: "Seguimiento de Atletas", en: "Athlete Tracking" },
+  "servicios.tracking.desc": {
+    es: "Tracking en vivo de cada participante a lo largo del recorrido.",
+    en: "Live tracking of every participant along the course.",
+  },
+  "servicios.redes.titulo": { es: "Actualizaciones en Redes Sociales", en: "Social Media Updates" },
+  "servicios.redes.desc": {
+    es: "Publicación automática de resultados y highlights en redes sociales.",
+    en: "Automatic publication of results and highlights on social media.",
+  },
+  "servicios.pagina.titulo": { es: "Página de Resultados Personalizada", en: "Custom Results Page" },
+  "servicios.pagina.desc": {
+    es: "Página web dedicada al evento con resultados, fotos y estadísticas.",
+    en: "Dedicated event web page with results, photos and statistics.",
+  },
+  "servicios.aval": {
+    es: "Cronometraje con aval y estándares de referencia:",
+    en: "Timing with endorsement and reference standards:",
+  },
+  "servicios.aval.running": { es: "World Athletics — Running", en: "World Athletics — Running" },
+  "servicios.aval.triatlon": { es: "World Triathlon — Triatlón", en: "World Triathlon — Triathlon" },
+  "equipamiento.titulo": { es: "Equipamiento y Productos", en: "Equipment and Products" },
+  "equipamiento.subtitulo": {
+    es: "Tecnología de vanguardia para garantizar la mejor experiencia en cronometraje deportivo.",
+    en: "State-of-the-art technology to guarantee the best sports timing experience.",
+  },
+  "equipamiento.tagMulti.titulo": { es: "TAG Multisport", en: "Multisport TAG" },
+  "equipamiento.tagMulti.desc": {
+    es: "Chip RFID diseñado para triatlón y carreras. Resistente al agua y de alta durabilidad.",
+    en: "RFID chip designed for triathlon and races. Water-resistant and highly durable.",
+  },
+  "equipamiento.tagMulti.badge": { es: "Triatlón / Carrera", en: "Triathlon / Race" },
+  "equipamiento.tagRoad.titulo": { es: "TAG Road-MTB", en: "Road-MTB TAG" },
+  "equipamiento.tagRoad.desc": {
+    es: "Chip especial para ciclismo. Montaje seguro en la bicicleta con máxima precisión.",
+    en: "Special chip for cycling. Secure mounting on the bike with maximum accuracy.",
+  },
+  "equipamiento.tagRoad.badge": { es: "Ciclismo", en: "Cycling" },
+  "equipamiento.shoeTag.titulo": { es: "Custom Shoe Tag", en: "Custom Shoe Tag" },
+  "equipamiento.shoeTag.desc": {
+    es: "TAG personalizado para calzado deportivo. Cómodo y fácil de colocar.",
+    en: "Custom TAG for sports shoes. Comfortable and easy to attach.",
+  },
+  "equipamiento.shoeTag.badge": { es: "Running", en: "Running" },
+  "equipamiento.vbrworks.titulo": { es: "VBRWorks Platform", en: "VBRWorks Platform" },
+  "equipamiento.vbrworks.desc": {
+    es: "Plataforma integral de gestión de eventos. Inscripciones, resultados y más.",
+    en: "Comprehensive event management platform. Registrations, results and more.",
+  },
+  "equipamiento.vbrworks.badge": { es: "Software", en: "Software" },
+
+  // ─── Monitor Live ───────────────────────────────────────────────────────
+  "monitor.badge": { es: "Nuevo · Monitor Live", en: "New · Live Monitor" },
+  "monitor.h2": { es: "Tus resultados,", en: "Your results," },
+  "monitor.h2.resaltado": { es: "en vivo", en: "live" },
+  "monitor.h2.resto": { es: "y en el mismo lugar del evento", en: "right at the event venue" },
+  "monitor.parrafo1": {
+    es: "Tus resultados en vivo y en el mismo lugar del evento, tanto por código QR desde tu teléfono como en pantalla LED gigante. Consulta tus parciales y descarga tu certificado digital inmediato al cruzar la meta.",
+    en: "Your results live and right at the event venue, both via QR code from your phone and on a giant LED screen. Check your split times and download your instant digital certificate as you cross the finish line.",
+  },
+  "monitor.parrafo2": {
+    es: "El Monitor Live potencia la experiencia dentro del sitio del evento y trabaja de la mano con nuestra plataforma web de resultados VBRWorks®: en el sitio y desde cualquier lugar, siempre en tiempo real.",
+    en: "The Live Monitor enhances the on-site experience and works hand in hand with our VBRWorks® web results platform: on site and from anywhere, always in real time.",
+  },
+  "monitor.h1.titulo": { es: "Resultados inmediatos", en: "Instant results" },
+  "monitor.h1.desc": {
+    es: "Publicados al instante, al cruzar la meta cada atleta aparece en pantalla.",
+    en: "Published instantly — as each athlete crosses the finish line, they appear on screen.",
+  },
+  "monitor.h2.titulo": { es: "En el mismo sitio del evento", en: "At the event venue" },
+  "monitor.h2.desc": {
+    es: "Pantalla en vivo en la zona de meta: consulta sin esperas ni filas.",
+    en: "Live screen in the finish area: check results with no waits or lines.",
+  },
+  "monitor.h3.titulo": { es: "Máxima precisión", en: "Maximum accuracy" },
+  "monitor.h3.desc": {
+    es: "Tiempos oficiales por chip, validados por nuestro sistema de cronometraje.",
+    en: "Official chip times, validated by our timing system.",
+  },
+  "monitor.h4.titulo": { es: "Código QR en la meta", en: "QR code at the finish line" },
+  "monitor.h4.desc": {
+    es: "Escanea el QR con tu teléfono y consulta tus parciales al instante, sin descargar nada.",
+    en: "Scan the QR code with your phone and instantly check your split times — nothing to download.",
+  },
+  "monitor.cta1": { es: "Ver resultados en línea", en: "View results online" },
+  "monitor.cta2": { es: "Solicitar para mi evento", en: "Request for my event" },
+  "monitor.envivo": { es: "EN VIVO", en: "LIVE" },
+  "monitor.piePantalla": { es: "VBR Timing System · Pantalla del evento", en: "VBR Timing System · Event screen" },
+  "monitor.actualizacion": { es: "Actualización continua", en: "Continuous updates" },
+
+  // ─── Plataforma VBRWorks ────────────────────────────────────────────────
+  "plataforma.badge": { es: "Plataforma en Línea", en: "Online Platform" },
+  "plataforma.subtitulo": {
+    es: "La plataforma de cronometraje y resultados más avanzada de Venezuela. Resultados en tiempo real, estadísticas y clasificaciones instantáneas.",
+    en: "The most advanced timing and results platform in Venezuela. Real-time results, statistics and instant standings.",
+  },
+  "plataforma.panel": { es: "Panel de Resultados en Vivo", en: "Live Results Dashboard" },
+  "plataforma.envivo": { es: "EN VIVO", en: "LIVE" },
+  "plataforma.participantes": { es: "Participantes", en: "Participants" },
+  "plataforma.lecturas": { es: "Lecturas", en: "Readings" },
+  "plataforma.controles": { es: "Controles", en: "Checkpoints" },
+  "plataforma.tiempo": { es: "Tiempo", en: "Time" },
+  "plataforma.minuto": { es: "+89 este minuto", en: "+89 this minute" },
+  "plataforma.precision": { es: "Precisión total", en: "Total accuracy" },
+  "plataforma.activos": { es: "Todos activos", en: "All active" },
+  "plataforma.cronometro": { es: "Cronómetro activo", en: "Stopwatch running" },
+  "plataforma.clasificacion": { es: "Clasificación General", en: "General Standings" },
+  "plataforma.atleta": { es: "Atleta", en: "Athlete" },
+  "plataforma.tiempoCol": { es: "Tiempo", en: "Time" },
+  "plataforma.mostrando": {
+    es: "Mostrando 5 de 127 resultados",
+    en: "Showing 5 of 127 results",
+  },
+  "plataforma.cronoProfesional": { es: "Cronometraje Profesional", en: "Professional Timing" },
+  "plataforma.cronoProfesional.desc": {
+    es: "Sistema RFID de alta precisión",
+    en: "High-precision RFID system",
+  },
+  "plataforma.resultadosVivo": { es: "Resultados en Vivo", en: "Live Results" },
+  "plataforma.resultadosVivo.desc": {
+    es: "Publicación instantánea al cruce",
+    en: "Instant publishing at the finish",
+  },
+  "plataforma.estadisticas": { es: "Estadísticas Detalladas", en: "Detailed Statistics" },
+  "plataforma.estadisticas.desc": {
+    es: "Tiempos parciales, pace y más",
+    en: "Split times, pace and more",
+  },
+  "plataforma.accesoMovil": { es: "Acceso Móvil", en: "Mobile Access" },
+  "plataforma.accesoMovil.desc": {
+    es: "Consulta desde cualquier dispositivo",
+    en: "Check from any device",
+  },
+  "plataforma.cta1": { es: "Ver Plataforma de Resultados", en: "View Results Platform" },
+  "plataforma.cta2": { es: "Abrir en pantalla completa", en: "Open in full screen" },
+
+  // ─── Clientes y aliados / testimonios ──────────────────────────────────
+  "clientes.titulo": { es: "Clientes y Aliados", en: "Clients and Partners" },
+  "clientes.subtitulo": {
+    es: "Trabajamos con las marcas y organizaciones más importantes del deporte de Venezuela y Colombia.",
+    en: "We work with the most important sports brands and organizations in Venezuela and Colombia.",
+  },
+  "clientes.t1.nombre": { es: "Dirección de Evento", en: "Event Director" },
+  "clientes.t1.rol": { es: "Maratón de Caracas", en: "Caracas Marathon" },
+  "clientes.t1.cita": {
+    es: "VzlaBike and Run transformó nuestro evento. Los resultados en tiempo real y la plataforma VBRWorks nos dieron un nivel de profesionalismo que nunca habíamos tenido.",
+    en: "VzlaBike and Run transformed our event. Real-time results and the VBRWorks platform gave us a level of professionalism we had never had before.",
+  },
+  "clientes.t2.nombre": { es: "Organizadora Deportiva", en: "Sports Organizer" },
+  "clientes.t2.rol": { es: "Circuito Running Femenino", en: "Women's Running Circuit" },
+  "clientes.t2.cita": {
+    es: "La atención al detalle y el soporte técnico 24/7 hacen de VzlaBike and Run el mejor aliado para cualquier evento deportivo. Altamente recomendados.",
+    en: "Attention to detail and 24/7 technical support make VzlaBike and Run the best ally for any sporting event. Highly recommended.",
+  },
+  "clientes.t3.nombre": { es: "Atleta Profesional", en: "Professional Athlete" },
+  "clientes.t3.rol": { es: "Running y Triatlón", en: "Running and Triathlon" },
+  "clientes.t3.cita": {
+    es: "Como atleta, poder ver mis tiempos parciales y resultados en tiempo real durante la carrera es increíble. La tecnología que usan es de primer nivel mundial.",
+    en: "As an athlete, being able to see my split times and real-time results during the race is amazing. The technology they use is world-class.",
+  },
+  "clientes.testimonioAria": { es: "Testimonio", en: "Testimonial" },
+
+  // ─── Contacto ───────────────────────────────────────────────────────────
+  "contacto.titulo": { es: "Contáctanos", en: "Contact Us" },
+  "contacto.subtitulo": {
+    es: "¿Listo para llevar tu evento al siguiente nivel? Contáctanos y recibe una cotización personalizada.",
+    en: "Ready to take your event to the next level? Contact us and get a personalized quote.",
+  },
+  "contacto.nombre": { es: "Nombre Completo *", en: "Full Name *" },
+  "contacto.nombrePh": { es: "Tu nombre", en: "Your name" },
+  "contacto.email": { es: "Email *", en: "Email *" },
+  "contacto.telefono": { es: "Teléfono *", en: "Phone *" },
+  "contacto.tipoEvento": { es: "Tipo de Evento *", en: "Event Type *" },
+  "contacto.seleccionar": { es: "Seleccionar", en: "Select" },
+  "contacto.carrera": { es: "Carrera (Running)", en: "Race (Running)" },
+  "contacto.triatlon": { es: "Triatlón", en: "Triathlon" },
+  "contacto.mtb": { es: "MTB / Ciclismo", en: "MTB / Cycling" },
+  "contacto.virtual": { es: "Evento Virtual", en: "Virtual Event" },
+  "contacto.otro": { es: "Otro", en: "Other" },
+  "contacto.mensaje": { es: "Mensaje *", en: "Message *" },
+  "contacto.mensajePh": { es: "Cuéntanos sobre tu evento...", en: "Tell us about your event..." },
+  "contacto.enviando": { es: "Enviando...", en: "Sending..." },
+  "contacto.enviar": { es: "Enviar Mensaje", en: "Send Message" },
+  "contacto.toast.titulo": { es: "¡Mensaje Enviado! 📬", en: "Message Sent! 📬" },
+  "contacto.toast.desc": {
+    es: "Hemos recibido tu mensaje. Nos pondremos en contacto contigo pronto.",
+    en: "We have received your message. We will contact you soon.",
+  },
+  "contacto.ubicacion": { es: "Caracas, Venezuela", en: "Caracas, Venezuela" },
+  "contacto.ubicacion.desc": {
+    es: "Ubicación central para servicios en todo el país",
+    en: "Central location for services nationwide",
+  },
+  "contacto.telefonoTitulo": { es: "Teléfono", en: "Phone" },
+  "contacto.emailTitulo": { es: "Email", en: "Email" },
+  "contacto.whatsapp": { es: "WhatsApp", en: "WhatsApp" },
+  "contacto.direccion": { es: "Dirección", en: "Address" },
+  "contacto.horario": { es: "Horario", en: "Hours" },
+  "contacto.horario1": { es: "Lun - Vie: 8:00 AM - 6:00 PM", en: "Mon - Fri: 8:00 AM - 6:00 PM" },
+  "contacto.horario2": { es: "Sáb: 9:00 AM - 2:00 PM", en: "Sat: 9:00 AM - 2:00 PM" },
+  "contacto.seguenos": { es: "Síguenos en Redes Sociales", en: "Follow Us on Social Media" },
+
+  // ─── Footer ─────────────────────────────────────────────────────────────
+  "footer.descripcion": {
+    es: "Empresa líder en cronometraje deportivo y organización de eventos en Venezuela. Más de 25 años de experiencia garantizando resultados de primer nivel.",
+    en: "Leading company in sports timing and event organization in Venezuela. Over 25 years of experience delivering first-class results.",
+  },
+  "footer.enlacesRapidos": { es: "Enlaces Rápidos", en: "Quick Links" },
+  "footer.servicios": { es: "Servicios", en: "Services" },
+  "footer.contacto": { es: "Contacto", en: "Contact" },
+  "footer.cronometraje": { es: "Cronometraje", en: "Timing" },
+  "footer.inscripciones": { es: "Inscripciones", en: "Registrations" },
+  "footer.resultadosVivo": { es: "Resultados en Vivo", en: "Live Results" },
+  "footer.fotografia": { es: "Fotografía", en: "Photography" },
+  "footer.timingTags": { es: "Timing Tags", en: "Timing Tags" },
+  "footer.terminos": { es: "Términos de Servicio", en: "Terms of Service" },
+  "footer.privacidad": { es: "Política de Privacidad", en: "Privacy Policy" },
+  "footer.volverInicio": { es: "Volver al inicio", en: "Back to Home" },
+  "footer.volverArriba": { es: "Volver arriba", en: "Back to top" },
+  "footer.copyright": {
+    es: "Todos los derechos reservados.",
+    en: "All rights reserved.",
+  },
+
+  // ─── Banner / botones flotantes ────────────────────────────────────────
+  "banner.envivo": { es: "En Vivo", en: "Live" },
+  "banner.mensaje1": { es: "Plataforma de Resultados", en: "Results Platform" },
+  "banner.mensaje2": { es: "activa", en: "active" },
+  "banner.lecturas": { es: "lecturas", en: "readings" },
+  "banner.ver": { es: "Ver Resultados", en: "View Results" },
+  "banner.verCorto": { es: "Ver", en: "View" },
+  "banner.cerrar": { es: "Cerrar banner", en: "Close banner" },
+  "float.plataformaActiva": { es: "Plataforma activa", en: "Platform active" },
+  "float.texto": {
+    es: "Consulta clasificaciones, tiempos oficiales y estadísticas detalladas de todos los eventos.",
+    en: "Check standings, official times and detailed statistics for all events.",
+  },
+  "float.consultar": { es: "Consultar Resultados", en: "Check Results" },
+  "float.verPlataforma": { es: "Ver Plataforma de Resultados", en: "View Results Platform" },
+  "whatsapp.enlinea": { es: "En línea", en: "Online" },
+  "whatsapp.texto": {
+    es: "¿Necesitas información? Escríbenos por WhatsApp y te responderemos lo antes posible.",
+    en: "Need information? Message us on WhatsApp and we'll get back to you as soon as possible.",
+  },
+  "whatsapp.chatear": { es: "Chatear ahora", en: "Chat now" },
+  "whatsapp.contactar": { es: "Contactar por WhatsApp", en: "Contact via WhatsApp" },
+
+  // ─── Páginas legales (títulos) ─────────────────────────────────────────
+  "legal.terminos.titulo": { es: "Términos de Servicio", en: "Terms of Service" },
+  "legal.privacidad.titulo": { es: "Política de Privacidad", en: "Privacy Policy" },
+};
+
+const STORAGE_KEY = "vbr-lang";
+
+interface LanguageContextValue {
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  toggle: () => void;
+  t: (key: string) => string;
+}
+
+const LanguageContext = createContext<LanguageContextValue>({
+  lang: "es",
+  setLang: () => {},
+  toggle: () => {},
+  t: (key) => STR[key]?.es ?? key,
+});
+
+export function LanguageProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangState] = useState<Lang>("es");
+
+  // Recupera el idioma guardado después de montar (sin mismatch de hidratación)
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = window.localStorage.getItem(STORAGE_KEY);
+    } catch {
+      saved = null;
+    }
+    if (saved === "es" || saved === "en") setLangState(saved);
+  }, []);
+
+  // <html lang> siempre coherente con el idioma activo
+  useEffect(() => {
+    try {
+      document.documentElement.lang = lang === "en" ? "en" : "es";
+    } catch {
+      /* no-op */
+    }
+  }, [lang]);
+
+  const setLang = useCallback((l: Lang) => {
+    setLangState(l);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, l);
+    } catch {
+      /* almacenamiento no disponible: el idioma vive solo en memoria */
+    }
+  }, []);
+
+  const toggle = useCallback(() => {
+    setLangState((prev) => {
+      const next: Lang = prev === "es" ? "en" : "es";
+      try {
+        window.localStorage.setItem(STORAGE_KEY, next);
+      } catch {
+        /* no-op */
+      }
+      return next;
+    });
+  }, []);
+
+  const t = useCallback((key: string) => STR[key]?.[lang] ?? key, [lang]);
+
+  return (
+    <LanguageContext.Provider value={{ lang, setLang, toggle, t }}>
+      {children}
+    </LanguageContext.Provider>
+  );
+}
+
+export function useLanguage() {
+  return useContext(LanguageContext);
+}

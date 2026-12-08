@@ -2,25 +2,27 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { Menu, X, Phone, ChevronRight, User as UserIcon, LogIn, LogOut, UserCircle } from "lucide-react";
+import { Menu, X, Phone, ChevronRight, User as UserIcon, LogIn, LogOut, UserCircle, Languages } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
+import { useLanguage } from "@/lib/i18n";
 
 const navLinks = [
-  { label: "Inicio", href: "/", anchor: "#inicio" },
-  { label: "Nosotros", href: "/", anchor: "#nosotros" },
-  { label: "Servicios", href: "/", anchor: "#servicios" },
-  { label: "Eventos", href: "/eventos" },
-  { label: "Tienda", href: "/tienda" },
-  { label: "Resultados", href: "https://vbr-results.vercel.app" },
-  { label: "Contacto", href: "/", anchor: "#contacto" },
+  { label: "nav.inicio", href: "/", anchor: "#inicio" },
+  { label: "nav.nosotros", href: "/", anchor: "#nosotros" },
+  { label: "nav.servicios", href: "/", anchor: "#servicios" },
+  { label: "nav.eventos", href: "/eventos" },
+  { label: "nav.tienda", href: "/tienda" },
+  { label: "nav.resultados", href: "https://vbr-results.vercel.app" },
+  { label: "nav.contacto", href: "/", anchor: "#contacto" },
 ];
 
 export function Header() {
   const router = useRouter();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { lang, toggle, t } = useLanguage();
 
   // ── Sesión de la comunidad ────────────────────────────────
   const [session, setSession] = useState<{ nombre: string } | null>(null);
@@ -145,7 +147,7 @@ export function Header() {
                         : "text-white/80 hover:text-white hover:bg-white/10"
                     )}
                   >
-                    {link.label}
+                    {t(link.label)}
                   </a>
                 );
               })}
@@ -166,6 +168,17 @@ export function Header() {
                 <span className="whitespace-nowrap">+58 412-016-2685</span>
               </a>
 
+              {/* ── Selector de idioma ES/EN ── */}
+              <button
+                onClick={toggle}
+                title={t("nav.toggleIdioma")}
+                aria-label={t("nav.toggleIdioma")}
+                className="inline-flex items-center gap-1.5 rounded-md border border-white/25 bg-white/5 px-2.5 h-9 text-xs font-bold text-white/80 hover:bg-white/10 hover:text-white transition-colors shrink-0"
+              >
+                <Languages className="size-4" />
+                <span>{lang === "es" ? "EN" : "ES"}</span>
+              </button>
+
               {/* ── Acceso de la comunidad ── */}
               {session ? (
                 // Con sesión: Mi Perfil + Cerrar sesión
@@ -180,7 +193,7 @@ export function Header() {
                     <span className="hidden lg:inline max-w-[110px] truncate">
                       {session.nombre}
                     </span>
-                    <span className="lg:hidden">Mi Perfil</span>
+                    <span className="lg:hidden">{t("nav.miPerfil")}</span>
                   </Button>
                   <button
                     onClick={cerrarSesion}
@@ -201,7 +214,7 @@ export function Header() {
                     onClick={() => router.push(loginHref)}
                   >
                     <LogIn className="size-4" />
-                    <span className="hidden sm:inline">Iniciar Sesión</span>
+                    <span className="hidden sm:inline">{t("nav.iniciarSesion")}</span>
                   </Button>
                   <Button
                     size="sm"
@@ -209,7 +222,7 @@ export function Header() {
                     onClick={() => router.push(registerHref)}
                   >
                     <UserIcon className="size-4" />
-                    <span className="hidden sm:inline">Registrarse</span>
+                    <span className="hidden sm:inline">{t("nav.registrarse")}</span>
                   </Button>
                 </div>
               )}
@@ -226,7 +239,7 @@ export function Header() {
                   }
                 }}
               >
-                Solicitar Presupuesto
+                {t("nav.solicitarPresupuesto")}
                 <ChevronRight className="size-4" />
               </Button>
 
@@ -276,11 +289,20 @@ export function Header() {
                           : "text-foreground hover:bg-red-50 hover:text-red-600"
                       )}
                     >
-                      {link.label}
+                      {t(link.label)}
                     </a>
                   );
                 })}
                 <div className="border-t mt-2 pt-3 space-y-2">
+                  {/* Selector de idioma ES/EN en móvil */}
+                  <button
+                    onClick={toggle}
+                    title={t("nav.toggleIdioma")}
+                    className="w-full flex items-center justify-center gap-2 rounded-md border bg-muted/40 px-4 py-2.5 text-sm font-bold text-foreground transition-colors"
+                  >
+                    <Languages className="size-4" />
+                    <span>{lang === "es" ? "Español → English" : "English → Español"}</span>
+                  </button>
                   {session ? (
                     <>
                       <Button
@@ -291,7 +313,7 @@ export function Header() {
                         }}
                       >
                         <UserCircle className="size-4" />
-                        Mi Perfil
+                        {t("nav.miPerfil")}
                       </Button>
                       <Button
                         variant="outline"
@@ -299,7 +321,7 @@ export function Header() {
                         onClick={cerrarSesion}
                       >
                         <LogOut className="size-4" />
-                        Cerrar sesión
+                        {t("nav.cerrarSesion")}
                       </Button>
                     </>
                   ) : (
@@ -312,7 +334,7 @@ export function Header() {
                         }}
                       >
                         <UserIcon className="size-4" />
-                        Registrarse
+                        {t("nav.registrarse")}
                       </Button>
                       <Button
                         variant="outline"
@@ -323,7 +345,7 @@ export function Header() {
                         }}
                       >
                         <LogIn className="size-4" />
-                        Iniciar Sesión
+                        {t("nav.iniciarSesion")}
                       </Button>
                     </>
                   )}

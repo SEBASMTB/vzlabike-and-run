@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { SectionHeading } from "./SectionHeading";
+import { useLanguage } from "@/lib/i18n";
 
 interface Feature {
   icon: LucideIcon;
@@ -33,46 +34,40 @@ interface Feature {
 const features: Feature[] = [
   {
     icon: Waypoints,
-    title: "Experiencia Organizativa",
-    description:
-      "Más de 25 años organizando eventos deportivos de primer nivel en Venezuela y Colombia. Cada carrera es una experiencia perfecta.",
-    spec: "TRACK RECORD · 25+ AÑOS · 600+ EVENTOS",
+    title: "features.experiencia.titulo",
+    description: "features.experiencia.desc",
+    spec: "features.experiencia.spec",
   },
   {
     icon: PenTool,
-    title: "Creatividad",
-    description:
-      "Diseñamos experiencias únicas y memorables que destacan tu evento entre los demás. Innovación en cada detalle.",
-    spec: "OUTPUT · EXPERIENCIAS A MEDIDA",
+    title: "features.creatividad.titulo",
+    description: "features.creatividad.desc",
+    spec: "features.creatividad.spec",
   },
   {
     icon: Cpu,
-    title: "Innovación Tecnológica",
-    description:
-      "Utilizamos la tecnología más avanzada en cronometraje y gestión de eventos para garantizar precisión total.",
-    spec: "CHIP RFID · RF 13.56 MHz · LIVE",
+    title: "features.innovacion.titulo",
+    description: "features.innovacion.desc",
+    spec: "features.innovacion.spec",
     specIcons: [Radio, Activity],
   },
   {
     icon: Timer,
-    title: "Organización al Milímetro",
-    description:
-      "Cada aspecto del evento está planificado con precisión milimétrica. Desde la salida hasta los resultados finales.",
-    spec: "TOLERANCIA · ±0.1 s · FOTO-FINISH",
+    title: "features.milimetro.titulo",
+    description: "features.milimetro.desc",
+    spec: "features.milimetro.spec",
   },
   {
     icon: Settings,
-    title: "Adaptabilidad",
-    description:
-      "Nos adaptamos a cualquier tipo de evento y modalidad: carreras, triatlones, MTB, ciclismo, virtuales y más.",
-    spec: "MODOS · RUNNING / MTB / TRIATLÓN / VIRTUAL",
+    title: "features.adaptabilidad.titulo",
+    description: "features.adaptabilidad.desc",
+    spec: "features.adaptabilidad.spec",
   },
   {
     icon: Shield,
-    title: "Compromiso Total",
-    description:
-      "Nuestro compromiso es con la excelencia. Trabajamos incansablemente para superar las expectativas de cada cliente.",
-    spec: "SLA · SOPORTE DE SALIDA A META",
+    title: "features.compromiso.titulo",
+    description: "features.compromiso.desc",
+    spec: "features.compromiso.spec",
   },
 ];
 
@@ -104,6 +99,7 @@ function CornerBrackets() {
 }
 
 export function FeaturesSection() {
+  const { t } = useLanguage();
   return (
     <section id="nosotros" className="relative py-20 md:py-28 bg-[#0B0B0F] overflow-hidden">
       {/* Retícula técnica de fondo (blueprint grid) */}
@@ -127,14 +123,14 @@ export function FeaturesSection() {
         <div className="flex items-center justify-center gap-2 mb-4">
           <span className="size-2 rounded-full bg-red-500 animate-pulse" />
           <p className="font-mono text-xs md:text-sm uppercase tracking-[0.2em] text-zinc-400">
-            {"//"} Ficha técnica — Sistema de cronometraje
+            {t("features.ficha")}
           </p>
         </div>
 
         <SectionHeading
           light
           title="¿Por Qué Elegirnos?"
-          subtitle="25 años de experiencia nos han llevado a ser líderes en cronometraje deportivo y organización de eventos en Venezuela y Colombia. Esa pasión por el deporte nos impulsa a superarnos cada día."
+          subtitle={t("features.subtitulo")}
         />
 
         <motion.div
@@ -165,17 +161,17 @@ export function FeaturesSection() {
               </div>
 
               <h3 className="mt-5 text-xl font-bold text-white mb-2">
-                {feature.title}
+                {t(feature.title)}
               </h3>
               <p className="text-sm leading-relaxed text-zinc-400">
-                {feature.description}
+                {t(feature.description)}
               </p>
 
               {/* Pie de especificación */}
               <div className="mt-5 pt-4 border-t border-zinc-800/80 flex items-center gap-2 min-h-[2rem]">
                 <span className="text-red-500 font-mono text-xs">▸</span>
                 <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 group-hover:text-zinc-300 transition-colors">
-                  {feature.spec}
+                  {t(feature.spec)}
                 </span>
                 {feature.specIcons?.map((Icon, j) => (
                   <Icon key={j} className="size-3.5 text-red-500/80 ml-auto" />

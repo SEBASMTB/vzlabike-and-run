@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore, useCallback, useRef, useId } from "react";
+import { useLanguage } from "@/lib/i18n";
 
 interface CountdownTimerProps {
   targetDate: string | Date;
@@ -37,6 +38,7 @@ export function CountdownTimer({
   className,
   compact = false,
 }: CountdownTimerProps) {
+  const { t } = useLanguage();
   const target = new Date(targetDate);
   const cachedRef = useRef<TimeLeft | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -75,10 +77,10 @@ export function CountdownTimer({
   const timeLeft = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   const displayUnits = [
-    { value: timeLeft.days, label: "Días" },
-    { value: timeLeft.hours, label: "Horas" },
-    { value: timeLeft.minutes, label: "Min" },
-    { value: timeLeft.seconds, label: "Seg" },
+    { value: timeLeft.days, label: t("countdown.dias") },
+    { value: timeLeft.hours, label: t("countdown.horas") },
+    { value: timeLeft.minutes, label: t("countdown.min") },
+    { value: timeLeft.seconds, label: t("countdown.seg") },
   ];
 
   return (

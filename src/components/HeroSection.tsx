@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { ArrowDown, ChevronRight, ExternalLink, Trophy, Clock, BarChart3 } from "lucide-react";
 import { CountdownTimer } from "./CountdownTimer";
+import { useLanguage } from "@/lib/i18n";
 
 interface NextEvent {
   title: string;
@@ -67,6 +68,7 @@ function AnimatedCounter({ target, label, suffix }: CounterProps) {
 }
 
 export function HeroSection() {
+  const { t } = useLanguage();
   const handleScroll = (href: string) => {
     const el = document.querySelector(href);
     if (el) el.scrollIntoView({ behavior: "smooth" });
@@ -116,18 +118,16 @@ export function HeroSection() {
           className="max-w-3xl"
         >
           <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold text-white leading-tight mb-4">
-            <span className="text-gradient">25 Años</span> de Experiencia
+            <span className="text-gradient">{t("hero.h1")}</span>{" "}
+            {t("hero.h1.resto")}
           </h1>
 
           <p className="text-xl sm:text-2xl md:text-3xl font-semibold text-white/90 max-w-3xl mb-4 leading-snug">
-            Soluciones Integrales en Ingeniería de Eventos y Cronometraje Deportivo
+            {t("hero.subtitulo")}
           </p>
 
           <p className="text-base md:text-lg text-white/70 max-w-2xl mb-6 leading-relaxed">
-            En Venezuela Bike & Run, no solo medimos el tiempo; diseñamos experiencias
-            competitivas de clase mundial. Ofrecemos una gestión integral de 360°,
-            acompañando a organizadores y marcas desde la concepción de la idea hasta
-            la publicación del último resultado.
+            {t("hero.parrafo")}
           </p>
 
           {/* Results Platform Banner */}
@@ -143,10 +143,10 @@ export function HeroSection() {
               </div>
               <div className="flex-1">
                 <h3 className="text-lg md:text-xl font-bold text-white mb-1">
-                  La Mejor Plataforma de Resultados de Venezuela
+                  {t("hero.plataforma.titulo")}
                 </h3>
                 <p className="text-sm text-white/75 mb-3 leading-relaxed">
-                  Consulta resultados en tiempo real, tiempos parciales, clasificaciones por categoría y mucho más. No existe otra plataforma igual en el país.
+                  {t("hero.plataforma.texto")}
                 </p>
                 <div className="flex flex-wrap gap-3">
                   <a
@@ -155,12 +155,12 @@ export function HeroSection() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 bg-red-500 hover:bg-red-600 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition-colors"
                   >
-                    Ver Resultados
+                    {t("hero.plataforma.boton")}
                     <ExternalLink className="size-4" />
                   </a>
                   <div className="flex items-center gap-3 text-xs text-white/60">
-                    <span className="flex items-center gap-1"><Clock className="size-3.5" /> Tiempo Real</span>
-                    <span className="flex items-center gap-1"><BarChart3 className="size-3.5" /> Estadísticas</span>
+                    <span className="flex items-center gap-1"><Clock className="size-3.5" /> {t("hero.tiempoReal")}</span>
+                    <span className="flex items-center gap-1"><BarChart3 className="size-3.5" /> {t("hero.estadisticas")}</span>
                   </div>
                 </div>
               </div>
@@ -173,7 +173,7 @@ export function HeroSection() {
               className="gradient-primary text-white border-0 text-base px-8 h-12"
               onClick={() => handleScroll("#eventos")}
             >
-              Ver Próximos Eventos
+              {t("hero.verProximos")}
               <ChevronRight className="size-5" />
             </Button>
             <Button
@@ -181,7 +181,7 @@ export function HeroSection() {
               className="gradient-primary text-white border-0 text-base px-8 h-12"
               onClick={() => handleScroll("#contacto")}
             >
-              Solicitar Presupuesto
+              {t("nav.solicitarPresupuesto")}
             </Button>
           </div>
         </motion.div>
@@ -194,7 +194,7 @@ export function HeroSection() {
             transition={{ duration: 0.8, delay: 0.4 }}
             className="mt-12 max-w-sm"
           >
-            <p className="text-sm text-white/60 mb-2">Próximo evento destacado:</p>
+            <p className="text-sm text-white/60 mb-2">{t("hero.proximoEvento")}</p>
             <p className="text-white font-semibold mb-2">{nextEvent.title}</p>
             <CountdownTimer targetDate={nextEvent.date} />
           </motion.div>
@@ -211,12 +211,12 @@ export function HeroSection() {
         <div className="bg-black/40 backdrop-blur-sm border-t border-white/10">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-              <AnimatedCounter target={600} label="Eventos Organizados" suffix="+" />
-              <AnimatedCounter target={50000} label="Participantes" suffix="+" />
-              <AnimatedCounter target={25} label="Años de Experiencia" suffix="+" />
+              <AnimatedCounter target={600} label={t("hero.eventosOrganizados")} suffix="+" />
+              <AnimatedCounter target={50000} label={t("hero.participantes")} suffix="+" />
+              <AnimatedCounter target={25} label={t("hero.aniosExperiencia")} suffix="+" />
               <div className="text-center">
                 <div className="text-3xl md:text-4xl font-bold text-white">24/7</div>
-                <div className="text-sm text-white/70 mt-1">Soporte Técnico</div>
+                <div className="text-sm text-white/70 mt-1">{t("hero.soporteTecnico")}</div>
               </div>
             </div>
           </div>

@@ -17,68 +17,68 @@ import {
 import { SectionHeading } from "./SectionHeading";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { useLanguage } from "@/lib/i18n";
 
 const timingServices = [
   {
     icon: Timer,
-    title: "Cronometraje de Eventos",
-    description:
-      "Sistema de cronometraje de alta precisión con tecnología RFID para resultados exactos, bajo los estándares de World Athletics (running) y World Triathlon (triatlón).",
+    title: "servicios.cronometraje.titulo",
+    description: "servicios.cronometraje.desc",
   },
   {
     icon: BarChart3,
-    title: "Resultados en Tiempo Real",
-    description: "Publicación instantánea de resultados en línea durante el desarrollo del evento.",
+    title: "servicios.tiempoReal.titulo",
+    description: "servicios.tiempoReal.desc",
   },
   {
     icon: Split,
-    title: "Tiempos Parciales",
-    description: "Registros de tiempos intermedios en puntos clave del recorrido.",
+    title: "servicios.parciales.titulo",
+    description: "servicios.parciales.desc",
   },
   {
     icon: MapPin,
-    title: "Seguimiento de Atletas",
-    description: "Tracking en vivo de cada participante a lo largo del recorrido.",
+    title: "servicios.tracking.titulo",
+    description: "servicios.tracking.desc",
   },
   {
     icon: Share2,
-    title: "Actualizaciones en Redes Sociales",
-    description: "Publicación automática de resultados y highlights en redes sociales.",
+    title: "servicios.redes.titulo",
+    description: "servicios.redes.desc",
   },
   {
     icon: Globe,
-    title: "Página de Resultados Personalizada",
-    description: "Página web dedicada al evento con resultados, fotos y estadísticas.",
+    title: "servicios.pagina.titulo",
+    description: "servicios.pagina.desc",
   },
 ];
 
 const equipmentProducts = [
   {
     icon: Tag,
-    title: "TAG Multisport",
-    description: "Chip RFID diseñado para triatlón y carreras. Resistente al agua y de alta durabilidad.",
-    badge: "Triatlón / Carrera",
+    title: "equipamiento.tagMulti.titulo",
+    description: "equipamiento.tagMulti.desc",
+    badge: "equipamiento.tagMulti.badge",
     badgeColor: "bg-emerald-100 text-emerald-700",
   },
   {
     icon: Bike,
-    title: "TAG Road-MTB",
-    description: "Chip especial para ciclismo. Montaje seguro en la bicicleta con máxima precisión.",
-    badge: "Ciclismo",
+    title: "equipamiento.tagRoad.titulo",
+    description: "equipamiento.tagRoad.desc",
+    badge: "equipamiento.tagRoad.badge",
     badgeColor: "bg-amber-100 text-amber-700",
   },
   {
     icon: FootprintsIcon,
-    title: "Custom Shoe Tag",
-    description: "TAG personalizado para calzado deportivo. Cómodo y fácil de colocar.",
-    badge: "Running",
+    title: "equipamiento.shoeTag.titulo",
+    description: "equipamiento.shoeTag.desc",
+    badge: "equipamiento.shoeTag.badge",
     badgeColor: "bg-red-100 text-red-700",
   },
   {
     icon: MonitorSmartphone,
-    title: "VBRWorks Platform",
-    description: "Plataforma integral de gestión de eventos. Inscripciones, resultados y más.",
-    badge: "Software",
+    title: "equipamiento.vbrworks.titulo",
+    description: "equipamiento.vbrworks.desc",
+    badge: "equipamiento.vbrworks.badge",
     badgeColor: "bg-violet-100 text-violet-700",
   },
 ];
@@ -94,13 +94,14 @@ const itemVariants = {
 };
 
 export function ServicesSection() {
+  const { t } = useLanguage();
   return (
     <section id="servicios" className="py-20 md:py-28 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Timing & Technology */}
         <SectionHeading
-          title="Nuestros Servicios"
-          subtitle="Ofrecemos soluciones integrales para la gestión y cronometraje de eventos deportivos."
+          title={t("servicios.titulo")}
+          subtitle={t("servicios.subtitulo")}
         />
 
         <motion.div
@@ -118,10 +119,10 @@ export function ServicesSection() {
                     <service.icon className="size-6 text-white" />
                   </div>
                   <h3 className="text-lg font-bold text-foreground mb-2">
-                    {service.title}
+                    {t(service.title)}
                   </h3>
                   <p className="text-muted-foreground text-sm leading-relaxed">
-                    {service.description}
+                    {t(service.description)}
                   </p>
                 </CardContent>
               </Card>
@@ -138,22 +139,22 @@ export function ServicesSection() {
           className="flex flex-wrap items-center justify-center gap-3 mb-16 -mt-6"
         >
           <span className="text-sm text-muted-foreground mr-1">
-            Cronometraje con aval y estándares de referencia:
+            {t("servicios.aval")}
           </span>
           <span className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-semibold text-foreground shadow-sm">
             <span className="w-2 h-2 rounded-full bg-red-500" />
-            World Athletics — Running
+            {t("servicios.aval.running")}
           </span>
           <span className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-semibold text-foreground shadow-sm">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            World Triathlon — Triatlón
+            {t("servicios.aval.triatlon")}
           </span>
         </motion.div>
 
         {/* Equipment & Products */}
         <SectionHeading
-          title="Equipamiento y Productos"
-          subtitle="Tecnología de vanguardia para garantizar la mejor experiencia en cronometraje deportivo."
+          title={t("equipamiento.titulo")}
+          subtitle={t("equipamiento.subtitulo")}
         />
 
         <motion.div
@@ -173,17 +174,17 @@ export function ServicesSection() {
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-1">
                       <h3 className="text-lg font-bold text-foreground">
-                        {product.title}
+                        {t(product.title)}
                       </h3>
                       <Badge
                         variant="secondary"
                         className={product.badgeColor}
                       >
-                        {product.badge}
+                        {t(product.badge)}
                       </Badge>
                     </div>
                     <p className="text-muted-foreground text-sm leading-relaxed">
-                      {product.description}
+                      {t(product.description)}
                     </p>
                   </div>
                 </CardContent>
