@@ -43,6 +43,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import RichInfoEditor from "@/components/RichInfoEditor";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -4147,15 +4148,14 @@ export default function EventFormPage({
               />
             </div>
 
-            {/* Description */}
+            {/* Description — editor enriquecido ligero + pegado inteligente */}
             <div className="space-y-2">
-              <Label htmlFor="description">Descripción</Label>
-              <Textarea
-                id="description"
+              <Label htmlFor="description">Descripción (Información General)</Label>
+              <RichInfoEditor
                 value={formData.description}
-                onChange={(e) => updateField("description", e.target.value)}
-                placeholder="Describe el evento..."
-                rows={3}
+                onChange={(html) => updateField("description", html)}
+                placeholder="Describe el evento… pega texto de WhatsApp, flyers o PDFs y se ordena solo en párrafos"
+                hint="Pega texto corrido de WhatsApp, flyers o PDFs: se limpia y se organiza en párrafos, con etiquetas (Recorrido:, Costo:, Incluye:, Método de Pago:, Entrega de Materiales:…) y datos clave (fechas, horas, distancias, montos) resaltados. Usa la barra para negrita, cursiva, secciones y listas; tu formato manual siempre se respeta."
               />
             </div>
 

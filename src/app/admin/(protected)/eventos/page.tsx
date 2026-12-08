@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import RichInfoEditor from "@/components/RichInfoEditor";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -1341,7 +1342,14 @@ export default function AdminEventosPage() {
 
             <div className="sm:col-span-2">
               <Label htmlFor="description">Descripción</Label>
-              <Textarea id="description" value={formData.description} onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))} placeholder="Descripción del evento..." rows={3} className="mt-1" />
+              <div className="mt-1">
+                <RichInfoEditor
+                  value={formData.description}
+                  onChange={(html) => setFormData((p) => ({ ...p, description: html }))}
+                  placeholder="Descripción del evento… pega texto de WhatsApp o flyers y se ordena solo"
+                  minHeightClass="min-h-[120px]"
+                />
+              </div>
             </div>
 
             <div className="sm:col-span-2">
