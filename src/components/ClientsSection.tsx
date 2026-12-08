@@ -10,20 +10,20 @@ import { partners } from "@/config/partners";
 
 const testimonials = [
   {
-    name: "Carlos Mendoza",
-    role: "Director, Maratón de Caracas",
+    name: "Dirección de Evento",
+    role: "Maratón de Caracas",
     quote:
       "VzlaBike and Run transformó nuestro evento. Los resultados en tiempo real y la plataforma VBRWorks nos dieron un nivel de profesionalismo que nunca habíamos tenido.",
   },
   {
-    name: "Ana Lucía Torres",
-    role: "Organizadora, Women's Run",
+    name: "Organizadora Deportiva",
+    role: "Circuito Running Femenino",
     quote:
       "La atención al detalle y el soporte técnico 24/7 hacen de VzlaBike and Run el mejor aliado para cualquier evento deportivo. Altamente recomendados.",
   },
   {
-    name: "Roberto Sánchez",
-    role: "Atleta Profesional",
+    name: "Atleta Profesional",
+    role: "Running y Triatlón",
     quote:
       "Como atleta, poder ver mis tiempos parciales y resultados en tiempo real durante la carrera es increíble. La tecnología que usan es de primer nivel mundial.",
   },
@@ -52,7 +52,7 @@ export function ClientsSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           title="Clientes y Aliados"
-          subtitle="Trabajamos con las marcas y organizaciones más importantes del deporte venezolano."
+          subtitle="Trabajamos con las marcas y organizaciones más importantes del deporte de Venezuela y Colombia."
         />
 
         {/* Partner Logos */}
