@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { MapPin, Phone, Mail, ArrowUp } from "lucide-react";
+import { MapPin, Phone, Mail, ArrowUp, Facebook, Twitter, Instagram } from "lucide-react";
 
 const quickLinks = [
   { label: "Inicio", href: "/", anchor: "#inicio" },
@@ -20,6 +20,25 @@ const serviceLinks = [
   { label: "VBRWorks®", href: "https://vbr-results.vercel.app" },
   { label: "Fotografía", href: "/", anchor: "#servicios" },
   { label: "Timing Tags", href: "/", anchor: "#servicios" },
+];
+
+// Redes sociales oficiales de Venezuela Bike and Run (íconos reales, enlaces oficiales)
+const socialLinks = [
+  {
+    name: "Facebook",
+    href: "https://www.facebook.com/venezuelabike",
+    icon: Facebook,
+  },
+  {
+    name: "Twitter / X",
+    href: "https://twitter.com/venezuelabikeandrun",
+    icon: Twitter,
+  },
+  {
+    name: "Instagram",
+    href: "https://www.instagram.com/venezuelabikeandrun",
+    icon: Instagram,
+  },
 ];
 
 export function Footer() {
@@ -76,13 +95,17 @@ export function Footer() {
               resultados de primer nivel.
             </p>
             <div className="flex gap-3">
-              {["IG", "FB", "TW", "YT", "TK"].map((social) => (
+              {socialLinks.map((social) => (
                 <a
-                  key={social}
-                  href="#"
-                  className="w-8 h-8 bg-white/10 rounded-lg flex items-center justify-center text-white/70 hover:bg-red-500 hover:text-white text-xs font-bold transition-colors"
+                  key={social.name}
+                  href={social.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={social.name}
+                  title={social.name}
+                  className="w-8 h-8 bg-white/10 rounded-lg flex items-center justify-center text-white/70 hover:bg-red-500 hover:text-white transition-colors"
                 >
-                  {social}
+                  <social.icon className="size-4" />
                 </a>
               ))}
             </div>

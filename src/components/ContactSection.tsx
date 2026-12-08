@@ -13,6 +13,9 @@ import {
   Clock,
   Send,
   Loader2,
+  Facebook,
+  Twitter,
+  Instagram,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -284,44 +287,40 @@ export function ContactSection() {
               ))}
             </div>
 
-            {/* Social media */}
+            {/* Social media — solo las redes oficiales de Venezuela Bike and Run */}
             <div className="bg-card rounded-xl border p-4">
               <p className="font-semibold text-sm mb-3">Síguenos en Redes Sociales</p>
               <div className="flex gap-3">
                 {[
                   {
-                    name: "Instagram",
-                    href: "#",
-                    color: "bg-gradient-to-br from-purple-500 to-pink-500",
-                  },
-                  {
                     name: "Facebook",
-                    href: "#",
+                    href: "https://www.facebook.com/venezuelabike",
+                    icon: Facebook,
                     color: "bg-blue-600",
                   },
                   {
-                    name: "Twitter/X",
-                    href: "#",
-                    color: "bg-gray-800",
-                  },
-                  {
-                    name: "YouTube",
-                    href: "#",
-                    color: "bg-red-600",
-                  },
-                  {
-                    name: "TikTok",
-                    href: "#",
+                    name: "Twitter / X",
+                    href: "https://twitter.com/venezuelabikeandrun",
+                    icon: Twitter,
                     color: "bg-gray-900",
+                  },
+                  {
+                    name: "Instagram",
+                    href: "https://www.instagram.com/venezuelabikeandrun",
+                    icon: Instagram,
+                    color: "bg-gradient-to-br from-purple-500 to-pink-500",
                   },
                 ].map((social) => (
                   <a
                     key={social.name}
                     href={social.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     aria-label={social.name}
-                    className={`w-10 h-10 ${social.color} rounded-lg flex items-center justify-center text-white text-xs font-bold hover:scale-110 transition-transform`}
+                    title={social.name}
+                    className={`w-10 h-10 ${social.color} rounded-lg flex items-center justify-center text-white hover:scale-110 transition-transform`}
                   >
-                    {social.name.charAt(0)}
+                    <social.icon className="size-5" />
                   </a>
                 ))}
               </div>
