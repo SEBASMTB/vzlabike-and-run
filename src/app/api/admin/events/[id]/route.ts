@@ -9,6 +9,36 @@ import {
 } from "@/lib/registration-window";
 import { computeTakenByDistance } from "@/lib/distances";
 
+/**
+ * Enlaces de recorrido (PlotARoute): normaliza la entrada a un JSON array
+ * [{ label, url }] válido. Añade https:// si falta el esquema, recorta
+ * longitudes y descarta filas sin URL utilizable. Entrada inválida → "[]".
+ */
+function normalizeRouteLinks(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) return "[]";
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed)) return "[]";
+    const clean = parsed
+      .map((r) => {
+        let url = String((r as Record<string, unknown>)?.url || "")
+          .trim()
+          .slice(0, 500);
+        if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+        return {
+          label: String((r as Record<string, unknown>)?.label || "")
+            .trim()
+            .slice(0, 80),
+          url,
+        };
+      })
+      .filter((r) => /^https?:\/\//i.test(r.url));
+    return JSON.stringify(clean);
+  } catch {
+    return "[]";
+  }
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -141,6 +171,8 @@ export async function PUT(
       notificationEmails: "notificationEmails",
       // Ventana de inscripción: apertura manual (forzar) — booleano 0/1
       registrationForceOpen: "registrationForceOpen",
+      // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
+      routeLinks: "routeLinks",
     };
 
     for (const [key, col] of Object.entries(fieldMap)) {
@@ -149,6 +181,10 @@ export async function PUT(
         // notificationEmails se normaliza (valida formato, deduplica)
         if (key === "notificationEmails") {
           val = normalizeNotificationEmails(String(val || ""));
+        }
+        // Enlaces de recorrido (PlotARoute): siempre JSON array válido
+        if (key === "routeLinks") {
+          val = normalizeRouteLinks(val);
         }
         fields.push(`"${col}" = ?`);
         // Convert booleans to 0/1 for SQLite

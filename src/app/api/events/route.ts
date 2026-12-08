@@ -23,6 +23,36 @@ function stringifySafe(value: unknown): string {
   );
 }
 
+/**
+ * Enlaces de recorrido (PlotARoute): normaliza la entrada a un JSON array
+ * [{ label, url }] válido. Añade https:// si falta el esquema, recorta
+ * longitudes y descarta filas sin URL utilizable. Entrada inválida → "[]".
+ */
+function normalizeRouteLinks(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) return "[]";
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed)) return "[]";
+    const clean = parsed
+      .map((r) => {
+        let url = String((r as Record<string, unknown>)?.url || "")
+          .trim()
+          .slice(0, 500);
+        if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+        return {
+          label: String((r as Record<string, unknown>)?.label || "")
+            .trim()
+            .slice(0, 80),
+          url,
+        };
+      })
+      .filter((r) => /^https?:\/\//i.test(r.url));
+    return JSON.stringify(clean);
+  } catch {
+    return "[]";
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     // ?fresh=1 → admin/internal consumers: bypass in-memory cache AND edge cache
@@ -120,6 +150,8 @@ export async function POST(request: NextRequest) {
       notificationEmails,
       // Ventana de inscripción autoprogramada (hora America/Caracas)
       registrationOpensAt, registrationClosesAt, registrationForceOpen,
+      // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
+      routeLinks,
       // Pestañas de distancia (módulo de distancias 1–42 km / recreativa)
       distances,
     } = body;
@@ -198,6 +230,8 @@ export async function POST(request: NextRequest) {
         registrationOpensAt: parseWindowValueToUtc(registrationOpensAt),
         registrationClosesAt: parseWindowValueToUtc(registrationClosesAt),
         registrationForceOpen: registrationForceOpen === true || registrationForceOpen === 1,
+        // Enlaces de recorrido (PlotARoute) — JSON array [{label, url}]
+        routeLinks: normalizeRouteLinks(routeLinks),
         },
       });
 

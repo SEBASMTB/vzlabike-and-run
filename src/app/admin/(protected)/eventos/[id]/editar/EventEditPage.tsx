@@ -101,6 +101,8 @@ export default function EventEditPage({
     registrationForceOpen:
       Boolean(eventData.registrationForceOpen) ||
       eventData.registrationForceOpen === 1,
+    // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
+    routeLinks: String(eventData.routeLinks || "[]"),
   };
 
   // Pestañas de distancia guardadas: la KEY de la pestaña es el ID real de BD

@@ -159,6 +159,11 @@ model Event {
   registrationClosesAt  DateTime?
   registrationForceOpen Boolean @default(false) // El admin puede abrir/forzar manualmente
 
+  // --- Enlaces de recorrido (PlotARoute) ---
+  // JSON array: [{ label: 'Ruta 10K', url: 'https://www.plotaroute.com/route/…' }]
+  // La página pública del evento muestra un botón por enlace (target="_blank").
+  routeLinks String @default("[]")
+
   // --- Requisitos ---
   requiresFederationLicense Boolean @default(false)
 

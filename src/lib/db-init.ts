@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS "Event" (
     "ageCalcMode" TEXT NOT NULL DEFAULT 'calendar_year',
     "categoryInterval" TEXT NOT NULL DEFAULT '10',
     "hasShirt" BOOLEAN NOT NULL DEFAULT 1,
+    "routeLinks" TEXT NOT NULL DEFAULT '[]',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -394,6 +395,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     ageCalcMode: "TEXT NOT NULL DEFAULT 'calendar_year'",
     categoryInterval: "TEXT NOT NULL DEFAULT '10'",
     hasShirt: 'BOOLEAN NOT NULL DEFAULT 1',
+    // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
+    routeLinks: "TEXT NOT NULL DEFAULT '[]'",
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },

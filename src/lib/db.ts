@@ -526,6 +526,9 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     registrationOpensAt: 'DATETIME',
     registrationClosesAt: 'DATETIME',
     registrationForceOpen: 'BOOLEAN NOT NULL DEFAULT 0',
+    // Enlaces de recorrido (PlotARoute): JSON array [{label, url}];
+    // ALTER TABLE la añade automáticamente a bases de datos antiguas.
+    routeLinks: "TEXT NOT NULL DEFAULT '[]'",
     // Moneda base de los precios del evento (tasa BCV): 'USD' | 'EUR'
     currency: "TEXT NOT NULL DEFAULT 'USD'",
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',

@@ -46,6 +46,7 @@ import {
   Activity,
   ExternalLink,
   FileDown,
+  Route as RouteIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -103,6 +104,8 @@ interface EventData {
   registrationOpensAt?: string | null;
   registrationClosesAt?: string | null;
   registrationForceOpen?: boolean;
+  // Enlaces de recorrido (PlotARoute): JSON array de {label, url}
+  routeLinks?: string;
   // Pestañas de distancia (módulo de distancias 1–42 km / recreativa) con
   // cupos vivos y flag "agotada" por distancia — vacío = modo clásico
   distances?: Array<{
@@ -367,6 +370,23 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
 
   const kitItems = useMemo(() => (event.kitInfo ? parseKitItems(event.kitInfo) : []), [event.kitInfo]);
   const prizeItems = useMemo(() => (event.prizes ? parsePrizes(event.prizes) : []), [event.prizes]);
+
+  // Enlaces de recorrido (PlotARoute): JSON [{label, url}] → un botón por
+  // enlace (target="_blank"). Solo URL http(s); sin enlaces no se muestra nada.
+  const routeLinks = useMemo(() => {
+    try {
+      const parsed = JSON.parse(event.routeLinks || "[]");
+      if (!Array.isArray(parsed)) return [] as Array<{ label: string; url: string }>;
+      return parsed
+        .map((r: { label?: unknown; url?: unknown }) => ({
+          label: String(r?.label || "").trim(),
+          url: String(r?.url || "").trim(),
+        }))
+        .filter((r) => /^https?:\/\//i.test(r.url));
+    } catch {
+      return [] as Array<{ label: string; url: string }>;
+    }
+  }, [event.routeLinks]);
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -1249,6 +1269,26 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                           <ArrowRight className="size-4 ml-2" />
                         </Button>
                       </Link>
+                    )}
+
+                    {/* Enlaces de recorrido (PlotARoute) — un botón por enlace;
+                        se abre en pestaña nueva. Oculto si el evento no tiene. */}
+                    {routeLinks.length > 0 && (
+                      <div className="space-y-2">
+                        {routeLinks.map((r, i) => (
+                          <a
+                            key={i}
+                            href={r.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center justify-center gap-2 w-full rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-sm px-4 py-2.5 transition-colors"
+                          >
+                            <RouteIcon className="size-4 shrink-0" />
+                            <span className="truncate">{r.label || "Ver recorrido en PlotARoute"}</span>
+                            <ExternalLink className="size-3.5 shrink-0" />
+                          </a>
+                        ))}
+                      </div>
                     )}
 
                     <p className="text-xs text-center text-muted-foreground">

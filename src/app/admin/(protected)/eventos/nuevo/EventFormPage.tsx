@@ -228,6 +228,7 @@ interface EventFormData {
   registrationOpensAt: string;     // datetime-local, hora America/Caracas
   registrationClosesAt: string;    // datetime-local, hora America/Caracas
   registrationForceOpen: boolean;  // Abrir/forzar inscripción manualmente
+  routeLinks: string;              // JSON array de {label, url} — enlaces de recorrido (PlotARoute)
 }
 
 interface EventFormPageProps {
@@ -286,6 +287,7 @@ const defaultFormData: EventFormData = {
   registrationOpensAt: "",
   registrationClosesAt: "",
   registrationForceOpen: false,
+  routeLinks: "[]",
 };
 
 /**
@@ -1672,6 +1674,8 @@ export default function EventFormPage({
         registrationOpensAt: formData.registrationOpensAt || "",
         registrationClosesAt: formData.registrationClosesAt || "",
         registrationForceOpen: formData.registrationForceOpen,
+        // Enlaces de recorrido (PlotARoute) — el API sanea y persiste el JSON
+        routeLinks: formData.routeLinks,
         category: formData.sportType,
         categories: "",
       };
@@ -4175,6 +4179,23 @@ export default function EventFormPage({
                 />
               </div>
             </div>
+
+            {/* === ENLACES DE RECORRIDO (PlotARoute) === */}
+            <div className="space-y-3 border rounded-lg p-4 bg-blue-50/30">
+              <Label className="flex items-center gap-1 text-base font-semibold">
+                <RouteIcon className="size-4 text-blue-600" /> Enlaces de recorrido (PlotARoute)
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Agrega uno o varios enlaces del trazado (PlotARoute u otro mapa).
+                Cada enlace se muestra como botón en la página pública del evento y
+                se abre en una pestaña nueva. Etiqueta opcional: Ruta 10K, Ruta 5K,
+                Recorrido Oficial…
+              </p>
+              <RouteLinksEditor
+                value={formData.routeLinks}
+                onChange={(json) => updateField("routeLinks", json)}
+              />
+            </div>
           </div>
         </FormSection>
       </motion.div>
@@ -4501,6 +4522,91 @@ function SponsorsLogosEditor({
         hint="Logo cuadrado preferido (PNG transparente)"
         aspectRatio="square"
       />
+    </div>
+  );
+}
+
+// ============================================================
+// RouteLinksEditor — Enlaces de recorrido (PlotARoute).
+// Edita un JSON array [{ label, url }]; sin URL la fila no se publica.
+// ============================================================
+interface RouteLink {
+  label: string;
+  url: string;
+}
+
+function RouteLinksEditor({
+  value,
+  onChange,
+}: {
+  value: string; // JSON array of RouteLink
+  onChange: (json: string) => void;
+}) {
+  const links: RouteLink[] = (() => {
+    try {
+      const parsed = JSON.parse(value || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  })();
+
+  const addLink = () => {
+    onChange(JSON.stringify([...links, { label: "", url: "" }]));
+  };
+
+  const updateLink = (idx: number, field: keyof RouteLink, val: string) => {
+    const next = links.map((l, i) => (i === idx ? { ...l, [field]: val } : l));
+    onChange(JSON.stringify(next));
+  };
+
+  const removeLink = (idx: number) => {
+    onChange(JSON.stringify(links.filter((_, i) => i !== idx)));
+  };
+
+  return (
+    <div className="space-y-3">
+      {links.length > 0 && (
+        <div className="space-y-3">
+          {links.map((link, idx) => (
+            <div
+              key={idx}
+              className="flex gap-3 items-start border rounded-lg p-3 bg-white"
+            >
+              <div className="flex-1 space-y-2 min-w-0">
+                <Input
+                  placeholder="Etiqueta (opcional): Ruta 10K, Ruta 5K, Recorrido Oficial…"
+                  value={link.label || ""}
+                  onChange={(e) => updateLink(idx, "label", e.target.value)}
+                  className="h-8 text-sm"
+                />
+                <Input
+                  placeholder="https://www.plotaroute.com/route/…"
+                  value={link.url || ""}
+                  onChange={(e) => updateLink(idx, "url", e.target.value)}
+                  className="h-8 text-sm"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => removeLink(idx)}
+                className="text-xs text-red-600 hover:text-red-800 shrink-0 mt-1"
+              >
+                Eliminar
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        onClick={addLink}
+        className="w-full h-8 text-sm"
+      >
+        <Plus className="size-4 mr-1" />
+        Agregar enlace de recorrido
+      </Button>
     </div>
   );
 }
