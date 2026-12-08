@@ -42,6 +42,12 @@ export interface DistanceLike {
   currency?: string | null;
   /** Categoría Discapacidad habilitada en esta pestaña */
   discapacidadEnabled?: boolean | null;
+  /**
+   * Tamaño del bloque/lote de dorsales de la pestaña (10/20/100/150/200/300
+   * o el valor libre que escriba el organizador).
+   * null = hereda el tamaño global del evento (Event.bibBoxSize).
+   */
+  bibBlockSize?: number | null;
 }
 
 /** Etiqueta estándar a partir de los km: 21 → "21K", 5.5 → "5.5K" */
@@ -54,6 +60,18 @@ export function distanceLabelFromKm(km: number): string {
 export function normalizeDistanceCurrency(v: unknown): string {
   const s = String(v ?? "").trim().toUpperCase();
   return s === "USD" || s === "EUR" || s === "COP" ? s : "";
+}
+
+/**
+ * Normaliza el tamaño de bloque/lote de dorsales de una pestaña:
+ * entero ≥ 1 (cota anti-typo 100000). Vacío/inválido → null (hereda el
+ * tamaño global del evento: Event.bibBoxSize).
+ */
+export function normalizeBibBlockSize(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n) || n < 1 || n > 100000) return null;
+  return n;
 }
 
 export interface DistanceValidationResult {
@@ -73,6 +91,8 @@ export interface DistanceValidationResult {
     currency: string;
     /** Categoría Discapacidad habilitada en esta pestaña (independiente) */
     discapacidadEnabled: boolean;
+    /** Tamaño de bloque/lote de dorsales de la pestaña (null = hereda global) */
+    bibBlockSize: number | null;
   }>;
 }
 
@@ -128,6 +148,9 @@ export function validateDistancesPayload(
       currency: normalizeDistanceCurrency(raw?.currency),
       // Discapacidad: se activa por pestaña (true solo si viene explícitamente)
       discapacidadEnabled: raw?.discapacidadEnabled === true || raw?.discapacidadEnabled === 1,
+      // Tamaño de bloque/lote de dorsales de la pestaña: entero ≥ 1;
+      // ausente/inválido → null (hereda el tamaño global del evento).
+      bibBlockSize: normalizeBibBlockSize(raw?.bibBlockSize),
     });
   }
 

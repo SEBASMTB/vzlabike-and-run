@@ -493,6 +493,12 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     notes: "TEXT NOT NULL DEFAULT ''",
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
   },
+  // Pestañas de distancia: migración segura de la columna del tamaño de
+  // bloque/lote de dorsales configurable por distancia (10/20/100/150/200/300
+  // o valor libre). null = hereda el tamaño global Event.bibBoxSize.
+  EventDistance: {
+    bibBlockSize: 'INTEGER',
+  },
 };
 
 // ── Retry helper with exponential backoff ──────────────────────────────────

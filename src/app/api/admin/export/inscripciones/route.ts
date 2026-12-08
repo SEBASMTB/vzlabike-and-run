@@ -31,6 +31,20 @@ function formatDateDDMMYYYY(value: unknown): string {
   return `${day}/${month}/${d.getFullYear()}`;
 }
 
+/**
+ * Dorsal LIMPIO: entero positivo sin el signo # — la tabla que se pasa al
+ * cronometraje (ChronoScore) no admite "#496". Si el valor guardado viniera
+ * con # o texto, se conserva solo la parte numérica; vacío/inválido → "".
+ */
+function cleanBibNumber(raw: unknown): number | string {
+  if (raw === null || raw === undefined || raw === "") return "";
+  const n =
+    typeof raw === "number"
+      ? Math.trunc(raw)
+      : parseInt(String(raw).replace(/[^0-9]/g, ""), 10);
+  return Number.isFinite(n) && n > 0 ? n : "";
+}
+
 /** Formatea fecha ISO → DD/MM/YYYY HH:mm */
 function formatDateTime(value: unknown): string {
   if (!value) return "";
@@ -163,7 +177,8 @@ export async function GET(request: NextRequest) {
     for (const r of rows) {
       const nombreCat = r.categoryName || r.category || "";
       const row = sheet.addRow([
-        r.bibNumber ?? "",
+        // Dorsal SIEMPRE limpio (sin #) para la tabla del cronometraje
+        cleanBibNumber(r.bibNumber),
         r.bibBoxLabel || "",
         r.idNumber || "",
         r.firstName || "",

@@ -172,6 +172,8 @@ interface DistanceTab {
   categoryCount?: number;   // Categorías de la pestaña
   /** Categoría Discapacidad habilitada en ESTA pestaña (Task B) */
   discapacidad: boolean;
+  /** Tamaño del bloque/lote de dorsales de esta pestaña ('' = hereda el general) */
+  bibBlockSize: string;
 }
 
 interface EventFormData {
@@ -598,6 +600,21 @@ export default function EventFormPage({
   const [bibBoxCustomMode, setBibBoxCustomMode] = useState(false);
   const [bibStartFrom, setBibStartFrom] = useState<string>("1");
 
+  // ── Tamaño de bloque/lote de dorsales POR PESTAÑA (Dorsales y Cajas) ──
+  // Cada distancia (10K, 5K, caminata recreativa…) puede usar su PROPIO
+  // tamaño (10, 20, 100, 150, 200, 300 o el número libre que escriba el
+  // organizador); las pestañas sin tamaño propio heredan el tamaño general
+  // del evento (Event.bibBoxSize). La pestaña "General (sin distancia)"
+  // edita directamente el tamaño global.
+  const BIB_BLOCK_PRESETS = ["10", "20", "100", "150", "200", "300"];
+  const activeBibTab =
+    distances.find((d) => d.key === activeCatKey) || null; // null = General
+  const globalBibSize = parseInt(formData.bibBoxSize, 10) || 100;
+  const activeBibSize = activeBibTab
+    ? parseInt(activeBibTab.bibBlockSize, 10) || globalBibSize
+    : globalBibSize;
+  const activeBibSizeIsPreset = BIB_BLOCK_PRESETS.includes(String(activeBibSize));
+
   // ── Plantillas personalizadas guardadas (biblioteca reutilizable) ──
   // Se cargan una vez al montar; están disponibles para CUALQUIER evento o
   // distancia. Aplicarlas SOLO escribe la pestaña activa (aislamiento).
@@ -773,6 +790,7 @@ export default function EventFormPage({
         active: true,
         taken: 0,
         discapacidad: false,
+        bibBlockSize: "", // hereda el tamaño general del evento
       },
     ]);
     setActiveDistanceKey(key);
@@ -1213,7 +1231,10 @@ export default function EventFormPage({
       });
       return;
     }
-    const size = parseInt(formData.bibBoxSize, 10) || 100;
+    const bibTabOverride =
+      distances.find((d) => d.key === activeCatKey)?.bibBlockSize || "";
+    const size =
+      parseInt(bibTabOverride, 10) || parseInt(formData.bibBoxSize, 10) || 100;
     if (!Number.isFinite(size) || size < 1) {
       toast({
         title: "Tamaño de caja inválido",
@@ -1287,6 +1308,75 @@ export default function EventFormPage({
       title: "Dorsales asignados",
       description: `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guarda el evento para aplicarlos.`,
     });
+  };
+
+  /** Aplica el tamaño de bloque a la pestaña activa: pestaña → campo propio
+      (bibBlockSize); "General (sin distancia)" → tamaño global del evento. */
+  const applyBibBlockSize = (raw: string) => {
+    const value = String(raw).replace(/\D/g, "");
+    if (activeBibTab) {
+      const key = activeBibTab.key;
+      setDistances((prev) =>
+        prev.map((d) => (d.key === key ? { ...d, bibBlockSize: value } : d))
+      );
+      persistBibBlockSize(key, value);
+    } else {
+      updateField("bibBoxSize", value);
+    }
+  };
+
+  /**
+   * Guarda AL INSTANTE el tamaño de bloque de la pestaña en modo edición:
+   * reutiliza el upsert de distancias (mismo endpoint del guardado) — las
+   * filas con id se ACTUALIZAN conservando su ID y sin deleteIds no se borra
+   * nada. Si algo falla, el tamaño queda en el formulario y se aplica al
+   * guardar el evento.
+   */
+  const persistBibBlockSize = (tabKey: string, size: string) => {
+    if (!eventId) return; // evento nuevo: se guarda con el evento
+    const tab = distances.find((d) => d.key === tabKey);
+    if (!tab?.id) return; // pestaña aún sin ID en BD: se guarda con el evento
+    const rows = distances.map((d) => ({
+      id: d.id,
+      tempKey: d.key,
+      label: (d.label || "").trim(),
+      modalidad: (d.modalidad || "").trim(),
+      distanceKm: (d.km || "").trim() === "" ? null : parseFloat(d.km),
+      isRecreativa: d.isRecreativa,
+      maxParticipants: parseInt(d.maxParticipants, 10) || 0,
+      price: parseFloat(d.price) || 0,
+      priceBs: parseFloat(d.priceBs) || 0,
+      currency: d.currency || "",
+      active: d.active,
+      discapacidadEnabled: d.discapacidad === true,
+      bibBlockSize:
+        d.key === tabKey
+          ? parseInt(size, 10) || null
+          : parseInt(d.bibBlockSize, 10) || null,
+    }));
+    fetch(`/api/admin/events/${eventId}/distances`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ distances: rows }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error("save");
+        toast({
+          title: "Tamaño del bloque guardado",
+          description: `${tab.label || "Pestaña"}: bloques de ${
+            parseInt(size, 10) || "—"
+          } dorsales.`,
+        });
+      })
+      .catch(() => {
+        toast({
+          title: "Tamaño pendiente de guardar",
+          description: `El tamaño de ${
+            tab.label || "la pestaña"
+          } no se pudo guardar ahora; usa el botón Guardar para aplicarlo.`,
+          variant: "destructive",
+        });
+      });
   };
 
   const handleAddSpecialCategory = () => {
@@ -1521,6 +1611,8 @@ export default function EventFormPage({
         active: d.active,
         // Categoría Discapacidad habilitada en esta pestaña (Task B)
         discapacidadEnabled: d.discapacidad === true,
+        // Tamaño de bloque/lote de dorsales de la pestaña (null = hereda global)
+        bibBlockSize: parseInt(d.bibBlockSize, 10) || null,
       }));
 
       const payload = {
@@ -2790,21 +2882,22 @@ export default function EventFormPage({
               <div className="space-y-2 sm:w-72 shrink-0">
                 <Label className="flex items-center gap-1 text-sm font-semibold">
                   <Hash className="size-3.5" /> Dorsales y Cajas — tamaño de bloque
+                  {activeBibTab
+                    ? ` · ${activeBibTab.label || "pestaña"}`
+                    : " · General (todas)"}
                 </Label>
                 <Select
                   value={
-                    bibBoxCustomMode
+                    bibBoxCustomMode || !activeBibSizeIsPreset
                       ? "custom"
-                      : formData.bibBoxSize === "150"
-                        ? "150"
-                        : "100"
+                      : String(activeBibSize)
                   }
                   onValueChange={(v) => {
                     if (v === "custom") {
                       setBibBoxCustomMode(true);
                     } else {
                       setBibBoxCustomMode(false);
-                      updateField("bibBoxSize", v);
+                      applyBibBlockSize(v);
                     }
                   }}
                 >
@@ -2812,18 +2905,26 @@ export default function EventFormPage({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="10">Cajas de 10 (1–9, 10–19…)</SelectItem>
+                    <SelectItem value="20">Cajas de 20 (1–19, 20–39…)</SelectItem>
                     <SelectItem value="100">Cajas de 100 (1–99, 100–199…)</SelectItem>
                     <SelectItem value="150">Cajas de 150 (1–149, 150–299…)</SelectItem>
+                    <SelectItem value="200">Cajas de 200 (1–199, 200–399…)</SelectItem>
+                    <SelectItem value="300">Cajas de 300 (1–299, 300–599…)</SelectItem>
                     <SelectItem value="custom">Otro tamaño (número libre)…</SelectItem>
                   </SelectContent>
                 </Select>
-                {bibBoxCustomMode && (
+                {(bibBoxCustomMode || !activeBibSizeIsPreset) && (
                   <Input
                     type="number"
                     min="1"
-                    value={formData.bibBoxSize}
+                    value={
+                      activeBibTab
+                        ? activeBibTab.bibBlockSize
+                        : formData.bibBoxSize
+                    }
                     onChange={(e) =>
-                      updateField("bibBoxSize", e.target.value.replace(/\D/g, ""))
+                      applyBibBlockSize(e.target.value.replace(/\D/g, ""))
                     }
                     placeholder="Ej. 120"
                     className="h-9"
@@ -2851,7 +2952,7 @@ export default function EventFormPage({
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Reparte <strong>una caja completa por categoría</strong> en el orden actual de la tabla, sin partir cajas en varios rangos: la columna "Caja kit" siempre muestra una sola caja. La primera caja puede ser parcial si "Empezar en" no es el inicio de una caja. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."}
+              Reparte <strong>una caja completa por categoría</strong> en el orden actual de la tabla, sin partir cajas en varios rangos: la columna "Caja kit" siempre muestra una sola caja. La primera caja puede ser parcial si "Empezar en" no es el inicio de una caja. El tamaño de bloque es <strong>POR PESTAÑA</strong>: cada distancia (10K, 5K, caminata recreativa…) usa el suyo y las pestañas sin tamaño propio heredan el general. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."}
             </p>
           </div>
           </div>
@@ -3434,18 +3535,13 @@ export default function EventFormPage({
                 aria-label="Tabla de categorías — área con scroll: usa las barras lateral e inferior o las flechas del teclado para moverte"
                 className="vbr-scroll overflow-x-auto max-h-[70vh] overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-red-400/70"
               >
-                {/* Sugerencias de género para las filas (texto libre: el
-                    organizador puede escribir cualquier valor) */}
-                <datalist id="vbr-gender-options">
-                  <option value="M" />
-                  <option value="F" />
-                  <option value="MIXTO" />
-                </datalist>
+                {/* El Género es un Select con las 4 opciones (M/F/MIXTO/DUPLAS)
+                    en cada fila — ya no se necesita datalist de sugerencias. */}
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead className="text-xs w-14">Orden</TableHead>
-                      <TableHead className="text-xs">Nombre</TableHead>
+                      <TableHead className="text-xs w-56">Nombre</TableHead>
                       <TableHead className="text-xs w-28">Género</TableHead>
                       <TableHead className="text-xs w-20">Edad mín.</TableHead>
                       <TableHead className="text-xs w-20">Edad máx.</TableHead>
@@ -3521,21 +3617,19 @@ export default function EventFormPage({
                           </div>
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
                           <Input
                             value={cat.name}
                             onChange={(e) =>
                               handleUpdateCategory(idx, "name", e.target.value)
                             }
-                            className="h-8 text-sm max-w-full"
+                            className="h-8 text-sm w-full min-w-0"
                             title={cat.name}
-                            /* El ancho del input se adapta al texto real para que
-                               el nombre completo se lea SIEMPRE (sin recortes tipo
-                               "Élite Mas…"); las columnas de ancho fijo quedan al
-                               lado y la tabla hace scroll horizontal si hace falta. */
-                            style={{
-                              width: `${Math.max(14, cat.name.length + 3)}ch`,
-                            }}
+                            /* Ancho FIJO de la columna: el input NO se estira al
+                               escribir (antes crecía con cada tecla y desplazaba
+                               las columnas vecinas). El texto largo se desplaza
+                               dentro del propio campo (el title lo muestra
+                               completo) y las columnas NUNCA se mueven. */
                           />
                           {cat.isDiscapacidad && (
                             <Badge
@@ -3548,29 +3642,55 @@ export default function EventFormPage({
                           </div>
                         </TableCell>
                         <TableCell>
-                          {/* GÉNERO LIBRE (texto editable): M, F, MIXTO o el
-                              texto que el organizador escriba — sugerencias
-                              rápidas con datalist. El wizard público trata
-                              cualquier valor distinto de M/F como abierto. */}
-                          <Input
+                          {/* GÉNERO desplegable SIEMPRE con las 4 opciones:
+                              Masculino, Femenino, Mixto y Duplas — en cualquier
+                              distancia/categoría (10K, 5K, caminata…). Si la
+                              fila tenía un valor personalizado distinto se
+                              conserva como opción extra hasta cambiarlo.
+                              Elegir "Duplas" activa también la modalidad Dupla
+                              para que la combinación quede consistente. */}
+                          <Select
                             value={cat.gender}
-                            list="vbr-gender-options"
-                            onChange={(e) =>
-                              handleUpdateCategory(idx, "gender", e.target.value)
-                            }
-                            className={cn(
-                              "h-8 w-full text-xs font-semibold rounded-md border",
-                              cat.gender === "M"
-                                ? "bg-blue-50 text-blue-700 border-blue-200"
-                                : cat.gender === "F"
-                                  ? "bg-pink-50 text-pink-700 border-pink-200"
-                                  : cat.gender === "MIXTO"
-                                    ? "bg-purple-50 text-purple-700 border-purple-200"
-                                    : ""
-                            )}
-                            title="Escribe el género (M, F, MIXTO o el texto que necesites)"
-                            aria-label={`Género de ${cat.name || "categoría"}`}
-                          />
+                            onValueChange={(v) => {
+                              handleUpdateCategory(idx, "gender", v);
+                              if (v === "DUPLAS") {
+                                handleUpdateCategory(idx, "modality", "DUPLA");
+                              }
+                            }}
+                          >
+                            <SelectTrigger
+                              className={cn(
+                                "h-8 w-full text-xs font-semibold rounded-md border",
+                                cat.gender === "M"
+                                  ? "bg-blue-50 text-blue-700 border-blue-200"
+                                  : cat.gender === "F"
+                                    ? "bg-pink-50 text-pink-700 border-pink-200"
+                                    : cat.gender === "MIXTO"
+                                      ? "bg-purple-50 text-purple-700 border-purple-200"
+                                      : cat.gender === "DUPLAS"
+                                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                                        : ""
+                              )}
+                              title="Género de la categoría: Masculino, Femenino, Mixto o Duplas"
+                              aria-label={`Género de ${cat.name || "categoría"}`}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="M">Masculino</SelectItem>
+                              <SelectItem value="F">Femenino</SelectItem>
+                              <SelectItem value="MIXTO">Mixto</SelectItem>
+                              <SelectItem value="DUPLAS">Duplas</SelectItem>
+                              {cat.gender &&
+                                !["M", "F", "MIXTO", "DUPLAS"].includes(
+                                  cat.gender
+                                ) && (
+                                  <SelectItem value={cat.gender}>
+                                    Personalizado: {cat.gender}
+                                  </SelectItem>
+                                )}
+                            </SelectContent>
+                          </Select>
                         </TableCell>
                         <TableCell>
                           {/* EDAD MÍNIMA editable (antes era solo lectura:
@@ -3624,7 +3744,7 @@ export default function EventFormPage({
                             </SelectTrigger>
                             <SelectContent>
                               <SelectItem value="INDIVIDUAL">Individual</SelectItem>
-                              <SelectItem value="DUPLA">Dupla</SelectItem>
+                              <SelectItem value="DUPLA">Dupla (mixta o pareja)</SelectItem>
                             </SelectContent>
                           </Select>
                         </TableCell>
@@ -3688,7 +3808,18 @@ export default function EventFormPage({
                           {(() => {
                             const s = parseInt(cat.bibStart, 10);
                             const e = parseInt(cat.bibEnd, 10);
-                            const boxSize = parseInt(formData.bibBoxSize, 10) || 100;
+                            // Tamaño de bloque de LA PESTAÑA de la fila (cada
+                            // distancia usa el suyo); sin tamaño propio hereda
+                            // el tamaño general del evento.
+                            const boxSize =
+                              parseInt(
+                                distances.find(
+                                  (d) => d.key === (cat.distanceKey || "")
+                                )?.bibBlockSize || "",
+                                10
+                              ) ||
+                              parseInt(formData.bibBoxSize, 10) ||
+                              100;
                             const label =
                               Number.isFinite(s) && Number.isFinite(e)
                                 ? bibBoxesLabel(s, e, boxSize)

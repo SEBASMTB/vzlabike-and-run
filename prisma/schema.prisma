@@ -225,6 +225,15 @@ model EventDistance {
   // cuando la distancia elegida la tiene habilitada.
   discapacidadEnabled Boolean @default(false)
 
+  // --- Tamaño del bloque/lote de dorsales de ESTA pestaña ---
+  // Configurable por distancia/modalidad (10, 20, 100, 150, 200, 300 o el
+  // valor libre que escriba el organizador). "Asignar automáticamente" reparte
+  // bloques alineados a este tamaño entre las categorías de la pestaña, y la
+  // asignación automática al aprobar (bib-assignment) usa este tamaño para la
+  // etiqueta de caja de las inscripciones de la pestaña.
+  // null = hereda el tamaño global del evento (Event.bibBoxSize).
+  bibBlockSize Int?
+
   // --- Relaciones ---
   categories Category[]
 

@@ -98,6 +98,8 @@ export default async function EditarEventoPage({
         active: d.active,
         // Categoría Discapacidad habilitada en esta pestaña (Task B)
         discapacidadEnabled: d.discapacidadEnabled === true,
+        // Tamaño de bloque/lote de dorsales de la pestaña (null = hereda global)
+        bibBlockSize: (d as { bibBlockSize?: number | null }).bibBlockSize ?? null,
         sortOrder: d.sortOrder,
         taken: takenByDistance.get(d.id) || 0,
       }))}

@@ -265,6 +265,7 @@ CREATE TABLE IF NOT EXISTS "EventDistance" (
     "maxParticipants" INTEGER NOT NULL DEFAULT 0,
     "price" REAL NOT NULL DEFAULT 0,
     "priceBs" REAL NOT NULL DEFAULT 0,
+    "bibBlockSize" INTEGER,
     "sortOrder" INTEGER NOT NULL DEFAULT 0,
     "active" BOOLEAN NOT NULL DEFAULT 1,
     "discapacidadEnabled" BOOLEAN NOT NULL DEFAULT 0,
@@ -548,6 +549,10 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     active: 'BOOLEAN NOT NULL DEFAULT 1',
     // Categoría Discapacidad habilitada en ESTA pestaña (independiente por distancia)
     discapacidadEnabled: 'BOOLEAN NOT NULL DEFAULT 0',
+    // Tamaño del bloque/lote de dorsales de la pestaña (10/20/100/150/200/300
+    // o valor libre); NULL = hereda el tamaño global Event.bibBoxSize.
+    // ALTER TABLE la añade automáticamente a bases de datos antiguas.
+    bibBlockSize: 'INTEGER',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
   },

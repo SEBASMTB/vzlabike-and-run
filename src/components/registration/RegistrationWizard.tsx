@@ -140,6 +140,8 @@ interface RegCategory {
   distanceId?: string | null;
   /** Categoría Discapacidad de su pestaña (solo se asigna si el corredor la declara) */
   isDiscapacidad?: boolean;
+  /** Modalidad de la fila: 'INDIVIDUAL' | 'DUPLA' — rige el pool de duplas */
+  modality?: string;
 }
 
 /** Pestaña de distancia del evento (con cupos vivos y "agotada") */
@@ -923,13 +925,18 @@ export function RegistrationWizard({
   }, [categories, eventDistances, formData.distanceId, formData.discapacidad, event.price]);
 
   // ── Modalidad Dupla: SOLO categorías de dupla/pareja del evento ──
-  // El pool se filtra por NOMBRE ("Dupla", "Pareja") y la categoría la ELIGE
-  // el corredor del listado — nunca se ofrecen categorías individuales.
+  // El pool combina el NOMBRE ("Dupla", "Pareja") con la MODALIDAD marcada
+  // en la tabla (DUPLA — incluye "Dupla (mixta o pareja)"): la categoría la
+  // ELIGE el corredor del listado — nunca se ofrecen categorías individuales.
+  // En modo INDIVIDUAL se excluyen las categorías marcadas DUPLA: la
+  // modalidad de la fila decide la combinación según corresponda.
   const categoriesForDistance = useMemo(
     () =>
       duplaMode
-        ? baseCategoryPool.filter((c) => isDuplaCategoryName(c.name))
-        : baseCategoryPool,
+        ? baseCategoryPool.filter(
+            (c) => isDuplaCategoryName(c.name) || c.modality === "DUPLA"
+          )
+        : baseCategoryPool.filter((c) => c.modality !== "DUPLA"),
     [baseCategoryPool, duplaMode]
   );
 

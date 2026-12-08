@@ -245,6 +245,9 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     distanceId: c.distanceId ?? null,
     // Categoría Discapacidad de su pestaña (Task B)
     isDiscapacidad: c.isDiscapacidad === true,
+    // Modalidad de la fila (INDIVIDUAL | DUPLA) — rige la combinación con
+    // el pool de duplas del wizard
+    modality: c.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
   }));
 
   return (

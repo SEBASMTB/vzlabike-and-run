@@ -40,6 +40,31 @@ function firstFree(from: number, to: number, taken: Set<number>): number | null 
   return null;
 }
 
+/**
+ * Tamaño de caja EFECTIVO para la etiqueta "Caja X–Y": el del bloque/lote
+ * de la pestaña de distancia (EventDistance.bibBlockSize — configurable por
+ * distancia: 10/20/100/150/200/300 o valor libre) si lo tiene; si no, el
+ * tamaño global del evento (Event.bibBoxSize). Ante cualquier fallo se usa
+ * el fallback (comportamiento anterior) para nunca bloquear una aprobación.
+ */
+async function effectiveBoxSize(
+  distanceId: string | null | undefined,
+  fallback: number
+): Promise<number> {
+  if (distanceId) {
+    try {
+      const dist = await db.eventDistance.findUnique({
+        where: { id: distanceId },
+        select: { bibBlockSize: true },
+      });
+      if (dist?.bibBlockSize && dist.bibBlockSize > 0) return dist.bibBlockSize;
+    } catch {
+      // fallback abajo
+    }
+  }
+  return fallback;
+}
+
 export async function assignBibForRegistration(
   registrationId: string
 ): Promise<BibAssignmentResult> {
@@ -57,14 +82,27 @@ export async function assignBibForRegistration(
 
   // Ya tiene dorsal: solo asegurar su etiqueta de caja
   if (reg.bibNumber != null) {
-    const label =
-      reg.bibBoxLabel || bibBoxLabel(reg.bibNumber, event.bibBoxSize || 100);
-    if (!reg.bibBoxLabel) {
-      await db.registration.update({
-        where: { id: reg.id },
-        data: { bibBoxLabel: label },
-      });
+    if (reg.bibBoxLabel) {
+      return { bibNumber: reg.bibNumber, bibBoxLabel: reg.bibBoxLabel };
     }
+    let distId: string | null = null;
+    if (reg.categoryId) {
+      try {
+        const catRow = await db.category.findUnique({
+          where: { id: reg.categoryId },
+          select: { distanceId: true },
+        });
+        distId = catRow?.distanceId ?? null;
+      } catch {
+        // fallback abajo con el tamaño global
+      }
+    }
+    const size = await effectiveBoxSize(distId, event.bibBoxSize || 100);
+    const label = bibBoxLabel(reg.bibNumber, size);
+    await db.registration.update({
+      where: { id: reg.id },
+      data: { bibBoxLabel: label },
+    });
     return { bibNumber: reg.bibNumber, bibBoxLabel: label };
   }
 
@@ -73,14 +111,22 @@ export async function assignBibForRegistration(
     .findMany({ where: { eventId: reg.eventId } })
     .catch(() => []);
 
-  let myCategory: { id: string; name: string } | null = null;
+  let myCategory: {
+    id: string;
+    name: string;
+    distanceId: string | null;
+  } | null = null;
   let lotStart: number | null = null;
   let lotEnd: number | null = null;
 
   if (reg.categoryId) {
     const cat = eventCategories.find((c) => c.id === reg.categoryId) || null;
     if (cat) {
-      myCategory = { id: cat.id, name: cat.name };
+      myCategory = {
+        id: cat.id,
+        name: cat.name,
+        distanceId: cat.distanceId ?? null,
+      };
       if (
         cat.bibStart != null &&
         cat.bibEnd != null &&
@@ -122,6 +168,12 @@ export async function assignBibForRegistration(
   // Fallback global SOLO si el evento no tiene categorías (no hay orden definido)
   const maxBib = Math.max(event.maxParticipants || 500, lotEnd ?? 0, 100);
 
+  // Tamaño de caja EFECTIVO de la pestaña de la categoría (por distancia)
+  const boxSize = await effectiveBoxSize(
+    myCategory?.distanceId,
+    event.bibBoxSize || 100
+  );
+
   for (let attempt = 0; attempt < 3; attempt++) {
     let bib: number | null = null;
     if (lotStart != null && lotEnd != null) {
@@ -147,7 +199,7 @@ export async function assignBibForRegistration(
       };
     }
 
-    const label = bibBoxLabel(bib, event.bibBoxSize || 100);
+    const label = bibBoxLabel(bib, boxSize);
     try {
       await db.registration.update({
         where: { id: reg.id },

@@ -36,6 +36,21 @@ function normalizeGender(raw: string): string {
   return g || "M";
 }
 
+/**
+ * Dorsal LIMPIO para ChronoScore/IPICO: SIEMPRE entero positivo y SIN el
+ * signo # (ej. 496 en vez de "#496") — el importador del cronometraje
+ * rechaza valores con #. Si el valor guardado viniera con #, espacios o
+ * texto, se conserva solo la parte numérica; vacío/inválido → "".
+ */
+function cleanBibNumber(raw: unknown): number | string {
+  if (raw === null || raw === undefined || raw === "") return "";
+  const n =
+    typeof raw === "number"
+      ? Math.trunc(raw)
+      : parseInt(String(raw).replace(/[^0-9]/g, ""), 10);
+  return Number.isFinite(n) && n > 0 ? n : "";
+}
+
 export async function GET(request: NextRequest) {
   try {
     // SOLO ADMIN: exporta datos personales (teléfono, emergencia, etc.)
@@ -152,7 +167,8 @@ export async function GET(request: NextRequest) {
         : reg.dateOfBirth || "";
 
       const row = sheet.addRow([
-        reg.bibNumber || "",
+        // Bib SIEMPRE limpio (sin #) para el importador de ChronoScore
+        cleanBibNumber(reg.bibNumber),
         reg.chipCode || "",
         reg.runnerNombres || reg.firstName || "",
         reg.runnerApellidos || reg.lastName || "",
@@ -165,6 +181,8 @@ export async function GET(request: NextRequest) {
         reg.runnerEmergNombre || reg.emergencyContact || reg.emergName || "",
         reg.runnerEmergTelefono || reg.emergencyPhone || reg.emergPhone || "",
         reg.runnerGrupoSanguineo || "",
+        // Kit Box: la columna existía en el encabezado pero nunca se llenaba
+        reg.bibBoxLabel || "",
       ]);
 
       // Alternating row colors

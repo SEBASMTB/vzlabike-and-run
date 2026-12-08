@@ -33,6 +33,7 @@ interface EventEditPageProps {
     sortOrder?: number;
     taken?: number; // Inscripciones vivas de esta distancia
     discapacidadEnabled?: boolean; // Categoría Discapacidad activada (Task B)
+    bibBlockSize?: number | null; // Tamaño de bloque/lote de dorsales (null = hereda global)
   }>;
 }
 
@@ -125,6 +126,8 @@ export default function EventEditPage({
     taken: Number(d.taken || 0),
     // Categoría Discapacidad activada en esta pestaña (Task B)
     discapacidad: d.discapacidadEnabled === true,
+    // Tamaño de bloque/lote de dorsales de la pestaña ('' = hereda global)
+    bibBlockSize: d.bibBlockSize != null ? String(d.bibBlockSize) : "",
     categoryCount: (distances || []).length
       ? categories.filter((c) => c.distanceId === d.id).length
       : 0,

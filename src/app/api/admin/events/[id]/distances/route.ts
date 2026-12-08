@@ -22,7 +22,7 @@ import { validateDistancesPayload, computeTakenByDistance } from "@/lib/distance
  * Body: {
  *   distances: Array<{ id?, tempKey?, label, distanceKm?, isRecreativa?,
  *                      maxParticipants?, price?, priceBs?, active?, sortOrder?,
- *                      discapacidadEnabled? }>,
+ *                      discapacidadEnabled?, bibBlockSize? }>,
  *   deleteIds?: string[]
  * }
  * Respuesta: { distances: [{ id, tempKey, label, ... }], deleted: number,
@@ -123,6 +123,9 @@ export async function POST(
           priceBs: row.priceBs,
           active: row.active,
           currency: row.currency, // '' = hereda la moneda del evento
+          // Tamaño de bloque/lote de dorsales de la pestaña (null = hereda
+          // el tamaño global Event.bibBoxSize)
+          bibBlockSize: row.bibBlockSize,
           sortOrder: i,
         };
         const rawId = typeof raw.id === "string" ? raw.id : null;
@@ -192,6 +195,7 @@ function serializeDistance(d: {
   sortOrder: number;
   currency?: string | null;
   discapacidadEnabled?: boolean | null;
+  bibBlockSize?: number | null;
 }) {
   return {
     id: d.id,
@@ -208,5 +212,7 @@ function serializeDistance(d: {
     currency: d.currency || "", // '' = hereda la moneda del evento
     // Categoría Discapacidad habilitada en esta pestaña
     discapacidad: d.discapacidadEnabled === true,
+    // Tamaño de bloque/lote de dorsales de la pestaña (null = hereda global)
+    bibBlockSize: d.bibBlockSize ?? null,
   };
 }
