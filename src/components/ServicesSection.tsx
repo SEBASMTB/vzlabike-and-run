@@ -22,7 +22,8 @@ const timingServices = [
   {
     icon: Timer,
     title: "Cronometraje de Eventos",
-    description: "Sistema de cronometraje de alta precisión con tecnología RFID para resultados exactos.",
+    description:
+      "Sistema de cronometraje de alta precisión con tecnología RFID para resultados exactos, bajo los estándares de World Athletics (running) y World Triathlon (triatlón).",
   },
   {
     icon: BarChart3,
@@ -126,6 +127,27 @@ export function ServicesSection() {
               </Card>
             </motion.div>
           ))}
+        </motion.div>
+
+        {/* Aval y estándares de referencia por disciplina */}
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.5 }}
+          className="flex flex-wrap items-center justify-center gap-3 mb-16 -mt-6"
+        >
+          <span className="text-sm text-muted-foreground mr-1">
+            Cronometraje con aval y estándares de referencia:
+          </span>
+          <span className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-semibold text-foreground shadow-sm">
+            <span className="w-2 h-2 rounded-full bg-red-500" />
+            World Athletics — Running
+          </span>
+          <span className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-semibold text-foreground shadow-sm">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            World Triathlon — Triatlón
+          </span>
         </motion.div>
 
         {/* Equipment & Products */}
