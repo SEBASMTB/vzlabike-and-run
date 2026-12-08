@@ -246,7 +246,7 @@ interface RegistrationWizardProps {
 // Constants
 // ============================================================
 
-/** Flujo Hipereventos: 3 pasos claros y secuenciales */
+/** Flujo de inscripción VBRWorks: 3 pasos claros y secuenciales */
 const STEPS: { id: number; label: string; shortLabel: string; icon: LucideIcon }[] = [
   { id: 1, label: "Datos del Corredor", shortLabel: "Datos", icon: User },
   { id: 2, label: "Categoría y Talla", shortLabel: "Categoría", icon: Trophy },

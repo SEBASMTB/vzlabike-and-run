@@ -192,19 +192,55 @@ export function Footer() {
         </div>
       </div>
 
-      {/* Bottom bar */}
+      {/* Bottom bar — enlaces rápidos, legales y volver al inicio */}
       <div className="border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-white/40 text-sm text-center sm:text-left">
-            © 2024 VzlaBike and Run®. Todos los derechos reservados.
+            © {new Date().getFullYear()} VzlaBike and Run®. Todos los derechos reservados.
           </p>
-          <button
-            onClick={scrollToTop}
-            className="w-10 h-10 gradient-primary rounded-lg flex items-center justify-center text-white hover:opacity-90 transition-opacity"
-            aria-label="Volver arriba"
-          >
-            <ArrowUp className="size-5" />
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+            <a
+              href="/terminos"
+              onClick={(e) => {
+                e.preventDefault();
+                router.push("/terminos");
+              }}
+              className="text-white/40 hover:text-red-400 text-sm transition-colors"
+            >
+              Términos de Servicio
+            </a>
+            <a
+              href="/privacidad"
+              onClick={(e) => {
+                e.preventDefault();
+                router.push("/privacidad");
+              }}
+              className="text-white/40 hover:text-red-400 text-sm transition-colors"
+            >
+              Política de Privacidad
+            </a>
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                if (isHomePage) {
+                  scrollToTop();
+                } else {
+                  router.push("/");
+                }
+              }}
+              className="text-white/40 hover:text-red-400 text-sm transition-colors"
+            >
+              Volver al inicio
+            </a>
+            <button
+              onClick={scrollToTop}
+              className="w-10 h-10 gradient-primary rounded-lg flex items-center justify-center text-white hover:opacity-90 transition-opacity"
+              aria-label="Volver arriba"
+            >
+              <ArrowUp className="size-5" />
+            </button>
+          </div>
         </div>
       </div>
     </footer>
