@@ -642,6 +642,46 @@ export default function EventFormPage({
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [orderSaving, setOrderSaving] = useState(false);
+  // Auto-scroll del contenedor de la tabla durante el DRAG: con la tabla más
+  // alta que max-h-[70vh], arrastrar una fila hacia un hueco fuera del área
+  // visible exige desplazar el scroll sin soltar. El navegador no lo hace
+  // fiable por sí solo, así que mientras hay una fila agarrada seguimos al
+  // puntero (dragover global) y acercamos el borde superior/inferior del
+  // contenedor con un bucle rAF. Solo corre durante el drag.
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (dragIndex === null) return;
+    let raf = 0;
+    let lastClientY: number | null = null;
+    const onDragOver = (e: DragEvent) => {
+      lastClientY = e.clientY;
+    };
+    const tick = () => {
+      const el = tableScrollRef.current;
+      if (el && lastClientY != null) {
+        const rect = el.getBoundingClientRect();
+        const EDGE = 48;
+        if (lastClientY < rect.top + EDGE) {
+          el.scrollTop -= Math.max(
+            2,
+            Math.ceil((rect.top + EDGE - lastClientY) / 4)
+          );
+        } else if (lastClientY > rect.bottom - EDGE) {
+          el.scrollTop += Math.max(
+            2,
+            Math.ceil((lastClientY - (rect.bottom - EDGE)) / 4)
+          );
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    document.addEventListener("dragover", onDragOver);
+    raf = requestAnimationFrame(tick);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      cancelAnimationFrame(raf);
+    };
+  }, [dragIndex]);
   // Asignación automática de dorsales UNIFICADA (bloques limpios): el
   // TAMAÑO DE CAJA de entrega (100 → 1–99, 100–199…; 150 → 1–149,
   // 150–299…) ES el tamaño del bloque de cada categoría, el dorsal inicial
@@ -1647,13 +1687,20 @@ export default function EventFormPage({
     // Índices completos de las filas de la pestaña activa (en orden actual)
     const fullIdxs = [...visibleToFullIndex];
     const [movedFull] = fullIdxs.splice(fromVisible, 1);
-    fullIdxs.splice(toVisible, 0, movedFull);
+    fullIdxs.splice(toVisible, 0, movedFull); // secuencia en el NUEVO orden visible
     // Reescribe las POSICIONES del subconjunto en el array completo:
-    // las filas de otras pestañas conservan su lugar exacto
+    // las filas de otras pestañas conservan su lugar exacto.
+    // Los SLOTS son los índices ASCENDENTES que esta pestaña ocupa en el
+    // array completo (visibleToFullIndex es ascendente por construcción) y
+    // las filas se leen del array ORIGINAL en el NUEVO orden. Antes se usaba
+    // la secuencia permutada para leer Y para escribir — una permutación
+    // autoinversa que devolvía cada fila a su sitio: por eso las flechas y
+    // el drag no movían nada.
+    const slots = visibleToFullIndex;
     const next = [...categories];
-    const orderedRows = fullIdxs.map((fi) => next[fi]);
-    fullIdxs.forEach((fi, j) => {
-      next[fi] = orderedRows[j];
+    const orderedRows = fullIdxs.map((fi) => categories[fi]);
+    slots.forEach((slot, j) => {
+      next[slot] = orderedRows[j];
     });
     setCategories(next);
     // Persistencia inmediata del nuevo orden (modo edición)
@@ -3650,6 +3697,7 @@ export default function EventFormPage({
                   con scroll que reciben foco. max-h-[70vh] muestra la mayor parte de
                   la tabla sin cortar la página. */}
               <div
+                ref={tableScrollRef}
                 tabIndex={0}
                 role="region"
                 aria-label="Tabla de categorías — área con scroll: usa las barras lateral e inferior o las flechas del teclado para moverte"
