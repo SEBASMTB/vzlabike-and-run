@@ -78,6 +78,8 @@ export default async function EditarEventoPage({
         price: cat.price,
         bibStart: cat.bibStart,
         bibEnd: cat.bibEnd,
+        // Caja de retiro ELEGIDA manualmente (ordinal; null = sin elegir)
+        kitCaja: cat.kitCaja,
         // Modalidad de la fila (individual/dupla) — sin esto, editar el evento
         // reescribiría las categorías DUPLA a INDIVIDUAL al guardar
         modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",

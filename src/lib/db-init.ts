@@ -502,6 +502,13 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
   EventDistance: {
     bibBlockSize: 'INTEGER',
   },
+  // Caja física de retiro del kit ELEGIDA MANUALMENTE por el organizador en
+  // el generador (ordinal libre: Caja 1, Caja 2…). null = sin elegir: la caja
+  // se sugiere por los números al aprobar, igual que siempre. Los
+  // generadores/plantillas nunca la pre-llenan y el sistema no la reescribe.
+  Category: {
+    kitCaja: 'INTEGER',
+  },
 };
 
 // ── Retry helper with exponential backoff ──────────────────────────────────

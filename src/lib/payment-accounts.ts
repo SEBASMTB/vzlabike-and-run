@@ -98,3 +98,20 @@ export function bibBoxLabel(bib: number, boxSize: number): string {
   const end = start === 1 ? size - 1 : start + size - 1;
   return `Caja ${start}–${end}`;
 }
+
+/**
+ * Etiqueta de la caja de retiro del kit para un dorsal de una categoría:
+ * si el organizador ELIJIÓ la caja manualmente en el generador (kitCaja,
+ * ordinal libre: Caja 1, Caja 2…), esa elección MANDA en todo el flujo
+ * (aprobaciones, panel, correos al corredor). Si no la eligió (null), se
+ * conserva el comportamiento de siempre: la caja sugerida por los números
+ * según el tamaño de bloque — nunca se amarra una caja por su cuenta.
+ */
+export function bibBoxLabelFor(
+  kitCaja: number | null | undefined,
+  bib: number,
+  boxSize: number
+): string {
+  if (kitCaja != null && kitCaja > 0) return `Caja ${kitCaja}`;
+  return bibBoxLabel(bib, boxSize);
+}

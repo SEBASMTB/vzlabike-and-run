@@ -30,6 +30,11 @@ import { requireAuth } from "@/lib/auth";
  *     // Cada categoría usa su PROPIO tramo correlativo bibStart–bibEnd (el
  *     // motor toma el primer número libre dentro del tramo al aprobar);
  *     // tramos consecutivos pueden compartir la misma caja física de entrega.
+ *     kitCaja?: number | null;   // Caja de retiro del kit ELEGIDA MANUALMENTE
+ *                                // por el organizador (ordinal libre: Caja 1,
+ *                                // Caja 2…). null = sin elegir; los generadores
+ *                                // y plantillas NUNCA la pre-llenan y el sistema
+ *                                // no la deriva ni la reescribe por su cuenta.
  *     orden?: number;            // Orden manual (visual) → sortOrder
  *     isDiscapacidad?: boolean;  // Categoría Discapacidad de la pestaña (Task B)
  *     modality?: string;         // Modalidad de la fila: INDIVIDUAL | DUPLA
@@ -128,6 +133,13 @@ export async function POST(
           price: cat.price ?? event.price ?? 0,
           bibStart: cleanBib(cat.bibStart),
           bibEnd: cleanBib(cat.bibEnd),
+          // Caja de retiro ELEGIDA manualmente (ordinal libre). Si el campo no
+          // viene (cliente antiguo con JS en caché) se conserva el valor de la
+          // fila — un guardado no debe borrar la caja elegida por error.
+          kitCaja:
+            cat.kitCaja === undefined
+              ? matchById?.kitCaja ?? match?.kitCaja ?? null
+              : cleanBib(cat.kitCaja),
           // Modalidad (individual/dupla): se acepta el valor del panel; si el
           // campo no viene (cliente antiguo) se conserva el de la fila.
           modality:

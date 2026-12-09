@@ -18,7 +18,7 @@ import { requireAuth } from "@/lib/auth";
  * array conservan su orden relativo al final (desempate estable).
  *
  * OPCIÓN ADITIVA (2026-12-02) — asignación automática de lotes de dorsales:
- * Body puede incluir `lots?: Array<{ id: string; bibStart: number; bibEnd: number }>.
+ * Body puede incluir `lots?: Array<{ id: string; bibStart: number; bibEnd: number; kitCaja?: number | null }>.
  * Si viene, en la MISMA transacción del orden se actualiza SOLO bibStart/bibEnd
  * de cada categoría POR SU ID (validando: pertenecen al evento, enteros ≥ 1 y
  * bibEnd ≥ bibStart). Las entradas inválidas se ignoran. Las llamadas antiguas
@@ -85,7 +85,12 @@ export async function POST(
     const lotOps: ReturnType<typeof db.category.update>[] = [];
     if (Array.isArray(lotsRaw)) {
       for (const raw of lotsRaw) {
-        const lot = raw as { id?: unknown; bibStart?: unknown; bibEnd?: unknown };
+        const lot = raw as {
+          id?: unknown;
+          bibStart?: unknown;
+          bibEnd?: unknown;
+          kitCaja?: unknown;
+        };
         const cid = lot?.id;
         const s = cleanLotNumber(lot?.bibStart);
         const e = cleanLotNumber(lot?.bibEnd);
@@ -96,10 +101,20 @@ export async function POST(
           e != null &&
           e >= s
         ) {
+          // kitCaja OPCIONAL dentro del mismo update atómico: la caja de
+          // retiro ELEGIDA por el organizador (ordinal libre) viaja con el
+          // lote — solo se toca si la entrada la trae explícitamente.
+          // Mismas garantías: ID propio del evento y entero ≥ 1 o null.
+          const hasKit = lot.kitCaja !== undefined;
+          const k = hasKit ? cleanLotNumber(lot.kitCaja) : null;
           lotOps.push(
             db.category.update({
               where: { id: cid },
-              data: { bibStart: s, bibEnd: e },
+              data: {
+                bibStart: s,
+                bibEnd: e,
+                ...(hasKit ? { kitCaja: k } : {}),
+              },
             })
           );
         }

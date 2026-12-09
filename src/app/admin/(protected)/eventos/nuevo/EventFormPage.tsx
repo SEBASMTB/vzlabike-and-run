@@ -136,6 +136,15 @@ interface CategoryRow {
   bibStart: string; // Lote de dorsales: inicio (vacío = sin lote)
   bibEnd: string;   // Lote de dorsales: fin
   /**
+   * Caja física de retiro del kit ELEGIDA MANUALMENTE por el organizador
+   * (ordinal libre: "1" = Caja 1, "2" = Caja 2…; "" = sin elegir). El sistema
+   * NUNCA la reescribe ni la amarra: los generadores (5/10 años) y plantillas
+   * la dejan vacía, y la caja sugerida por los números es solo una sugerencia
+   * en el tooltip. Guardada en Category.kitCaja y respetada en aprobaciones,
+   * mapas y correos al corredor.
+   */
+  kitCaja?: string;
+  /**
    * Pestaña de distancia a la que pertenece (módulo de distancias).
    * "" = categoría general del evento (modo clásico sin distancias).
    * En modo edición usa el ID REAL de la distancia; al crear usa la key
@@ -729,6 +738,7 @@ export default function EventFormPage({
       start: number;
       end: number;
       distanceKey: string;
+      kitCaja: number | null; // caja ELEGIDA por el organizador (null = sugerida)
     }
     const blocks: BibBlock[] = [];
     for (const c of categories) {
@@ -740,6 +750,12 @@ export default function EventFormPage({
         start: s,
         end: e,
         distanceKey: c.distanceKey || "",
+        // La caja elegida manualmente viaja al mapa — manda sobre la derivada
+        kitCaja:
+          Number.isFinite(parseInt(c.kitCaja || "", 10)) &&
+          parseInt(c.kitCaja || "", 10) > 0
+            ? parseInt(c.kitCaja || "", 10)
+            : null,
       });
     }
     return blocks.sort((a, b) => a.start - b.start);
@@ -1405,6 +1421,15 @@ export default function EventFormPage({
       ...cat,
       bibStart: String(blocks[i].start),
       bibEnd: String(blocks[i].end),
+      // Herramienta EXPLÍCITA "Dorsales y Cajas" (no es generador ni
+      // plantilla): cada bloque nace alineado a UNA caja física, así que
+      // también fija la caja elegida (ordinal) de esa fila. El organizador
+      // puede cambiarla después a mano en la columna Caja kit.
+      kitCaja: String(
+        blocks[i].start < size
+          ? 1
+          : Math.floor(blocks[i].start / size) + 1
+      ),
     }));
     const lastBib = blocks[blocks.length - 1].end;
 
@@ -1435,6 +1460,8 @@ export default function EventFormPage({
                 id: c.id as string,
                 bibStart: parseInt(c.bibStart, 10),
                 bibEnd: parseInt(c.bibEnd, 10),
+                // La caja elegida viaja con el lote en la misma transacción
+                kitCaja: c.kitCaja ? parseInt(c.kitCaja, 10) : null,
               })),
             }),
           }
@@ -1604,6 +1631,9 @@ export default function EventFormPage({
       name: `${src.name} (copia)`,
       bibStart: "",
       bibEnd: "",
+      // La caja de retiro NO se copia: el clon es un lote nuevo sin dorsales
+      // ni caja — el organizador elige la suya manualmente
+      kitCaja: "",
     };
     setCategories((prev) => {
       const next = [...prev];
@@ -1967,6 +1997,13 @@ export default function EventFormPage({
                 price: parseFloat(cat.price) || 0,
                 bibStart: cat.bibStart ? parseInt(cat.bibStart) : null,
                 bibEnd: cat.bibEnd ? parseInt(cat.bibEnd) : null,
+                // Caja de retiro ELEGIDA manualmente (ordinal libre; 0/vacío
+                // = sin elegir → el servidor conserva o pone null). El sistema
+                // nunca la pre-llena: generadores/plantillas la dejan vacía.
+                kitCaja:
+                  cat.kitCaja && parseInt(cat.kitCaja) > 0
+                    ? parseInt(cat.kitCaja)
+                    : null,
                 orden: idx, // orden manual (visual) persistido en sortOrder
                 // Modalidad de la fila (individual/dupla) — editable libremente
                 modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
@@ -3728,7 +3765,7 @@ export default function EventFormPage({
                       <TableHead className="text-xs w-16 whitespace-nowrap">Precio</TableHead>
                       <TableHead className="text-xs w-20 whitespace-nowrap" title="Dorsal inicial del tramo de esta categoría">Desde</TableHead>
                       <TableHead className="text-xs w-20 whitespace-nowrap" title="Dorsal final del tramo de esta categoría">Hasta</TableHead>
-                      <TableHead className="text-xs w-22 whitespace-nowrap">Caja kit</TableHead>
+                      <TableHead className="text-xs w-22 whitespace-nowrap" title="Caja de retiro del kit — ELEGIDA MANUALMENTE por ti (Caja 1, Caja 2…). Sin elección, al aprobar se sugiere la caja por el tamaño de bloque. Los generadores 5/10 años y las plantillas no la pre-llenan">Caja kit</TableHead>
                       <TableHead className="text-xs w-[130px]"></TableHead>
                     </TableRow>
                   </TableHeader>
@@ -3980,11 +4017,16 @@ export default function EventFormPage({
                           />
                         </TableCell>
                         <TableCell>
-                          {/* CAJA DE 100 NÚMEROS (entrega de kits): qué caja
-                              física cubre el lote de esta categoría — mismo
-                              criterio que el dorsal impreso al aprobar. Varios
-                              tramos consecutivos (1–30, 31–50…) comparten la
-                              misma caja sin ningún problema. */}
+                          {/* CAJA DE RETIRO DEL KIT — ELEGIDA MANUALMENTE:
+                              el organizador escoge libremente en qué caja va
+                              el lote (Caja 1, Caja 2, Caja 3…) y el sistema
+                              NUNCA la reescribe ni la amarra. El rango entre
+                              paréntesis es solo la referencia numérica de la
+                              convención del tamaño de caja (100 → Caja 1 =
+                              1–99, Caja 2 = 100–199…) para orientar; escribir
+                              Desde/Hasta NO cambia la caja elegida. Los
+                              generadores 5/10 años y las plantillas dejan la
+                              caja VACÍA (sin encadenamiento automático). */}
                           {(() => {
                             const s = parseInt(cat.bibStart, 10);
                             const e = parseInt(cat.bibEnd, 10);
@@ -4000,16 +4042,75 @@ export default function EventFormPage({
                               ) ||
                               parseInt(formData.bibBoxSize, 10) ||
                               100;
-                            const label =
-                              Number.isFinite(s) && Number.isFinite(e)
-                                ? bibBoxesLabel(s, e, boxSize)
-                                : null;
-                            return label ? (
-                              <span className="text-[11px] font-medium text-orange-700 bg-orange-50 border border-orange-200 rounded px-1.5 py-0.5 whitespace-nowrap">
-                                {label}
-                              </span>
-                            ) : (
-                              <span className="text-[11px] text-muted-foreground">—</span>
+                            const hasTramo =
+                              Number.isFinite(s) && Number.isFinite(e) && s >= 1 && e >= s;
+                            // Caja sugerida por los números (SOLO sugerencia —
+                            // vive en el tooltip, jamás se escribe sola)
+                            const sugerida = hasTramo
+                              ? s < boxSize
+                                ? 1
+                                : Math.floor(s / boxSize) + 1
+                              : null;
+                            // Rango numérico de cada caja (referencia en las opciones)
+                            const cajaRange = (n: number): string => {
+                              const st = n === 1 ? 1 : (n - 1) * boxSize;
+                              const en = n === 1 ? boxSize - 1 : n * boxSize - 1;
+                              return `${st}–${en}`;
+                            };
+                            // Opciones: cubre lo escrito en la tabla y lo ya
+                            // elegido, con un piso de 12 cajas para elegir libre
+                            const maxEnd = Math.max(
+                              0,
+                              ...visibleCategories.map((c) =>
+                                parseInt(c.bibEnd, 10) || 0
+                              )
+                            );
+                            const kitCajaNum = parseInt(cat.kitCaja || "", 10);
+                            const cajaCount = Math.max(
+                              12,
+                              maxEnd > 0 ? Math.ceil(maxEnd / boxSize) + 2 : 12,
+                              Number.isFinite(kitCajaNum) && kitCajaNum > 0
+                                ? kitCajaNum
+                                : 0
+                            );
+                            return (
+                              <Select
+                                value={cat.kitCaja || "0"}
+                                onValueChange={(v) =>
+                                  handleUpdateCategory(
+                                    idx,
+                                    "kitCaja",
+                                    v === "0" ? "" : v
+                                  )
+                                }
+                              >
+                                <SelectTrigger
+                                  className="h-8 w-full px-2 text-xs rounded-md border bg-slate-50 text-slate-700 border-slate-200"
+                                  title={
+                                    sugerida
+                                      ? `Caja de retiro del kit — ELEGIDA POR TI (sin amarre del sistema). Sugerida por tus números ${s}–${e}: Caja ${sugerida} (${cajaRange(sugerida)})`
+                                      : "Caja de retiro del kit — ELEGIDA POR TI. Puedes elegir Caja 1, 2, 3… libremente; escribir Desde / Hasta no la cambia."
+                                  }
+                                  aria-label={`Caja de retiro del kit de ${cat.name || "categoría"}`}
+                                >
+                                  {cat.kitCaja
+                                    ? `Caja ${cat.kitCaja}`
+                                    : "Sin caja"}
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="0">
+                                    Sin caja (sugerida al aprobar)
+                                  </SelectItem>
+                                  {Array.from(
+                                    { length: cajaCount },
+                                    (_, i) => i + 1
+                                  ).map((n) => (
+                                    <SelectItem key={n} value={String(n)}>
+                                      {`Caja ${n} (${cajaRange(n)})`}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
                             );
                           })()}
                         </TableCell>
@@ -4177,11 +4278,15 @@ export default function EventFormPage({
                     const assigned = used - reservedCount;
                     const free = size - used;
                     const pct = size > 0 ? Math.round((used / size) * 100) : 0;
-                    const boxLabel = bibBoxesLabel(
-                      b.start,
-                      b.end,
-                      bibBlockBoxSize(b.distanceKey)
-                    );
+                    // La caja ELEGIDA manualmente manda en el mapa; sin
+                    // elección, la sugerida por la convención del tamaño
+                    const boxLabel = b.kitCaja
+                      ? `Caja ${b.kitCaja}`
+                      : bibBoxesLabel(
+                          b.start,
+                          b.end,
+                          bibBlockBoxSize(b.distanceKey)
+                        );
                     return (
                       <div
                         key={`${b.label || "solo"}-${b.start}-${b.end}`}

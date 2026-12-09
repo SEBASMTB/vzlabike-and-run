@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { bibBoxLabel } from "@/lib/payment-accounts";
+import { bibBoxLabelFor } from "@/lib/payment-accounts";
 import {
   computeOrderedLotRanges,
   RESERVA_PRESENCIAL,
@@ -93,19 +93,22 @@ export async function assignBibForRegistration(
       return { bibNumber: reg.bibNumber, bibBoxLabel: reg.bibBoxLabel };
     }
     let distId: string | null = null;
+    let catKitCaja: number | null | undefined = null;
     if (reg.categoryId) {
       try {
         const catRow = await db.category.findUnique({
           where: { id: reg.categoryId },
-          select: { distanceId: true },
+          select: { distanceId: true, kitCaja: true },
         });
         distId = catRow?.distanceId ?? null;
+        // La caja ELEGIDA por el organizador manda sobre la derivada
+        catKitCaja = catRow?.kitCaja ?? null;
       } catch {
         // fallback abajo con el tamaño global
       }
     }
     const size = await effectiveBoxSize(distId, event.bibBoxSize || 100);
-    const label = bibBoxLabel(reg.bibNumber, size);
+    const label = bibBoxLabelFor(catKitCaja, reg.bibNumber, size);
     await db.registration.update({
       where: { id: reg.id },
       data: { bibBoxLabel: label },
@@ -122,6 +125,7 @@ export async function assignBibForRegistration(
     id: string;
     name: string;
     distanceId: string | null;
+    kitCaja: number | null;
   } | null = null;
   let lotStart: number | null = null;
   let lotEnd: number | null = null;
@@ -133,6 +137,9 @@ export async function assignBibForRegistration(
         id: cat.id,
         name: cat.name,
         distanceId: cat.distanceId ?? null,
+        // Caja ELEGIDA manualmente en el generador (ordinal libre) — viaja
+        // hasta la etiqueta que recibe el corredor en el correo
+        kitCaja: cat.kitCaja ?? null,
       };
       // TRAMO CORRELATIVO PROPIO de la categoría (Desde–Hasta configurado en
       // el generador): el dorsal sale del primer número libre DENTRO de este
@@ -210,7 +217,9 @@ export async function assignBibForRegistration(
       };
     }
 
-    const label = bibBoxLabel(bib, boxSize);
+    // La caja ELEGIDA por el organizador para esta categoría manda sobre la
+    // derivada por tamaño de bloque (kitCaja null → comportamiento de siempre)
+    const label = bibBoxLabelFor(myCategory?.kitCaja, bib, boxSize);
     try {
       await db.registration.update({
         where: { id: reg.id },

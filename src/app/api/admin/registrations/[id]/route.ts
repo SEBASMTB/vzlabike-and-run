@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration, releaseBib } from "@/lib/bib-assignment";
-import { bibBoxLabel } from "@/lib/payment-accounts";
+import { bibBoxLabelFor } from "@/lib/payment-accounts";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
 import { reglamentoPdfUrlFor } from "@/lib/reglamento";
@@ -313,8 +313,24 @@ export async function PATCH(
             select: { bibBoxSize: true },
           });
         } catch {}
+        // La caja ELEGIDA en el generador para la categoría del corredor manda
+        // sobre la derivada por tamaño de bloque (kitCaja null → como siempre)
+        let manualKitCaja: number | null | undefined = null;
+        if (existing.categoryId) {
+          try {
+            const catRow = await db.category.findUnique({
+              where: { id: existing.categoryId },
+              select: { kitCaja: true },
+            });
+            manualKitCaja = catRow?.kitCaja ?? null;
+          } catch {}
+        }
         data.bibNumber = rounded;
-        data.bibBoxLabel = bibBoxLabel(rounded, event?.bibBoxSize || 100);
+        data.bibBoxLabel = bibBoxLabelFor(
+          manualKitCaja,
+          rounded,
+          event?.bibBoxSize || 100
+        );
       } else {
         data.bibNumber = null;
         data.bibBoxLabel = "";
