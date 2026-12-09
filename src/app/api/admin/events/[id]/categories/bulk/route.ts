@@ -27,9 +27,9 @@ import { requireAuth } from "@/lib/auth";
  *     price?: number;
  *     bibStart?: number | null;  // Lote de dorsales: inicio (opcional)
  *     bibEnd?: number | null;    // Lote de dorsales: fin (opcional)
- *     bibSharedKey?: string | null; // Clave del BLOQUE COMPARTIDO: varias
- *                         // categorías con la misma clave comparten ese lote
- *                         // (primer número libre del rango del grupo al aprobar)
+ *     // Cada categoría usa su PROPIO tramo correlativo bibStart–bibEnd (el
+ *     // motor toma el primer número libre dentro del tramo al aprobar);
+ *     // tramos consecutivos pueden compartir la misma caja física de entrega.
  *     orden?: number;            // Orden manual (visual) → sortOrder
  *     isDiscapacidad?: boolean;  // Categoría Discapacidad de la pestaña (Task B)
  *     modality?: string;         // Modalidad de la fila: INDIVIDUAL | DUPLA
@@ -128,16 +128,6 @@ export async function POST(
           price: cat.price ?? event.price ?? 0,
           bibStart: cleanBib(cat.bibStart),
           bibEnd: cleanBib(cat.bibEnd),
-          // Clave del bloque compartido: texto no vacío → grupo; vacío → null
-          // (lote exclusivo). Si el campo NO viene (cliente antiguo en caché)
-          // se conserva la clave existente de la fila — un guardado no debe
-          // desagrupar categorías por error.
-          bibSharedKey:
-            cat.bibSharedKey === undefined
-              ? (match?.bibSharedKey ?? null)
-              : typeof cat.bibSharedKey === "string" && cat.bibSharedKey.trim()
-                ? cat.bibSharedKey.trim()
-                : null,
           // Modalidad (individual/dupla): se acepta el valor del panel; si el
           // campo no viene (cliente antiguo) se conserva el de la fila.
           modality:

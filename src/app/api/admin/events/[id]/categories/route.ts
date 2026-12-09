@@ -106,7 +106,7 @@ export async function PUT(
 
     const { id: eventId } = await params;
     const body = await request.json();
-    const { categoryId, name, gender, minAge, maxAge, distanceKm, price, bibStart, bibEnd, bibSharedKey } = body;
+    const { categoryId, name, gender, minAge, maxAge, distanceKm, price, bibStart, bibEnd } = body;
 
     if (!categoryId) {
       return NextResponse.json(
@@ -133,13 +133,6 @@ export async function PUT(
       data.bibEnd =
         bibEnd != null && Number.isFinite(Number(bibEnd)) && Number(bibEnd) > 0
           ? Math.round(Number(bibEnd))
-          : null;
-    // Clave del bloque compartido: texto no vacío → grupo; vacío → null
-    // (lote exclusivo de esta categoría). undefined = no tocar.
-    if (bibSharedKey !== undefined)
-      data.bibSharedKey =
-        typeof bibSharedKey === "string" && bibSharedKey.trim()
-          ? bibSharedKey.trim()
           : null;
 
     await db.category.updateMany({

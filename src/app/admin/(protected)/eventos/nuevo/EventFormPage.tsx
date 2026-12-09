@@ -136,14 +136,6 @@ interface CategoryRow {
   bibStart: string; // Lote de dorsales: inicio (vacío = sin lote)
   bibEnd: string;   // Lote de dorsales: fin
   /**
-   * Clave del BLOQUE COMPARTIDO: las filas con la MISMA clave comparten el
-   * mismo lote de dorsales (el rango bibStart–bibEnd del grupo — se propaga
-   * en vivo al editar cualquier fila del grupo — y la numeración se reparte
-   * entre todas por orden de aprobación: primer número libre del bloque).
-   * Vacío = lote exclusivo de esta categoría (sin compartir).
-   */
-  bibSharedKey?: string;
-  /**
    * Pestaña de distancia a la que pertenece (módulo de distancias).
    * "" = categoría general del evento (modo clásico sin distancias).
    * En modo edición usa el ID REAL de la distancia; al crear usa la key
@@ -300,20 +292,13 @@ const defaultFormData: EventFormData = {
 };
 
 /**
- * Clave normalizada del bloque compartido de una fila ("" = sin grupo).
- * La comparación es mayúsculas/trimeada para que "General" y "general "
- * sean el mismo grupo.
- */
-function bibGroupKeyOf(cat: CategoryRow): string {
-  return (cat.bibSharedKey || "").trim().toUpperCase();
-}
-
-/**
- * Valida que los lotes de dorsales sean rangos válidos y que bloques
- * DISTINTOS no se solapen. Las filas con la MISMA clave compartida son UN
- * bloque (se permite que compartan el rango — es el propósito del grupo) y
- * se comprueban contra los demás con su rango unificado. Devuelve null si
- * todo está bien, o el mensaje de error.
+ * Valida que los lotes de dorsales sean rangos válidos y que los TRAMOS
+ * correlativos de categorías DISTINTAS no pisen los mismos números (cada
+ * categoría necesita su propio tramo Desde–Hasta exclusivo para que el
+ * motor asigne sin mezclar). Compartir la CAJA FÍSICA de entrega entre
+ * tramos consecutivos (Libre M 1–30 · Libre F 31–50… dentro de la Caja 1)
+ * es PERFECTAMENTE VÁLIDO y NO genera alerta — solo un solapamiento real
+ * de números (1–30 y 20–40) se rechaza. Devuelve null si todo bien.
  */
 function bibOverlapError(categories: CategoryRow[]): string | null {
   const ranges = categories
@@ -322,7 +307,6 @@ function bibOverlapError(categories: CategoryRow[]): string | null {
       name: c.name || "(sin nombre)",
       s: parseInt(c.bibStart),
       e: parseInt(c.bibEnd),
-      g: bibGroupKeyOf(c),
     }));
 
   for (const r of ranges) {
@@ -331,24 +315,8 @@ function bibOverlapError(categories: CategoryRow[]): string | null {
     }
   }
 
-  // Rango UNIFICADO por grupo (bloque compartido = un solo bloque contra los demás)
-  const groupRange = new Map<string, { s: number; e: number; name: string }>();
-  const solo: Array<{ name: string; s: number; e: number; g: string }> = [];
-  for (const r of ranges) {
-    if (!r.g) {
-      solo.push(r);
-      continue;
-    }
-    const prev = groupRange.get(r.g);
-    groupRange.set(r.g, prev ? { s: Math.min(prev.s, r.s), e: Math.max(prev.e, r.e), name: prev.name } : { s: r.s, e: r.e, name: r.name });
-  }
-
-  const sorted = [
-    ...solo.map((r) => ({ name: r.name, s: r.s, e: r.e, g: r.g })),
-    ...[...groupRange.entries()].map(([g, r]) => ({ name: r.name, s: r.s, e: r.e, g })),
-  ].sort((a, b) => a.s - b.s);
+  const sorted = [...ranges].sort((a, b) => a.s - b.s);
   for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i].g && sorted[i].g === sorted[i - 1].g) continue; // mismo grupo compartido
     if (sorted[i].s <= sorted[i - 1].e) {
       return `Lotes superpuestos: ${sorted[i - 1].name} (${sorted[i - 1].s}–${sorted[i - 1].e}) y ${sorted[i].name} (${sorted[i].s}–${sorted[i].e})`;
     }
@@ -669,44 +637,30 @@ export default function EventFormPage({
     };
   }, [eventId]);
 
-  // Bloques configurados en la tabla (en vivo): filas con rango completo
-  // agrupadas por clave compartida ("Compartido: X") o como bloque exclusivo
-  // por fila. Ordenados por número inicial — alimenta el mapa visual.
+  // Tramos correlativos configurados en la tabla (en vivo): filas con rango
+  // completo Desde–Hasta — cada categoría tiene su PROPIO tramo exclusivo
+  // (el motor toma el primer número libre DENTRO de ese tramo al aprobar).
+  // Ordenados por número inicial — alimenta el mapa visual.
   const bibBlocks = useMemo(() => {
     interface BibBlock {
-      groupKey: string; // "" = exclusivo de una fila
-      label: string | null;
+      label: string | null; // nombre de la categoría dueña del tramo
       start: number;
       end: number;
-      cats: string[];
       distanceKey: string;
     }
-    const map = new Map<string, BibBlock>();
+    const blocks: BibBlock[] = [];
     for (const c of categories) {
       const s = parseInt(c.bibStart, 10);
       const e = parseInt(c.bibEnd, 10);
       if (!Number.isFinite(s) || !Number.isFinite(e) || s < 1 || e < s) continue;
-      const g = bibGroupKeyOf(c);
-      const id = g ? `g:${g}` : `s:${c.id || c.name}|${s}-${e}`;
-      const cur = map.get(id);
-      if (cur) {
-        const name = c.name || "(sin nombre)";
-        if (!cur.cats.includes(name)) cur.cats.push(name);
-        cur.start = Math.min(cur.start, s);
-        cur.end = Math.max(cur.end, e);
-      } else {
-        map.set(id, {
-          groupKey: g,
-          // Etiqueta legible: la clave tal como la escribió el organizador
-          label: (c.bibSharedKey || "").trim() || null,
-          start: s,
-          end: e,
-          cats: [c.name || "(sin nombre)"],
-          distanceKey: c.distanceKey || "",
-        });
-      }
+      blocks.push({
+        label: c.name || "(sin nombre)",
+        start: s,
+        end: e,
+        distanceKey: c.distanceKey || "",
+      });
     }
-    return [...map.values()].sort((a, b) => a.start - b.start);
+    return blocks.sort((a, b) => a.start - b.start);
   }, [categories]);
 
   // Tamaño de caja efectivo del bloque (el de la pestaña de su primera fila,
@@ -1594,28 +1548,9 @@ export default function EventFormPage({
   ) => {
     const fullIdx = fullIndexOfVisible(visibleIdx);
     if (fullIdx < 0) return;
-    setCategories((prev) => {
-      const edited = prev[fullIdx];
-      const next = prev.map((cat, i) =>
-        i === fullIdx ? { ...cat, [field]: value } : cat
-      );
-      // BLOQUE COMPARTIDO: al editar el rango de una fila del grupo, el rango
-      // se propaga EN VIVO a las demás filas con la misma clave (todas las
-      // categorías del grupo ven el mismo bloque que repartirán al aprobar).
-      if (
-        (field === "bibStart" || field === "bibEnd") &&
-        bibGroupKeyOf(edited)
-      ) {
-        const g = bibGroupKeyOf(edited);
-        const v = value;
-        return next.map((cat) =>
-          cat !== next[fullIdx] && bibGroupKeyOf(cat) === g
-            ? { ...cat, [field]: v }
-            : cat
-        );
-      }
-      return next;
-    });
+    setCategories((prev) =>
+      prev.map((cat, i) => (i === fullIdx ? { ...cat, [field]: value } : cat))
+    );
   };
 
   /**
@@ -1943,9 +1878,6 @@ export default function EventFormPage({
                 price: parseFloat(cat.price) || 0,
                 bibStart: cat.bibStart ? parseInt(cat.bibStart) : null,
                 bibEnd: cat.bibEnd ? parseInt(cat.bibEnd) : null,
-                // Clave del BLOQUE COMPARTIDO: filas con la misma clave
-                // reparten el rango del grupo (primer libre del bloque)
-                bibSharedKey: (cat.bibSharedKey || "").trim() || null,
                 orden: idx, // orden manual (visual) persistido en sortOrder
                 // Modalidad de la fila (individual/dupla) — editable libremente
                 modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
@@ -1989,12 +1921,12 @@ export default function EventFormPage({
   };
 
   return (
-    {/* Contenedor AMPLIO: la tabla de categorías vive en una sección con 12
-        columnas — con el ancho anterior (max-w-4xl = 896px) el nombre se
-        recortaba ("15-") y las edades se cortaban. max-w-7xl deja respirar
-        a la tabla (el navegador reparte el sobrante a la columna más ancha:
-        Nombre) y elimina el scroll horizontal interno en pantallas normales. */}
     <div className="max-w-7xl mx-auto space-y-6">
+      {/* Contenedor AMPLIO: la tabla de categorías vive en una sección con 12
+          columnas — con el ancho anterior (max-w-4xl = 896px) el nombre se
+          recortaba ("15-") y las edades se cortaban. max-w-7xl deja respirar
+          a la tabla (el navegador reparte el sobrante a la columna más ancha:
+          Nombre) y elimina el scroll horizontal interno en pantallas normales. */}
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button
@@ -3701,7 +3633,6 @@ export default function EventFormPage({
                       <TableHead className="text-xs w-16 whitespace-nowrap">Precio</TableHead>
                       <TableHead className="text-xs w-16 whitespace-nowrap">Dorsal desde</TableHead>
                       <TableHead className="text-xs w-16 whitespace-nowrap">Dorsal hasta</TableHead>
-                      <TableHead className="text-xs w-28">Lote compartido</TableHead>
                       <TableHead className="text-xs w-24 whitespace-nowrap">Caja kit</TableHead>
                       <TableHead className="text-xs w-20"></TableHead>
                     </TableRow>
@@ -3954,34 +3885,11 @@ export default function EventFormPage({
                           />
                         </TableCell>
                         <TableCell>
-                          {/* BLOQUE COMPARTIDO: varias categorías con la MISMA
-                              clave comparten este lote — el dorsal sale del
-                              primer número libre del bloque común (se reparte
-                              entre todas por orden de aprobación). Editar el
-                              rango en una fila lo propaga al resto del grupo. */}
-                          <Input
-                            value={cat.bibSharedKey || ""}
-                            onChange={(e) =>
-                              handleUpdateCategory(
-                                idx,
-                                "bibSharedKey",
-                                e.target.value
-                              )
-                            }
-                            className={cn(
-                              "h-8 text-sm w-full",
-                              bibGroupKeyOf(cat) &&
-                                "font-semibold border-red-300 bg-red-50/60 text-red-700"
-                            )}
-                            placeholder="—"
-                            title="Bloque compartido: escribe la MISMA clave (ej. General) en varias categorías para que compartan este lote de dorsales — el primer número libre del bloque se asigna por orden de aprobación. Vacío = lote exclusivo de esta categoría."
-                            aria-label={`Bloque compartido de ${cat.name || "categoría"}`}
-                          />
-                        </TableCell>
-                        <TableCell>
                           {/* CAJA DE 100 NÚMEROS (entrega de kits): qué caja
                               física cubre el lote de esta categoría — mismo
-                              criterio que el dorsal impreso al aprobar */}
+                              criterio que el dorsal impreso al aprobar. Varios
+                              tramos consecutivos (1–30, 31–50…) comparten la
+                              misma caja sin ningún problema. */}
                           {(() => {
                             const s = parseInt(cat.bibStart, 10);
                             const e = parseInt(cat.bibEnd, 10);
@@ -4081,7 +3989,7 @@ export default function EventFormPage({
                   </span>
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  Lote vacío = el dorsal se asigna con el primer número libre global al aprobar · Lote compartido: la misma clave en varias categorías comparte ese bloque (se reparte por orden de aprobación)
+                  Lote vacío = el dorsal se asigna con el primer número libre global al aprobar · Cada categoría necesita su PROPIO tramo Desde–Hasta; tramos consecutivos pueden compartir la misma caja física de entrega sin conflicto
                 </p>
               </div>
             </div>
@@ -4105,9 +4013,10 @@ export default function EventFormPage({
             </div>
           )}
 
-          {/* DISPOSICIÓN DE LOS LOTES DE DORSALES — mapa visual de los bloques
-              configurados (compartidos y exclusivos) con su ocupación real:
-              asignados al aprobar, reservados manualmente y libres. */}
+          {/* DISPOSICIÓN DE LOS LOTES DE DORSALES — mapa visual de los tramos
+              correlativos configurados con su ocupación real: asignados al
+              aprobar, reservados manualmente y libres; la caja física de cada
+              tramo se comparte entre sub-rangos consecutivos sin problema. */}
           {categories.length > 0 && (
             <div className="mt-4 rounded-lg border bg-muted/20 p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4120,7 +4029,7 @@ export default function EventFormPage({
               </div>
               {bibBlocks.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Sin lotes configurados: cada categoría recibe el primer número libre del orden global (Élite → Juvenil → menor a mayor edad) con margen de reserva para el sábado.
+                  Sin tramos configurados: cada categoría recibe el primer número libre del orden global (Élite → Juvenil → menor a mayor edad) con margen de reserva para el sábado.
                 </p>
               ) : (
                 <div className="flex flex-col gap-2">
@@ -4148,28 +4057,13 @@ export default function EventFormPage({
                           <span className="text-muted-foreground">
                             {size} números{boxLabel ? ` · ${boxLabel}` : ""}
                           </span>
-                          {b.label ? (
-                            <Badge
-                              className="bg-red-50 text-red-700 border-red-200 text-[10px] hover:bg-red-50"
-                              title="Bloque compartido: estas categorías reparten este lote por orden de aprobación (primer número libre del bloque común)"
-                            >
-                              Compartido: {b.label}
-                            </Badge>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className="text-[10px] text-muted-foreground"
-                            >
-                              Exclusivo
-                            </Badge>
-                          )}
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] text-muted-foreground"
+                          >
+                            Tramo de {b.label || "(sin nombre)"}
+                          </Badge>
                         </div>
-                        <p
-                          className="text-[11px] text-muted-foreground mt-0.5 truncate"
-                          title={b.cats.join(" · ")}
-                        >
-                          {b.cats.join(" · ")}
-                        </p>
                         {eventId ? (
                           <div className="mt-1.5 flex items-center gap-2">
                             <div className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden">

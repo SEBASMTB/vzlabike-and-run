@@ -15,7 +15,6 @@ interface EventEditPageProps {
     price: number;
     bibStart?: number | null;
     bibEnd?: number | null;
-    bibSharedKey?: string | null; // Clave del bloque compartido (mismo lote entre varias categorías)
     distanceId?: string | null; // Pestaña de distancia (null = general)
     isDiscapacidad?: boolean; // Categoría Discapacidad (Task B)
     modality?: string; // Modalidad de la fila: INDIVIDUAL | DUPLA
@@ -149,8 +148,6 @@ export default function EventEditPage({
     price: String(cat.price),
     bibStart: cat.bibStart != null ? String(cat.bibStart) : "",
     bibEnd: cat.bibEnd != null ? String(cat.bibEnd) : "",
-    // Clave del bloque compartido ("" = lote exclusivo)
-    bibSharedKey: cat.bibSharedKey ? String(cat.bibSharedKey) : "",
     // La pestaña de la categoría es su distanceId real ("" = general)
     distanceKey: cat.distanceId ? String(cat.distanceId) : "",
     // Categoría Discapacidad de su pestaña (Task B)
