@@ -691,6 +691,14 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // consecutivos pueden compartir la misma caja física de entrega)
     bibStart: 'INTEGER',
     bibEnd: 'INTEGER',
+    // Caja de retiro del kit ELEGIDA manualmente por el organizador (ordinal
+    // 1, 2, 3…; NULL = sin elegir → sugerencia por rango al aprobar).
+    // OBLIGATORIA aquí: este EXPECTED_COLUMNS es la migración que SÍ corre en
+    // producción (Turso) al primer acceso. Sin esta línea, Prisma selecciona
+    // "kitCaja" en cada consulta de categorías, SQLite responde "no such
+    // column: kitCaja" y el Server Component de /admin/eventos/[id]/editar
+    // cae con "An error occurred in the Server Components render".
+    kitCaja: 'INTEGER',
     // Orden manual del organizador (drag & drop / ↑↓ en el panel de categorías)
     sortOrder: 'INTEGER NOT NULL DEFAULT 0',
     // Pestaña de distancia a la que pertenece (módulo de distancias);
@@ -801,8 +809,14 @@ async function initAndSeed(prisma: PrismaClient) {
                 await prisma.$executeRawUnsafe(
                   `ALTER TABLE "${table}" ADD COLUMN "${col}" ${typeDef}`
                 );
-              } catch {
-                // SQLite ALTER TABLE limitations – continue
+              } catch (alterErr) {
+                // SQLite ALTER TABLE limitations – continue. Pero NUNCA en
+                // silencio: una columna esperada que no se pudo añadir revienta
+                // las consultas de Prisma en producción ("no such column").
+                console.error(
+                  `[DB] ALTER TABLE "${table}" ADD COLUMN "${col}" falló (las consultas de Prisma con esa columna fallarán):`,
+                  String(alterErr).slice(0, 200)
+                );
               }
             }
           }

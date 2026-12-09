@@ -4,6 +4,24 @@ import EventEditPage from "./EventEditPage";
 import { computeTakenByDistance } from "@/lib/distances";
 import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
 
+/**
+ * Serializa fechas de forma tolerante para el cliente. Si el dato llega
+ * vacío, corrupto o en un formato inesperado (BD histórica, import manual,
+ * driver), devuelve época en vez de lanzar y tumbar el Server Component
+ * con "An error occurred in the Server Components render".
+ */
+function safeIso(value: unknown): string {
+  try {
+    const date =
+      value instanceof Date ? value : value != null ? new Date(String(value)) : null;
+    return date && !Number.isNaN(date.getTime())
+      ? date.toISOString()
+      : new Date(0).toISOString();
+  } catch {
+    return new Date(0).toISOString();
+  }
+}
+
 export default async function EditarEventoPage({
   params,
 }: {
@@ -34,12 +52,12 @@ export default async function EditarEventoPage({
     notFound();
   }
 
-  // Serialize dates for client component
+  // Serialize dates for client component (tolerante a valores nulos/inesperados)
   const eventData = {
     ...event,
-    date: event.date.toISOString(),
-    createdAt: event.createdAt.toISOString(),
-    updatedAt: event.updatedAt.toISOString(),
+    date: safeIso(event.date),
+    createdAt: safeIso(event.createdAt),
+    updatedAt: safeIso(event.updatedAt),
   };
 
   // Cupos vivos por distancia (mismo criterio que el resto del sistema:
@@ -59,7 +77,7 @@ export default async function EditarEventoPage({
     takenByDistance = computeTakenByDistance(
       regRows,
       catRows,
-      event.distances.map((d) => d.id)
+      (event.distances ?? []).map((d) => d.id)
     );
   } catch {
     takenByDistance = new Map();
@@ -68,18 +86,18 @@ export default async function EditarEventoPage({
   return (
     <EventEditPage
       eventData={eventData as Record<string, unknown>}
-      categories={event.categoryList.map((cat) => ({
+      categories={(event.categoryList ?? []).map((cat) => ({
         id: cat.id,
-        name: cat.name,
-        minAge: cat.minAge,
-        maxAge: cat.maxAge,
-        gender: cat.gender,
+        name: cat.name ?? "",
+        minAge: typeof cat.minAge === "number" ? cat.minAge : 0,
+        maxAge: typeof cat.maxAge === "number" ? cat.maxAge : 99,
+        gender: cat.gender ?? "MIXTO",
         distanceKm: cat.distanceKm,
         price: cat.price,
         bibStart: cat.bibStart,
         bibEnd: cat.bibEnd,
         // Caja de retiro ELEGIDA manualmente (ordinal; null = sin elegir)
-        kitCaja: cat.kitCaja,
+        kitCaja: typeof cat.kitCaja === "number" ? cat.kitCaja : null,
         // Modalidad de la fila (individual/dupla) — sin esto, editar el evento
         // reescribiría las categorías DUPLA a INDIVIDUAL al guardar
         modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
@@ -88,7 +106,7 @@ export default async function EditarEventoPage({
         // Categoría Discapacidad de su pestaña (Task B)
         isDiscapacidad: cat.isDiscapacidad === true,
       }))}
-      distances={event.distances.map((d) => ({
+      distances={(event.distances ?? []).map((d) => ({
         id: d.id,
         label: d.label,
         // Modalidad/disciplina libre de la pestaña (Triatlón, Duatlón…)
