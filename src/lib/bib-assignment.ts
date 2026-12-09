@@ -13,7 +13,10 @@ import {
  *   bibNumber NULL y NO queman números.
  * - REGLA DEL ORGANIZADOR: los números más bajos son para ÉLITE, luego
  *   Juvenil y de ahí de menor a mayor edad. Un corredor SOLO recibe números
- *   dentro del lote de su categoría — NUNCA un número de otra categoría.
+ *   dentro del lote de su categoría — NUNCA un número de otra categoría
+ *   (excepción: varias categorías unidas por el BLOQUE COMPARTIDO
+ *   Category.bibSharedKey comparten el mismo lote y se reparten sus números
+ *   por orden de aprobación).
  *   Si el lote está lleno, se devuelve un motivo claro (no se roba un número
  *   de otra categoría ni se usa un fallback global).
  * - Si la categoría no tiene lote explícito (bibStart/bibEnd), se calcula un
@@ -127,15 +130,49 @@ export async function assignBibForRegistration(
         name: cat.name,
         distanceId: cat.distanceId ?? null,
       };
+      // BLOQUE COMPARTIDO: devuelve el rango unificado del grupo de categorías
+      // que comparten la misma clave (primer rango completo del grupo).
+      const findSharedRange = (rawKey: string) => {
+        const key = rawKey.trim().toUpperCase();
+        if (!key) return null;
+        const range = eventCategories.find(
+          (c) =>
+            (c.bibSharedKey || "").trim().toUpperCase() === key &&
+            c.bibStart != null &&
+            c.bibEnd != null &&
+            c.bibEnd >= c.bibStart &&
+            c.bibStart > 0
+        );
+        return range ? { start: range.bibStart, end: range.bibEnd } : null;
+      };
+
       if (
         cat.bibStart != null &&
         cat.bibEnd != null &&
         cat.bibEnd >= cat.bibStart &&
         cat.bibStart > 0
       ) {
-        // Lote EXPLÍCITO configurado por el organizador: se respeta tal cual
-        lotStart = cat.bibStart;
-        lotEnd = cat.bibEnd;
+        // Lote EXPLÍCITO configurado por el organizador. Con BLOQUE COMPARTIDO
+        // (bibSharedKey): todas las categorías del mismo grupo comparten ESTE
+        // rango — el dorsal sale del primer número libre del bloque común
+        // (los números se reparten entre las categorías del grupo por orden
+        // de aprobación). Sin clave: lote exclusivo de esta categoría.
+        const shared = findSharedRange(cat.bibSharedKey || "");
+        if (shared) {
+          lotStart = shared.start;
+          lotEnd = shared.end;
+        } else {
+          lotStart = cat.bibStart;
+          lotEnd = cat.bibEnd;
+        }
+      } else if (cat.bibSharedKey) {
+        // Con clave compartida pero sin rango propio: usa el rango de la
+        // primera categoría del grupo que lo tenga completo.
+        const shared = findSharedRange(cat.bibSharedKey);
+        if (shared) {
+          lotStart = shared.start;
+          lotEnd = shared.end;
+        }
       }
     }
   }

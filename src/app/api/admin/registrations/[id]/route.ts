@@ -266,15 +266,46 @@ export async function PATCH(
     }
 
     if (body.bibNumber !== undefined) {
-      // Dorsal manual del organizador
+      // Dorsal manual del organizador (asignar/reservar número bajo a un
+      // corredor puntual — ej. destacado de Máster en carreras sin Élite).
+      // Se guarda YA en bibNumber: el número queda BLOQUEADO para las demás
+      // asignaciones (el takenSet del motor lo respeta) y al aprobar la
+      // inscripción se CONFIRMA ese número sin pasar por el lote automático.
       const manualBib = body.bibNumber === null ? null : Number(body.bibNumber);
-      if (manualBib != null && !Number.isFinite(manualBib)) {
+      if (manualBib != null && (!Number.isFinite(manualBib) || Math.round(manualBib) < 1 || manualBib > 99999)) {
         return NextResponse.json(
-          { error: "Dorsal inválido" },
+          { error: "Dorsal inválido — debe ser un número entre 1 y 99999" },
           { status: 400 }
         );
       }
       if (manualBib != null) {
+        // Anti-colisión: el número no puede estar ya tomado por OTRA
+        // inscripción de ESTE evento (asignada o reservada). Jamás se
+        // duplica un dorsal aunque la BD no tenga el índice único.
+        const rounded = Math.round(manualBib);
+        const clash = await db.registration
+          .findFirst({
+            where: {
+              eventId: existing.eventId,
+              bibNumber: rounded,
+              id: { not: id },
+            },
+            select: { firstName: true, lastName: true, category: true, status: true },
+          })
+          .catch(() => null);
+        if (clash) {
+          const who =
+            [clash.firstName, clash.lastName].filter(Boolean).join(" ") ||
+            "otro corredor";
+          return NextResponse.json(
+            {
+              error: `El dorsal #${rounded} ya está tomado por ${who}${
+                clash.category ? ` (${clash.category})` : ""
+              }. Elige otro número o libera el dorsal de esa inscripción.`,
+            },
+            { status: 409 }
+          );
+        }
         let event: { bibBoxSize?: number | null } | null = null;
         try {
           event = await db.event.findUnique({
@@ -282,8 +313,8 @@ export async function PATCH(
             select: { bibBoxSize: true },
           });
         } catch {}
-        data.bibNumber = Math.round(manualBib);
-        data.bibBoxLabel = bibBoxLabel(Math.round(manualBib), event?.bibBoxSize || 100);
+        data.bibNumber = rounded;
+        data.bibBoxLabel = bibBoxLabel(rounded, event?.bibBoxSize || 100);
       } else {
         data.bibNumber = null;
         data.bibBoxLabel = "";

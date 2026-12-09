@@ -502,6 +502,12 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
   EventDistance: {
     bibBlockSize: 'INTEGER',
   },
+  // Categorías: clave del bloque/lote COMPARTIDO entre varias categorías
+  // (mismas filas con la misma clave reparten el rango bibStart–bibEnd del
+  // grupo; primer número libre del bloque al aprobar). NULL = lote exclusivo.
+  Category: {
+    bibSharedKey: 'TEXT',
+  },
 };
 
 // ── Retry helper with exponential backoff ──────────────────────────────────

@@ -136,6 +136,14 @@ interface CategoryRow {
   bibStart: string; // Lote de dorsales: inicio (vacío = sin lote)
   bibEnd: string;   // Lote de dorsales: fin
   /**
+   * Clave del BLOQUE COMPARTIDO: las filas con la MISMA clave comparten el
+   * mismo lote de dorsales (el rango bibStart–bibEnd del grupo — se propaga
+   * en vivo al editar cualquier fila del grupo — y la numeración se reparte
+   * entre todas por orden de aprobación: primer número libre del bloque).
+   * Vacío = lote exclusivo de esta categoría (sin compartir).
+   */
+  bibSharedKey?: string;
+  /**
    * Pestaña de distancia a la que pertenece (módulo de distancias).
    * "" = categoría general del evento (modo clásico sin distancias).
    * En modo edición usa el ID REAL de la distancia; al crear usa la key
@@ -292,8 +300,20 @@ const defaultFormData: EventFormData = {
 };
 
 /**
- * Valida que los lotes de dorsales no se solapen y sean rangos válidos.
- * Devuelve null si todo está bien, o el mensaje de error.
+ * Clave normalizada del bloque compartido de una fila ("" = sin grupo).
+ * La comparación es mayúsculas/trimeada para que "General" y "general "
+ * sean el mismo grupo.
+ */
+function bibGroupKeyOf(cat: CategoryRow): string {
+  return (cat.bibSharedKey || "").trim().toUpperCase();
+}
+
+/**
+ * Valida que los lotes de dorsales sean rangos válidos y que bloques
+ * DISTINTOS no se solapen. Las filas con la MISMA clave compartida son UN
+ * bloque (se permite que compartan el rango — es el propósito del grupo) y
+ * se comprueban contra los demás con su rango unificado. Devuelve null si
+ * todo está bien, o el mensaje de error.
  */
 function bibOverlapError(categories: CategoryRow[]): string | null {
   const ranges = categories
@@ -302,6 +322,7 @@ function bibOverlapError(categories: CategoryRow[]): string | null {
       name: c.name || "(sin nombre)",
       s: parseInt(c.bibStart),
       e: parseInt(c.bibEnd),
+      g: bibGroupKeyOf(c),
     }));
 
   for (const r of ranges) {
@@ -310,8 +331,24 @@ function bibOverlapError(categories: CategoryRow[]): string | null {
     }
   }
 
-  const sorted = [...ranges].sort((a, b) => a.s - b.s);
+  // Rango UNIFICADO por grupo (bloque compartido = un solo bloque contra los demás)
+  const groupRange = new Map<string, { s: number; e: number; name: string }>();
+  const solo: Array<{ name: string; s: number; e: number; g: string }> = [];
+  for (const r of ranges) {
+    if (!r.g) {
+      solo.push(r);
+      continue;
+    }
+    const prev = groupRange.get(r.g);
+    groupRange.set(r.g, prev ? { s: Math.min(prev.s, r.s), e: Math.max(prev.e, r.e), name: prev.name } : { s: r.s, e: r.e, name: r.name });
+  }
+
+  const sorted = [
+    ...solo.map((r) => ({ name: r.name, s: r.s, e: r.e, g: r.g })),
+    ...[...groupRange.entries()].map(([g, r]) => ({ name: r.name, s: r.s, e: r.e, g })),
+  ].sort((a, b) => a.s - b.s);
   for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].g && sorted[i].g === sorted[i - 1].g) continue; // mismo grupo compartido
     if (sorted[i].s <= sorted[i - 1].e) {
       return `Lotes superpuestos: ${sorted[i - 1].name} (${sorted[i - 1].s}–${sorted[i - 1].e}) y ${sorted[i].name} (${sorted[i].s}–${sorted[i].e})`;
     }
@@ -1480,9 +1517,28 @@ export default function EventFormPage({
   ) => {
     const fullIdx = fullIndexOfVisible(visibleIdx);
     if (fullIdx < 0) return;
-    setCategories((prev) =>
-      prev.map((cat, i) => (i === fullIdx ? { ...cat, [field]: value } : cat))
-    );
+    setCategories((prev) => {
+      const edited = prev[fullIdx];
+      const next = prev.map((cat, i) =>
+        i === fullIdx ? { ...cat, [field]: value } : cat
+      );
+      // BLOQUE COMPARTIDO: al editar el rango de una fila del grupo, el rango
+      // se propaga EN VIVO a las demás filas con la misma clave (todas las
+      // categorías del grupo ven el mismo bloque que repartirán al aprobar).
+      if (
+        (field === "bibStart" || field === "bibEnd") &&
+        bibGroupKeyOf(edited)
+      ) {
+        const g = bibGroupKeyOf(edited);
+        const v = value;
+        return next.map((cat) =>
+          cat !== next[fullIdx] && bibGroupKeyOf(cat) === g
+            ? { ...cat, [field]: v }
+            : cat
+        );
+      }
+      return next;
+    });
   };
 
   /**
@@ -1810,6 +1866,9 @@ export default function EventFormPage({
                 price: parseFloat(cat.price) || 0,
                 bibStart: cat.bibStart ? parseInt(cat.bibStart) : null,
                 bibEnd: cat.bibEnd ? parseInt(cat.bibEnd) : null,
+                // Clave del BLOQUE COMPARTIDO: filas con la misma clave
+                // reparten el rango del grupo (primer libre del bloque)
+                bibSharedKey: (cat.bibSharedKey || "").trim() || null,
                 orden: idx, // orden manual (visual) persistido en sortOrder
                 // Modalidad de la fila (individual/dupla) — editable libremente
                 modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
@@ -3555,6 +3614,7 @@ export default function EventFormPage({
                       <TableHead className="text-xs w-24">Precio</TableHead>
                       <TableHead className="text-xs w-24">Dorsal desde</TableHead>
                       <TableHead className="text-xs w-24">Dorsal hasta</TableHead>
+                      <TableHead className="text-xs w-28">Lote compartido</TableHead>
                       <TableHead className="text-xs w-28">Caja kit</TableHead>
                       <TableHead className="text-xs w-28"></TableHead>
                     </TableRow>
@@ -3807,6 +3867,31 @@ export default function EventFormPage({
                           />
                         </TableCell>
                         <TableCell>
+                          {/* BLOQUE COMPARTIDO: varias categorías con la MISMA
+                              clave comparten este lote — el dorsal sale del
+                              primer número libre del bloque común (se reparte
+                              entre todas por orden de aprobación). Editar el
+                              rango en una fila lo propaga al resto del grupo. */}
+                          <Input
+                            value={cat.bibSharedKey || ""}
+                            onChange={(e) =>
+                              handleUpdateCategory(
+                                idx,
+                                "bibSharedKey",
+                                e.target.value
+                              )
+                            }
+                            className={cn(
+                              "h-8 text-sm w-full",
+                              bibGroupKeyOf(cat) &&
+                                "font-semibold border-red-300 bg-red-50/60 text-red-700"
+                            )}
+                            placeholder="—"
+                            title="Bloque compartido: escribe la MISMA clave (ej. General) en varias categorías para que compartan este lote de dorsales — el primer número libre del bloque se asigna por orden de aprobación. Vacío = lote exclusivo de esta categoría."
+                            aria-label={`Bloque compartido de ${cat.name || "categoría"}`}
+                          />
+                        </TableCell>
+                        <TableCell>
                           {/* CAJA DE 100 NÚMEROS (entrega de kits): qué caja
                               física cubre el lote de esta categoría — mismo
                               criterio que el dorsal impreso al aprobar */}
@@ -3909,7 +3994,7 @@ export default function EventFormPage({
                   </span>
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  Lote vacío = el dorsal se asigna con el primer número libre global al aprobar
+                  Lote vacío = el dorsal se asigna con el primer número libre global al aprobar · Lote compartido: la misma clave en varias categorías comparte ese bloque (se reparte por orden de aprobación)
                 </p>
               </div>
             </div>

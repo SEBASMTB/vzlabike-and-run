@@ -353,6 +353,7 @@ CREATE TABLE IF NOT EXISTS "Category" (
     "modality" TEXT NOT NULL DEFAULT 'INDIVIDUAL',
     "price" REAL NOT NULL DEFAULT 0,
     "isDiscapacidad" BOOLEAN NOT NULL DEFAULT 0,
+    "bibSharedKey" TEXT,
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "Category_eventId_idx" ON "Category"("eventId");
@@ -689,6 +690,10 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // Lote de dorsales de la categoría (asignación al aprobar)
     bibStart: 'INTEGER',
     bibEnd: 'INTEGER',
+    // Clave del bloque compartido: varias categorías con la MISMA clave
+    // comparten el mismo lote de dorsales (primer número libre del bloque).
+    // NULL = lote exclusivo de la categoría. ALTER TABLE la añade a BD antiguas.
+    bibSharedKey: 'TEXT',
     // Orden manual del organizador (drag & drop / ↑↓ en el panel de categorías)
     sortOrder: 'INTEGER NOT NULL DEFAULT 0',
     // Pestaña de distancia a la que pertenece (módulo de distancias);

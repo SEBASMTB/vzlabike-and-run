@@ -280,6 +280,11 @@ model Category {
   // --- Lote de dorsales (asignación al aprobar, primer número libre del rango) ---
   bibStart Int?  // Dorsal inicial del lote (incluido)
   bibEnd   Int?  // Dorsal final del lote (incluido)
+  // Clave del BLOQUE COMPARTIDO: varias categorías del evento con la MISMA
+  // clave comparten el mismo lote (el rango bibStart–bibEnd del grupo y la
+  // numeración se reparte por orden de aprobación: primer número libre del
+  // bloque). null/'' = lote exclusivo de esta categoría (sin compartir).
+  bibSharedKey String?
 
   // --- Orden manual (drag & drop / ↑↓ en el panel de categorías) ---
   sortOrder Int @default(0)

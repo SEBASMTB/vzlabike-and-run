@@ -32,6 +32,7 @@ import {
   Landmark,
   Zap,
   KeyRound,
+  Pencil,
   ClipboardList,
   MessageCircle,
   Accessibility,
@@ -453,6 +454,74 @@ export default function AdminInscripcionesPage() {
       setCategoryFilter("all");
     }
   }, [eventFilter, fetchCategories]);
+
+  // ── Reserva / asignación manual de dorsal (números bajos a corredores puntuales) ──
+  // El organizador puede fijar el dorsal que quiera (ej. #5 a un destacado de
+  // Máster en carreras sin Élite). En PENDING queda RESERVADO (número
+  // bloqueado para las demás asignaciones); al aprobar se CONFIRMA ese número
+  // y sale en el correo automático. El servidor rechaza colisiones.
+  const [bibEditing, setBibEditing] = useState<string | null>(null);
+  const [bibDraft, setBibDraft] = useState("");
+  const [bibSaving, setBibSaving] = useState<string | null>(null);
+
+  const saveManualBib = async (reg: Registration) => {
+    const raw = bibDraft.trim();
+    if (raw === "" && reg.bibNumber == null) {
+      setBibEditing(null);
+      return;
+    }
+    const parsed = raw === "" ? null : Number.parseInt(raw, 10);
+    if (raw !== "" && (!Number.isFinite(parsed) || (parsed as number) < 1)) {
+      toast({
+        title: "Número inválido",
+        description: "Escribe un número de dorsal mayor o igual a 1 (o vacío para liberarlo).",
+        variant: "destructive",
+      });
+      return;
+    }
+    setBibSaving(reg.id);
+    try {
+      const res = await fetch(`/api/admin/registrations/${reg.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bibNumber: parsed }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        const isApproved = normalizeStatus(reg.status) === "APPROVED";
+        toast({
+          title:
+            parsed == null
+              ? "Dorsal liberado"
+              : isApproved
+                ? "Dorsal asignado"
+                : "Dorsal reservado",
+          description:
+            parsed == null
+              ? `El dorsal de ${getRunnerName(reg)} quedó libre para la asignación automática.`
+              : isApproved
+                ? `Dorsal #${data?.bibNumber} asignado a ${getRunnerName(reg)} (${data?.bibBoxLabel || "caja"}).`
+                : `Dorsal #${data?.bibNumber} reservado para ${getRunnerName(reg)} — se confirma al aprobar la inscripción.`,
+        });
+        setBibEditing(null);
+        fetchRegistrations();
+      } else {
+        toast({
+          title: "No se pudo guardar el dorsal",
+          description: data?.error || "Error al asignar el dorsal",
+          variant: "destructive",
+        });
+      }
+    } catch {
+      toast({
+        title: "Error",
+        description: "No se pudo guardar el dorsal",
+        variant: "destructive",
+      });
+    } finally {
+      setBibSaving(null);
+    }
+  };
 
   const handleStatusUpdate = async (id: string, newStatus: string, reason?: string) => {
     setUpdating(id);
@@ -1286,7 +1355,66 @@ export default function AdminInscripcionesPage() {
                             ) : null}
                           </TableCell>
                           <TableCell className="font-mono text-sm font-bold text-muted-foreground">
-                            {reg.bibNumber || "—"}
+                            {bibEditing === reg.id ? (
+                              <div className="flex items-center gap-1">
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  autoFocus
+                                  value={bibDraft}
+                                  onChange={(e) => setBibDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      saveManualBib(reg);
+                                    }
+                                    if (e.key === "Escape") setBibEditing(null);
+                                  }}
+                                  className="h-7 w-16 text-sm font-mono"
+                                  aria-label={`Dorsal manual de ${getRunnerName(reg)}`}
+                                />
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-7 text-emerald-600 hover:text-emerald-700"
+                                  onClick={() => saveManualBib(reg)}
+                                  disabled={bibSaving === reg.id}
+                                  aria-label="Guardar dorsal"
+                                  title="Guardar (Enter)"
+                                >
+                                  {bibSaving === reg.id ? (
+                                    <Loader2 className="size-4 animate-spin" />
+                                  ) : (
+                                    <CheckCircle className="size-4" />
+                                  )}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-7 text-muted-foreground hover:text-red-600"
+                                  onClick={() => setBibEditing(null)}
+                                  aria-label="Cancelar edición del dorsal"
+                                  title="Cancelar (Esc)"
+                                >
+                                  <X className="size-4" />
+                                </Button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBibEditing(reg.id);
+                                  setBibDraft(
+                                    reg.bibNumber != null ? String(reg.bibNumber) : ""
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 rounded hover:text-red-600 transition-colors"
+                                title="Clic para asignar o reservar un dorsal manual (ej. número bajo para un corredor destacado). En pendiente queda RESERVADO y al aprobar se CONFIRMA; el servidor rechaza números ya tomados. Vacío = liberar."
+                              >
+                                {reg.bibNumber || "—"}
+                                <Pencil className="size-3 opacity-40" />
+                              </button>
+                            )}
                           </TableCell>
                           <TableCell>
                             <div>
