@@ -595,9 +595,10 @@ export async function POST(
       emergRelation: emergRelation || "",
       emergencyContact: emergencyContact || "",
       emergencyPhone: emergencyPhone || "",
-      // Banco EMISOR del Pago Móvil (mismo pago para el par)
+      // Banco EMISOR/ORIGEN del pago compartido (Pago Móvil, Zelle y
+      // Divisas)
       paymentBank:
-        String(paymentMethod || "") === "movil"
+        ["movil", "zelle", "divisas"].includes(String(paymentMethod || ""))
           ? String(paymentBank || "").trim()
           : "",
     };
@@ -740,9 +741,10 @@ export async function POST(
       eventDistance: distLabel,
       category: categoryName,
       paymentMethod: paymentMethod,
-      // Banco emisor (solo Pago Móvil) — sale en el comprobante de cada integrante
+      // Banco emisor/de origen (Pago Móvil, Zelle y Divisas) — sale en el
+      // comprobante de cada integrante
       paymentBank:
-        String(paymentMethod || "") === "movil"
+        ["movil", "zelle", "divisas"].includes(String(paymentMethod || ""))
           ? String(paymentBank || "").trim()
           : undefined,
       distanceLabel: distLabel || undefined,
@@ -766,9 +768,10 @@ export async function POST(
       eventDistance: distLabel,
       category: categoryName,
       paymentMethod: paymentMethod,
-      // Banco emisor (solo Pago Móvil) — sale en el comprobante de cada integrante
+      // Banco emisor/de origen (Pago Móvil, Zelle y Divisas) — sale en el
+      // comprobante de cada integrante
       paymentBank:
-        String(paymentMethod || "") === "movil"
+        ["movil", "zelle", "divisas"].includes(String(paymentMethod || ""))
           ? String(paymentBank || "").trim()
           : undefined,
       distanceLabel: distLabel || undefined,

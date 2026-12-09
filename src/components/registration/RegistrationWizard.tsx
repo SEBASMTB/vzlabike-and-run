@@ -286,6 +286,39 @@ const DOC_TYPES = [
   { value: "PASAPORTE", label: "Pasaporte" },
 ];
 
+// ── Validación de identidad (modalidad "Para mí" con sesión iniciada) ──
+// El documento escrito debe coincidir con el de la ficha vinculada a la
+// sesión; si no, el corredor está inscribiendo a OTRA persona y debe usar
+// «Para otra persona». Se toleran prefijos (V-, E-) y puntuación al
+// comparar: "V-12345678" y "12345678" son el mismo documento.
+
+/** Claves de identidad de un documento: normalizado y solo-dígitos */
+function docIdentityKeys(value: string): Set<string> {
+  const norm = value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const keys = new Set<string>();
+  if (!norm) return keys;
+  keys.add(norm);
+  const digits = norm.replace(/\D/g, "");
+  if (digits.length >= 5) keys.add(digits);
+  return keys;
+}
+
+/** ¿El documento escrito pertenece a la ficha de la sesión? */
+function isOwnSessionDoc(typed: string, sessionDoc: string): boolean {
+  const typedKeys = docIdentityKeys(typed);
+  if (typedKeys.size === 0) return false;
+  const sessionKeys = docIdentityKeys(sessionDoc);
+  for (const k of typedKeys) {
+    if (sessionKeys.has(k)) return true;
+  }
+  return false;
+}
+
+/** Aviso claro al intentar inscribir a un tercero bajo "Para mí" */
+function identityMismatchMessage(sessionDoc: string): string {
+  return `Este documento no coincide con tu sesión iniciada (Documento ${sessionDoc}). Con «Para mí» solo puedes inscribirte a TI mismo/a — para inscribir a otra persona selecciona «Para otra persona» en Modalidad de inscripción, o esa persona puede crear su propia cuenta e inscribirse desde su sesión.`;
+}
+
 /**
  * Bancos ACTIVOS de Venezuela (código interbancario SCCE/BCV + nombre).
  * Selector buscable/filtrable del Banco EMISOR en Pago Móvil: el corredor
@@ -318,6 +351,35 @@ const BANCOS_VENEZUELA: { codigo: string; nombre: string }[] = [
   { codigo: "0177", nombre: "BANFANB" },
   { codigo: "0178", nombre: "Banco N58" },
   { codigo: "0191", nombre: "Banco Nacional de Crédito (BNC)" },
+];
+
+/**
+ * Bancos de EE. UU. más frecuentes para Zelle y Depósito en Divisas (USD).
+ * Lista práctica y buscable para el Banco de ORIGEN del pago; el ítem
+ * "Otro (especificar)" despliega un campo libre para cualquier banco no
+ * listado (incluye bancos de otros países: República Dominicana, Colombia…).
+ */
+const BANCOS_USA: string[] = [
+  "Chase",
+  "Bank of America",
+  "Wells Fargo",
+  "Citi",
+  "Capital One",
+  "PNC Bank",
+  "TD Bank",
+  "U.S. Bank",
+  "Truist",
+  "Regions Bank",
+  "Fifth Third Bank",
+  "Citizens Bank",
+  "KeyBank",
+  "Navy Federal Credit Union",
+  "USAA",
+  "Ally Bank",
+  "Discover Bank",
+  "American Express National Bank",
+  "Santander (EE. UU.)",
+  "HSBC (EE. UU.)",
 ];
 
 /**
@@ -601,7 +663,10 @@ export function RegistrationWizard({
   // los datos guardados (los del atleta vinculado a esa cuenta) y SOLO
   // ENTONCES se despliegan los datos personales y se calcula la edad.
   // Nada se rellena antes: cero datos precargados en pantalla.
-  void sessionRunner; // la sesión solo habilita el acceso (gate de la página)
+  // (La sesión SÍ participa en la validación de identidad: con "Para mí"
+  // el documento escrito debe coincidir con el de la ficha vinculada —
+  // ver sessionIdentityDoc en la sección de Validation.)
+  void sessionRunner; // usado por sessionIdentityDoc (guard de identidad)
 
   // Cuentas de destino de pago configuradas por el organizador (Paso 3)
   const paymentAccounts = useMemo<PaymentAccount[]>(
@@ -1156,6 +1221,22 @@ export function RegistrationWizard({
     return `${n} ${a}`.trim();
   }, [formData.nombres, formData.apellidos]);
 
+  // ── Validación de identidad: "Para mí" con sesión iniciada ──
+  // Si el usuario tiene sesión y eligió "Para mí", el documento escrito debe
+  // coincidir con el de la ficha vinculada a su cuenta. Si no coincide, está
+  // inscribiendo a OTRA persona bajo su propia modalidad — se le bloquea el
+  // avance (y el envío final) con un aviso claro: para un tercero existe la
+  // opción "Para otra persona". En dupla no se exige (el integrante 1 puede
+  // ser cualquier corredor) y con "Para otra persona" tampoco.
+  const sessionIdentityDoc: string | null = useMemo(() => {
+    if (!sessionRunner?.cedula) return null;
+    if (duplaMode || formData.registrationType !== "self") return null;
+    const typed = formData.cedula.trim();
+    if (!typed) return null;
+    if (isOwnSessionDoc(typed, sessionRunner.cedula)) return null;
+    return sessionRunner.cedula.trim();
+  }, [sessionRunner, duplaMode, formData.registrationType, formData.cedula]);
+
   // ─── Validation ────────────────────────────────────────────
 
   const validateStep = (step: number): boolean => {
@@ -1173,6 +1254,11 @@ export function RegistrationWizard({
       // Datos del corredor: identidad + contacto + ubicación + emergencia
       if (!formData.cedula.trim()) newErrors.cedula = "Número de documento requerido";
       else if (formData.cedula.trim().length < 5) newErrors.cedula = "Mínimo 5 caracteres";
+      // Identidad: "Para mí" con sesión exige el documento de la propia
+      // sesión — no se puede avanzar con la cédula de otra persona.
+      if (sessionIdentityDoc) {
+        newErrors.cedula = identityMismatchMessage(sessionIdentityDoc);
+      }
       if (!formData.nombres.trim()) newErrors.nombres = "Nombres requeridos";
       if (!formData.apellidos.trim()) newErrors.apellidos = "Apellidos requeridos";
       if (!formData.fechaNacimiento)
@@ -1254,6 +1340,17 @@ export function RegistrationWizard({
       // Banco EMISOR: obligatorio para Pago Móvil (desde qué banco pagó)
       if (formData.paymentMethod === "movil" && !formData.paymentBank.trim())
         newErrors.paymentBank = "Selecciona el banco emisor del Pago Móvil";
+      // Banco de ORIGEN: obligatorio para Zelle y Depósito en Divisas —
+      // permite al organizador conciliar el pago aunque la referencia falle.
+      if (
+        (formData.paymentMethod === "zelle" ||
+          formData.paymentMethod === "divisas") &&
+        !formData.paymentBank.trim()
+      )
+        newErrors.paymentBank =
+          formData.paymentMethod === "zelle"
+            ? "Selecciona el banco emisor del Zelle — usa «Otro (especificar)» si no está en la lista"
+            : "Selecciona o especifica el banco de origen del depósito en divisas";
       if (
         selectedPaymentMethod?.requiereComprobante &&
         !formData.paymentProof
@@ -1296,6 +1393,24 @@ export function RegistrationWizard({
   // ─── Submit ────────────────────────────────────────────────
 
   const handleSubmit = async () => {
+    // ── Identidad: último control ANTES de finalizar ──
+    // Aunque el Paso 1 ya valida, el corredor pudo regresar y cambiar el
+    // documento: si "Para mí" + sesión no coincide con su ficha, se cancela
+    // el envío y se regresa al Paso 1 con el aviso claro.
+    if (sessionIdentityDoc) {
+      setErrors({ cedula: identityMismatchMessage(sessionIdentityDoc) });
+      setCurrentStep(1);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      toast({
+        title: "El documento no coincide con tu sesión",
+        description:
+          "Con «Para mí» solo puedes inscribirte a ti mismo/a con los datos de tu cuenta. Para inscribir a otra persona elige «Para otra persona» (o esa persona crea su propia cuenta e inicia sesión).",
+        variant: "destructive",
+      });
+      return;
+    }
     if (!validateStep(3)) {
       toast({
         title: "Datos incompletos",
@@ -1481,11 +1596,13 @@ export function RegistrationWizard({
             : effectiveCurrency,
         paymentMethodLabel: selectedPaymentMethod?.label || formData.paymentMethod,
         paymentRef: formData.paymentRef.trim(),
-        // Banco emisor (solo Pago Móvil) — sale en el comprobante de éxito
-        paymentBank:
-          formData.paymentMethod === "movil"
-            ? formData.paymentBank.trim()
-            : "",
+        // Banco emisor/de origen (Pago Móvil, Zelle y Divisas) — sale en el
+        // comprobante de éxito
+        paymentBank: ["movil", "zelle", "divisas"].includes(
+          formData.paymentMethod
+        )
+          ? formData.paymentBank.trim()
+          : "",
         email: formData.email.trim(),
         telefono: formData.telefono.trim(),
         fechaNacimiento: dobStr,
@@ -1996,6 +2113,7 @@ export function RegistrationWizard({
                         partnerBirthDateIssue,
                         partnerLookupInfo,
                         handlePartnerCedulaChange,
+                        sessionIdentityDoc,
                       })}
                     {currentStep === 2 &&
                       renderStep2({
@@ -2229,6 +2347,9 @@ interface Step1Props {
   partnerBirthDateIssue: string | null;
   partnerLookupInfo: { nombre: string } | null;
   handlePartnerCedulaChange: (value: string) => void;
+  /** Identidad: documento de la sesión cuando NO coincide con el escrito
+   *  en modo "Para mí" (null = sin conflicto o sin guard aplicable) */
+  sessionIdentityDoc: string | null;
 }
 
 function renderStep1({
@@ -2248,6 +2369,7 @@ function renderStep1({
   partnerBirthDateIssue,
   partnerLookupInfo,
   handlePartnerCedulaChange,
+  sessionIdentityDoc,
 }: Step1Props) {
   // ── Inicio limpio: primero la CÉDULA ──
   // El formulario NO despliega los datos personales hasta que hay una cédula
@@ -2550,7 +2672,23 @@ function renderStep1({
           aria-invalid={!!errors.cedula}
         />
         <FieldError message={errors.cedula} />
-        {!datosVisibles && (
+        {/* Identidad EN VIVO: "Para mí" con sesión iniciada y un documento
+            ajeno → aviso claro mientras escribe (antes de intentar avanzar). */}
+        {sessionIdentityDoc && (
+          <div className="mt-2 flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+            <Info className="mt-0.5 size-3.5 shrink-0" />
+            <p className="leading-relaxed">
+              <span className="font-semibold">
+                Este documento no coincide con tu sesión iniciada (Documento{" "}
+                {sessionIdentityDoc}).
+              </span>{" "}
+              Si estás inscribiendo a otra persona, cambia la Modalidad de
+              inscripción a «Para otra persona» — o esa persona puede crear su
+              propia cuenta e inscribirse desde su sesión.
+            </p>
+          </div>
+        )}
+        {!datosVisibles && !sessionIdentityDoc && (
           <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-2">
             <KeyRound className="size-3.5 shrink-0" />
             Escribe el número para comenzar — si ya participaste con nosotros,
@@ -3767,6 +3905,116 @@ function BancoEmisorSelector({
   );
 }
 
+/**
+ * Selector BUSCABLE del banco de ORIGEN para Zelle y Depósito en Divisas:
+ * lista práctica de los bancos de EE. UU. más frecuentes + «Otro
+ * (especificar)», que despliega un campo libre para cualquier banco no
+ * listado (incluye bancos de otros países). Guarda el nombre del banco en
+ * formData.paymentBank (misma columna que el Pago Móvil).
+ */
+function BancoOrigenSelector({
+  value,
+  onChange,
+  invalid,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  invalid: boolean;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const isListed = BANCOS_USA.includes(value);
+  // Modo "Otro": se activa al elegir el ítem especial y también si el valor
+  // actual es un nombre libre (ej. banco extranjero escrito a mano).
+  const [otroPicked, setOtroPicked] = useState(false);
+  const showOtroInput =
+    otroPicked || (!!value.trim() && !isListed);
+  return (
+    <div>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            role="combobox"
+            aria-expanded={open}
+            aria-invalid={invalid}
+            className={`flex h-9 w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm transition-[color,box-shadow] ${
+              invalid
+                ? "border-red-500 ring-2 ring-red-100"
+                : "border-gray-200 bg-white"
+            } ${value ? "text-gray-900" : "text-gray-400"}`}
+          >
+            <span className="truncate text-left">
+              {value ||
+                placeholder ||
+                "Busca tu banco (ej. Chase, Bank of America)…"}
+            </span>
+            <ChevronRight className="size-4 shrink-0 rotate-90 text-gray-400" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          className="w-[min(420px,var(--radix-popover-trigger-width))] p-0"
+          align="start"
+        >
+          <Command>
+            <CommandInput placeholder="Banco de origen — nombre…" />
+            <CommandList className="max-h-64">
+              <CommandEmpty>Sin coincidencias.</CommandEmpty>
+              <CommandGroup>
+                {BANCOS_USA.map((nombre) => (
+                  <CommandItem
+                    key={nombre}
+                    value={nombre}
+                    onSelect={() => {
+                      onChange(nombre);
+                      setOtroPicked(false);
+                      setOpen(false);
+                    }}
+                    className="cursor-pointer"
+                  >
+                    <Check
+                      className={`mr-2 size-4 ${
+                        value === nombre ? "opacity-100" : "opacity-0"
+                      }`}
+                    />
+                    <span className="font-medium">{nombre}</span>
+                  </CommandItem>
+                ))}
+                <CommandItem
+                  value="otro banco especificar"
+                  onSelect={() => {
+                    onChange("");
+                    setOtroPicked(true);
+                    setOpen(false);
+                  }}
+                  className="cursor-pointer"
+                >
+                  <Check
+                    className={`mr-2 size-4 ${
+                      showOtroInput ? "opacity-100" : "opacity-0"
+                    }`}
+                  />
+                  Otro (especificar)
+                </CommandItem>
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+      {showOtroInput && (
+        <Input
+          className="mt-2"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Escribe el nombre del banco (ej. Banco Popular, República Dominicana)…"
+          aria-invalid={invalid}
+        />
+      )}
+    </div>
+  );
+}
+
 function renderStep3({
   formData,
   errors,
@@ -3940,7 +4188,13 @@ function renderStep3({
 
         <RadioGroup
           value={formData.paymentMethod}
-          onValueChange={(v) => update("paymentMethod", v)}
+          onValueChange={(v) => {
+            update("paymentMethod", v);
+            // Cada método tiene su PROPIO selector de banco: al cambiar de
+            // método se limpia el banco anterior (un banco venezolano del
+            // Pago Móvil no debe colarse en el Zelle y viceversa).
+            update("paymentBank", "");
+          }}
           className="grid gap-3 sm:grid-cols-2"
         >
           {METODOS_PAGO.map((m) => {
@@ -4034,6 +4288,42 @@ function renderStep3({
                 <Info className="mt-0.5 size-3 shrink-0" />
                 Necesitamos saber desde qué banco hiciste el Pago Móvil para
                 conciliar tu pago más rápido.
+              </p>
+            </div>
+          )}
+
+          {/* BANCO de ORIGEN (Zelle y Depósito en Divisas): desde qué banco
+              envió/depositó el corredor. Con Zelle se muestra la lista
+              práctica de bancos de EE. UU. frecuentes + «Otro» con campo
+              libre; en Divisas se reporta el banco de origen de forma clara
+              (cualquier banco, EE. UU. u otro país). Obligatorio para poder
+              conciliar el pago aunque la referencia no se encuentre. */}
+          {(formData.paymentMethod === "zelle" ||
+            formData.paymentMethod === "divisas") && (
+            <div>
+              <Label className="mb-1.5 block">
+                <Landmark className="size-3.5" />{" "}
+                {formData.paymentMethod === "zelle"
+                  ? "Banco emisor del Zelle (desde donde enviaste)"
+                  : "Banco de origen del depósito (desde donde depositaste)"}
+                <RequiredMark />
+              </Label>
+              <BancoOrigenSelector
+                value={formData.paymentBank}
+                onChange={(v) => update("paymentBank", v)}
+                invalid={!!errors.paymentBank}
+                placeholder={
+                  formData.paymentMethod === "zelle"
+                    ? "Busca tu banco (ej. Chase, Bank of America)…"
+                    : "Busca o especifica el banco de origen…"
+                }
+              />
+              <FieldError message={errors.paymentBank} />
+              <p className="mt-1.5 flex items-start gap-1 text-[11px] text-gray-400">
+                <Info className="mt-0.5 size-3 shrink-0" />
+                {formData.paymentMethod === "zelle"
+                  ? "Selecciona el banco desde el que enviaste el Zelle — si no está en la lista, usa «Otro (especificar)» y escribe su nombre."
+                  : "Indica desde qué banco hiciste el depósito en divisas — si no está en la lista, usa «Otro (especificar)» y escribe su nombre y país (ej. «Banco Popular, República Dominicana»)."}
               </p>
             </div>
           )}

@@ -627,9 +627,10 @@ export async function POST(
         currency: amounts.currency,
         paymentMethod: paymentMethod || "",
         paymentRef: paymentRef || "",
-        // Banco EMISOR del Pago Móvil (vacío en otros métodos)
+        // Banco EMISOR/ORIGEN del pago (Pago Móvil, Zelle y Depósito en
+        // Divisas) — vacío en los demás métodos
         paymentBank:
-          String(paymentMethod || "") === "movil"
+          ["movil", "zelle", "divisas"].includes(String(paymentMethod || ""))
             ? String(paymentBank || "").trim()
             : "",
         paymentProofUrl: paymentProof || null,
