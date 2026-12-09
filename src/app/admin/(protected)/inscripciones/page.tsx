@@ -156,11 +156,15 @@ interface EventsData {
   id: string;
   title: string;
   slug?: string;
+  bibBoxSize?: number; // Tamaño de caja física (para la etiqueta Caja X–Y del mapa)
 }
 
 interface CategoryData {
   id: string;
   name: string;
+  // Tramo correlativo propio de la categoría (mapa de ocupación de dorsales)
+  bibStart?: number | null;
+  bibEnd?: number | null;
 }
 
 interface PaymentRecordUI {
@@ -378,12 +382,40 @@ export default function AdminInscripcionesPage() {
           ? data.map((c: Record<string, unknown>) => ({
               id: String(c.id),
               name: String(c.name),
+              // Tramo correlativo propio (alimenta el mapa de ocupación)
+              bibStart: c.bibStart != null ? Number(c.bibStart) : null,
+              bibEnd: c.bibEnd != null ? Number(c.bibEnd) : null,
             }))
           : [];
         setCategories(cats);
       }
     } catch {
       setCategories([]);
+    }
+  }, []);
+
+  // ── Mapa de ocupación de dorsales (resumen LIGERO del evento) ──
+  // taken = todos los números ya tomados (asignados al aprobar + reservas
+  // manuales); reserved = los de inscripciones aún PENDIENTES. Se refresca
+  // junto con la lista de inscripciones (mismo ciclo) para que el mapa
+  // "Disposición de los dorsales" esté siempre al día sin tocar el flujo
+  // de aprobación.
+  const [bibSummary, setBibSummary] = useState<{
+    taken: number[];
+    reserved: number[];
+  } | null>(null);
+  const loadBibSummary = useCallback(async (eventId: string) => {
+    try {
+      const res = await fetch(`/api/admin/events/${eventId}/bib-summary`);
+      if (res.ok) {
+        const data = await res.json();
+        setBibSummary({
+          taken: Array.isArray(data.taken) ? data.taken : [],
+          reserved: Array.isArray(data.reserved) ? data.reserved : [],
+        });
+      }
+    } catch {
+      // silencioso: el mapa es informativo, nunca bloquea la gestión
     }
   }, []);
 
@@ -405,13 +437,15 @@ export default function AdminInscripcionesPage() {
         const pag = data.pagination || data;
         setTotal(pag.total || 0);
         setTotalPages(pag.totalPages || 0);
+        // El mapa de dorsales se refresca en el MISMO ciclo que la lista
+        if (eventFilter !== "all") loadBibSummary(eventFilter);
       }
     } catch {
       // Silently handle
     } finally {
       setLoading(false);
     }
-  }, [page, eventFilter, statusFilter, categoryFilter, search]);
+  }, [page, eventFilter, statusFilter, categoryFilter, search, loadBibSummary]);
 
   const fetchPayments = useCallback(async () => {
     try {
@@ -452,6 +486,7 @@ export default function AdminInscripcionesPage() {
     } else {
       setCategories([]);
       setCategoryFilter("all");
+      setBibSummary(null);
     }
   }, [eventFilter, fetchCategories]);
 
@@ -1041,6 +1076,51 @@ export default function AdminInscripcionesPage() {
     }
   };
 
+  // ── Tramos correlativos del evento seleccionado (mapa de ocupación) ──
+  // Cada categoría aporta SU tramo Desde–Hasta exclusivo; la caja física se
+  // deriva del tamaño de caja del evento (igual criterio que el servidor).
+  const bibBoxRangeOf = (n: number, size: number): [number, number] => {
+    const s = size > 0 ? Math.floor(size) : 100;
+    const boxStart = n < s ? 1 : Math.floor(n / s) * s;
+    return [boxStart, boxStart === 1 ? s - 1 : boxStart + s - 1];
+  };
+  const bibMapEvent =
+    eventFilter !== "all"
+      ? events.find((e) => e.id === eventFilter) || null
+      : null;
+  const bibMapBoxSize = bibMapEvent?.bibBoxSize || 100;
+  const bibTramos = categories
+    .filter(
+      (c) =>
+        c.bibStart != null &&
+        c.bibEnd != null &&
+        (c.bibEnd as number) >= (c.bibStart as number) &&
+        (c.bibStart as number) > 0
+    )
+    .map((c) => {
+      const start = c.bibStart as number;
+      const end = c.bibEnd as number;
+      const [bs, be] = bibBoxRangeOf(start, bibMapBoxSize);
+      const [es, ee] = bibBoxRangeOf(end, bibMapBoxSize);
+      const caja =
+        bs === es ? `Caja ${bs}–${be}` : `Cajas ${bs}–${be} y ${es}–${ee}`;
+      return {
+        id: c.id,
+        name: c.name,
+        start,
+        end,
+        size: end - start + 1,
+        caja,
+        used: bibSummary
+          ? bibSummary.taken.filter((n) => n >= start && n <= end).length
+          : null,
+        reservedCount: bibSummary
+          ? bibSummary.reserved.filter((n) => n >= start && n <= end).length
+          : null,
+      };
+    })
+    .sort((a, b) => a.start - b.start);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -1230,6 +1310,78 @@ export default function AdminInscripcionesPage() {
           )}
         </div>
       </div>
+
+      {/* MAPA DE OCUPACIÓN DE DORSALES del evento seleccionado — los mismos
+          tramos correlativos que configura el generador de categorías: cada
+          tramo (Desde–Hasta) es exclusivo de su categoría y muestra su caja
+          física de entrega y ocupación real (asignados al aprobar, reservados
+          manualmente y libres). Informativo: nunca bloquea la gestión. */}
+      {eventFilter !== "all" && bibTramos.length > 0 && (
+        <div className="rounded-xl border shadow-sm bg-white p-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-foreground">
+              Disposición de los dorsales{bibMapEvent ? ` · ${bibMapEvent.title}` : ""}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              Cada tramo es exclusivo de su categoría · la caja física se comparte entre tramos consecutivos · el número real se asigna al aprobar
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {bibTramos.map((t) => {
+              const pct =
+                t.used != null && t.size > 0
+                  ? Math.round((t.used / t.size) * 100)
+                  : null;
+              const assigned =
+                t.used != null && t.reservedCount != null
+                  ? t.used - t.reservedCount
+                  : null;
+              const free = t.used != null ? t.size - t.used : null;
+              return (
+                <div
+                  key={t.id}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/20 px-3 py-1.5 text-xs"
+                >
+                  <span className="font-mono font-bold text-foreground">
+                    {t.start}–{t.end}
+                  </span>
+                  <span className="font-medium text-foreground min-w-[120px]">
+                    {t.name}
+                  </span>
+                  <span className="text-[11px] font-medium text-orange-700 bg-orange-50 border border-orange-200 rounded px-1.5 py-0.5">
+                    {t.caja}
+                  </span>
+                  {pct != null && assigned != null && t.reservedCount != null ? (
+                    <div className="flex items-center gap-2 ml-auto min-w-[180px]">
+                      <div className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            pct >= 90
+                              ? "bg-red-500"
+                              : pct >= 70
+                                ? "bg-amber-500"
+                                : "bg-emerald-500"
+                          )}
+                          style={{ width: `${Math.min(100, pct)}%` }}
+                        />
+                      </div>
+                      <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                        {assigned} asignados · {t.reservedCount} reservados ·{" "}
+                        {free} libres
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-[10px] text-muted-foreground ml-auto">
+                      Cargando ocupación…
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Barra de acciones masivas */}
       {selectedIds.size > 0 && (

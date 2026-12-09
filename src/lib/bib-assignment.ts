@@ -6,27 +6,31 @@ import {
 } from "@/lib/bib-lots";
 
 /**
- * Asignación atómica de dorsales (Bloques "lotes por categoría"):
+ * Asignación atómica de dorsales (tramos correlativos por categoría):
  *
  * - El dorsal se asigna SOLO cuando la inscripción se APRUEBA (o al registrar
  *   una inscripción presencial ya verificada). Las PENDING/REJECTED quedan con
  *   bibNumber NULL y NO queman números.
  * - REGLA DEL ORGANIZADOR: los números más bajos son para ÉLITE, luego
  *   Juvenil y de ahí de menor a mayor edad. Un corredor SOLO recibe números
- *   dentro del lote de su categoría — NUNCA un número de otra categoría
- *   (excepción: varias categorías unidas por el BLOQUE COMPARTIDO
- *   Category.bibSharedKey comparten el mismo lote y se reparten sus números
- *   por orden de aprobación).
- *   Si el lote está lleno, se devuelve un motivo claro (no se roba un número
+ *   dentro del TRAMO PROPIO de su categoría (bibStart–bibEnd configurado en
+ *   el generador) — NUNCA un número de otra categoría (sin mezclar Libre con
+ *   Juvenil). Tramos consecutivos de varias categorías pueden compartir la
+ *   misma CAJA FÍSICA de entrega (Caja 1 = 1–99): la caja solo agrupa los
+ *   números para retirar kits, jamás comparte la asignación.
+ *   Si el tramo está lleno, se devuelve un motivo claro (no se roba un número
  *   de otra categoría ni se usa un fallback global).
- * - Si la categoría no tiene lote explícito (bibStart/bibEnd), se calcula un
+ * - Las RESERVAS MANUALES (dorsal fijado a mano en una inscripción PENDIENTE,
+ *   ej. #5 para un corredor puntual) están en takenSet y el motor las salta:
+ *   al aprobar esa inscripción se confirma su número tal cual.
+ * - Si la categoría no tiene tramo explícito (bibStart/bibEnd), se calcula un
  *   LOTE IMPLÍCITO ordenado (Élite → Juvenil → menor a mayor edad) con el
  *   MARGEN de RESERVA_PRESENCIAL (10) números por categoría para el sábado.
  * - El fallback global (1..max) SOLO aplica si el evento no tiene ninguna
  *   categoría configurada (no hay orden posible).
  * - El índice único parcial (eventId, bibNumber) en BD es la última barrera
  *   contra duplicados por carreras simultáneas; ante conflicto se reintenta
- *   con el siguiente número libre DENTRO del mismo lote.
+ *   con el siguiente número libre DENTRO del mismo tramo.
  */
 
 export interface BibAssignmentResult {
@@ -130,49 +134,19 @@ export async function assignBibForRegistration(
         name: cat.name,
         distanceId: cat.distanceId ?? null,
       };
-      // BLOQUE COMPARTIDO: devuelve el rango unificado del grupo de categorías
-      // que comparten la misma clave (primer rango completo del grupo).
-      const findSharedRange = (rawKey: string) => {
-        const key = rawKey.trim().toUpperCase();
-        if (!key) return null;
-        const range = eventCategories.find(
-          (c) =>
-            (c.bibSharedKey || "").trim().toUpperCase() === key &&
-            c.bibStart != null &&
-            c.bibEnd != null &&
-            c.bibEnd >= c.bibStart &&
-            c.bibStart > 0
-        );
-        return range ? { start: range.bibStart, end: range.bibEnd } : null;
-      };
-
+      // TRAMO CORRELATIVO PROPIO de la categoría (Desde–Hasta configurado en
+      // el generador): el dorsal sale del primer número libre DENTRO de este
+      // rango — sin mezclar categorías ni duplicar números (takenSet + índice
+      // único lo garantizan). Varias categorías con tramos consecutivos
+      // comparten la CAJA FÍSICA de entrega sin afectar la asignación.
       if (
         cat.bibStart != null &&
         cat.bibEnd != null &&
         cat.bibEnd >= cat.bibStart &&
         cat.bibStart > 0
       ) {
-        // Lote EXPLÍCITO configurado por el organizador. Con BLOQUE COMPARTIDO
-        // (bibSharedKey): todas las categorías del mismo grupo comparten ESTE
-        // rango — el dorsal sale del primer número libre del bloque común
-        // (los números se reparten entre las categorías del grupo por orden
-        // de aprobación). Sin clave: lote exclusivo de esta categoría.
-        const shared = findSharedRange(cat.bibSharedKey || "");
-        if (shared) {
-          lotStart = shared.start;
-          lotEnd = shared.end;
-        } else {
-          lotStart = cat.bibStart;
-          lotEnd = cat.bibEnd;
-        }
-      } else if (cat.bibSharedKey) {
-        // Con clave compartida pero sin rango propio: usa el rango de la
-        // primera categoría del grupo que lo tenga completo.
-        const shared = findSharedRange(cat.bibSharedKey);
-        if (shared) {
-          lotStart = shared.start;
-          lotEnd = shared.end;
-        }
+        lotStart = cat.bibStart;
+        lotEnd = cat.bibEnd;
       }
     }
   }
