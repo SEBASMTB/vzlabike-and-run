@@ -325,6 +325,48 @@ function bibOverlapError(categories: CategoryRow[]): string | null {
 }
 
 /**
+ * INDICADOR EN VIVO DE DORSALES LIBRES: recorre los tramos Desde–Hasta
+ * válidos de TODAS las categorías y devuelve los números que QUEDAN SIN
+ * CUBRIR — el hueco antes del primer tramo (ej. 1–50 si el primero empieza
+ * en 51) y los huecos entre tramos (Libre M 1–30 y Libre F 40–60 →
+ * 31–39 libre) — más `tail`, el primer número libre "de ahí en adelante"
+ * (todo lo que supera el tramo más alto aún no está asignado).
+ * Compartir la CAJA FÍSICA nunca genera hueco: solo importa si los números
+ * están cubiertos por algún tramo o no. Las filas incompletas/inválidas se
+ * ignoran aquí (el error visible lo muestra bibOverlapError); sin tramos
+ * válidos devuelve covered=0 y la franja del indicador no se renderiza.
+ */
+function bibFreeGaps(categories: CategoryRow[]): {
+  gaps: { s: number; e: number }[];
+  tail: number; // primer número libre tras lo ya cubierto
+  covered: number; // total de números cubiertos por tramos válidos
+} {
+  const ranges = categories
+    .filter((c) => c.bibStart !== "" && c.bibEnd !== "")
+    .map((c) => ({ s: parseInt(c.bibStart, 10), e: parseInt(c.bibEnd, 10) }))
+    .filter(
+      (r) =>
+        Number.isFinite(r.s) && Number.isFinite(r.e) && r.s >= 1 && r.e >= r.s
+    )
+    .sort((a, b) => a.s - b.s);
+
+  if (ranges.length === 0) return { gaps: [], tail: 1, covered: 0 };
+
+  const gaps: { s: number; e: number }[] = [];
+  let cursor = 1; // los dorsales empiezan en 1
+  let covered = 0;
+  for (const r of ranges) {
+    if (r.s > cursor) gaps.push({ s: cursor, e: r.s - 1 });
+    // Números de este tramo ya contados (solo pasa si hay solape, estado
+    // de error que igualmente no debe romper el indicador):
+    const dup = Math.max(0, Math.min(cursor - 1, r.e) - r.s + 1);
+    covered += r.e - r.s + 1 - dup;
+    cursor = Math.max(cursor, r.e + 1);
+  }
+  return { gaps, tail: cursor, covered };
+}
+
+/**
  * CAJA DE 100 NÚMEROS (entrega de kits): a qué caja física pertenece un
  * dorsal. Mismo criterio que el servidor (bibBoxLabel en payment-accounts):
  * bloques de `boxSize` — con 100 → 1–99, 100–199, 200–299…
@@ -3617,24 +3659,27 @@ export default function EventFormPage({
                     en cada fila — ya no se necesita datalist de sugerencias. */}
                 {/* TABLA FIJA (table-fixed): las anchuras de las columnas son
                     EXACTAS (antes el auto-layout las ignoraba y aplastaba
-                    Nombre a ~140px). Nombre w-60 lee nombres completos, las
-                    edades muestran 2-3 dígitos holgados y la suma cabe sin
-                    scroll interno en pantallas normales (min-w solo como
-                    fallback móvil). El Género es un Select con las 4 opciones
-                    (M/F/MIXTO/DUPLAS) en cada fila. */}
+                    Nombre a ~140px). Nombre w-40 — a los nombres cortos tipo
+                    "15-18 M" les sobraba media columna con w-60 y ese espacio
+                    se reparte donde duele: Desde/Hasta w-20 (4 dígitos cómodos
+                    y legibles) y Modalidad w-30 ("Individual" sin recorte);
+                    las edades muestran 2-3 dígitos holgados y la suma (1098px)
+                    cabe sin scroll interno en pantallas normales (min-w solo
+                    como fallback móvil). El Género es un Select con las 4
+                    opciones (M/F/MIXTO/DUPLAS) en cada fila. */}
                 <Table className="table-fixed min-w-[900px] [&_input]:[appearance:textfield] [&_input::-webkit-outer-spin-button]:appearance-none [&_input::-webkit-inner-spin-button]:appearance-none">
                   <TableHeader>
                     <TableRow>
                       <TableHead className="text-xs w-14 whitespace-nowrap">Orden</TableHead>
-                      <TableHead className="text-xs w-60 whitespace-nowrap">Nombre</TableHead>
+                      <TableHead className="text-xs w-40 whitespace-nowrap">Nombre</TableHead>
                       <TableHead className="text-xs w-28 whitespace-nowrap">Género</TableHead>
                       <TableHead className="text-xs w-18 whitespace-nowrap">Edad mín.</TableHead>
                       <TableHead className="text-xs w-18 whitespace-nowrap">Edad máx.</TableHead>
-                      <TableHead className="text-xs w-26 whitespace-nowrap">Modalidad</TableHead>
+                      <TableHead className="text-xs w-30 whitespace-nowrap">Modalidad</TableHead>
                       <TableHead className="text-xs w-16 whitespace-nowrap">Dist. KM</TableHead>
                       <TableHead className="text-xs w-16 whitespace-nowrap">Precio</TableHead>
-                      <TableHead className="text-xs w-16 whitespace-nowrap" title="Dorsal inicial del tramo de esta categoría">Desde</TableHead>
-                      <TableHead className="text-xs w-16 whitespace-nowrap" title="Dorsal final del tramo de esta categoría">Hasta</TableHead>
+                      <TableHead className="text-xs w-20 whitespace-nowrap" title="Dorsal inicial del tramo de esta categoría">Desde</TableHead>
+                      <TableHead className="text-xs w-20 whitespace-nowrap" title="Dorsal final del tramo de esta categoría">Hasta</TableHead>
                       <TableHead className="text-xs w-22 whitespace-nowrap">Caja kit</TableHead>
                       <TableHead className="text-xs w-[130px]"></TableHead>
                     </TableRow>
@@ -3870,7 +3915,7 @@ export default function EventFormPage({
                             onChange={(e) =>
                               handleUpdateCategory(idx, "bibStart", e.target.value)
                             }
-                            className="h-8 text-sm w-full font-mono"
+                            className="h-8 text-sm w-full font-mono px-2"
                             placeholder="—"
                           />
                         </TableCell>
@@ -3882,7 +3927,7 @@ export default function EventFormPage({
                             onChange={(e) =>
                               handleUpdateCategory(idx, "bibEnd", e.target.value)
                             }
-                            className="h-8 text-sm w-full font-mono"
+                            className="h-8 text-sm w-full font-mono px-2"
                             placeholder="—"
                           />
                         </TableCell>
@@ -3971,6 +4016,48 @@ export default function EventFormPage({
                 </Table>
               </div>
               <div className="border-t px-4 py-2 bg-muted/30 flex flex-wrap items-center justify-between gap-2">
+                {/* INDICADOR EN VIVO DE DORSALES LIBRES: se recalcula en cada
+                    tecla de Desde/Hasta — franja compacta con los huecos sin
+                    cubrir (antes y entre tramos) y el resto libre a partir
+                    del tramo más alto, para ver de un vistazo qué numeración
+                    queda disponible sin abrir el mapa de disposición. */}
+                {(() => {
+                  const free = bibFreeGaps(categories);
+                  if (free.covered === 0) return null;
+                  return (
+                    <p className="basis-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+                      <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+                        <Hash className="size-3.5 text-red-500" aria-hidden />
+                        Dorsales libres:
+                      </span>
+                      {free.gaps.length === 0 ? (
+                        <span
+                          className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
+                          title="Todos los números desde el 1 hasta el final del último tramo están cubiertos"
+                        >
+                          1–{free.tail - 1} cubiertos sin huecos
+                        </span>
+                      ) : (
+                        free.gaps.map((g) => (
+                          <span
+                            key={`libre-${g.s}`}
+                            className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-mono font-semibold text-amber-800"
+                            title="Números sin ninguna categoría asignada"
+                          >
+                            {g.s}–{g.e}
+                          </span>
+                        ))
+                      )}
+                      <span className="text-[11px] text-muted-foreground">
+                        · libres desde{" "}
+                        <span className="font-mono font-semibold text-foreground">
+                          {free.tail}
+                        </span>{" "}
+                        en adelante · se actualiza al escribir Desde / Hasta
+                      </span>
+                    </p>
+                  );
+                })()}
                 <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
                   {visibleCategories.length} categorías activas
                   {distances.length > 0 && (
