@@ -1989,7 +1989,12 @@ export default function EventFormPage({
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    {/* Contenedor AMPLIO: la tabla de categorías vive en una sección con 12
+        columnas — con el ancho anterior (max-w-4xl = 896px) el nombre se
+        recortaba ("15-") y las edades se cortaban. max-w-7xl deja respirar
+        a la tabla (el navegador reparte el sobrante a la columna más ancha:
+        Nombre) y elimina el scroll horizontal interno en pantallas normales. */}
+    <div className="max-w-7xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button
@@ -3681,19 +3686,24 @@ export default function EventFormPage({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="text-xs w-14">Orden</TableHead>
-                      <TableHead className="text-xs w-56">Nombre</TableHead>
-                      <TableHead className="text-xs w-28">Género</TableHead>
-                      <TableHead className="text-xs w-20">Edad mín.</TableHead>
-                      <TableHead className="text-xs w-20">Edad máx.</TableHead>
-                      <TableHead className="text-xs w-28">Modalidad</TableHead>
-                      <TableHead className="text-xs w-24">Dist. KM</TableHead>
-                      <TableHead className="text-xs w-24">Precio</TableHead>
-                      <TableHead className="text-xs w-24">Dorsal desde</TableHead>
-                      <TableHead className="text-xs w-24">Dorsal hasta</TableHead>
+                      {/* Anchuras: Nombre es la columna PROTAGONISTA (w-72, lee
+                          nombres completos tipo "Libre Masculino 18-39" sin
+                          recortes) y las edades tienen espacio de sobra para
+                          2-3 dígitos; la suma cabe en el contenedor amplio sin
+                          scroll interno. */}
+                      <TableHead className="text-xs w-12 whitespace-nowrap">Orden</TableHead>
+                      <TableHead className="text-xs w-72 whitespace-nowrap">Nombre</TableHead>
+                      <TableHead className="text-xs w-28 whitespace-nowrap">Género</TableHead>
+                      <TableHead className="text-xs w-20 whitespace-nowrap">Edad mín.</TableHead>
+                      <TableHead className="text-xs w-20 whitespace-nowrap">Edad máx.</TableHead>
+                      <TableHead className="text-xs w-28 whitespace-nowrap">Modalidad</TableHead>
+                      <TableHead className="text-xs w-14 whitespace-nowrap">Dist. KM</TableHead>
+                      <TableHead className="text-xs w-16 whitespace-nowrap">Precio</TableHead>
+                      <TableHead className="text-xs w-16 whitespace-nowrap">Dorsal desde</TableHead>
+                      <TableHead className="text-xs w-16 whitespace-nowrap">Dorsal hasta</TableHead>
                       <TableHead className="text-xs w-28">Lote compartido</TableHead>
-                      <TableHead className="text-xs w-28">Caja kit</TableHead>
-                      <TableHead className="text-xs w-28"></TableHead>
+                      <TableHead className="text-xs w-24 whitespace-nowrap">Caja kit</TableHead>
+                      <TableHead className="text-xs w-20"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -3903,7 +3913,7 @@ export default function EventFormPage({
                                 e.target.value
                               )
                             }
-                            className="h-8 text-sm w-20"
+                            className="h-8 text-sm w-full"
                             placeholder="—"
                           />
                         </TableCell>
@@ -3916,7 +3926,7 @@ export default function EventFormPage({
                             onChange={(e) =>
                               handleUpdateCategory(idx, "price", e.target.value)
                             }
-                            className="h-8 text-sm w-20"
+                            className="h-8 text-sm w-full"
                           />
                         </TableCell>
                         <TableCell>
@@ -3927,7 +3937,7 @@ export default function EventFormPage({
                             onChange={(e) =>
                               handleUpdateCategory(idx, "bibStart", e.target.value)
                             }
-                            className="h-8 text-sm w-20 font-mono"
+                            className="h-8 text-sm w-full font-mono"
                             placeholder="—"
                           />
                         </TableCell>
@@ -3939,7 +3949,7 @@ export default function EventFormPage({
                             onChange={(e) =>
                               handleUpdateCategory(idx, "bibEnd", e.target.value)
                             }
-                            className="h-8 text-sm w-20 font-mono"
+                            className="h-8 text-sm w-full font-mono"
                             placeholder="—"
                           />
                         </TableCell>
