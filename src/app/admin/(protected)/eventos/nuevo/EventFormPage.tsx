@@ -640,6 +640,83 @@ export default function EventFormPage({
   const [bibBoxCustomMode, setBibBoxCustomMode] = useState(false);
   const [bibStartFrom, setBibStartFrom] = useState<string>("1");
 
+  // ── DISPOSICIÓN DE LOS LOTES: ocupación real de dorsales del evento ──
+  // taken = todos los números ya tomados (asignados al aprobar + reservados
+  // manualmente); reserved = los tomados por inscripciones aún PENDIENTES.
+  // La lista viene de la API ligera bib-summary y alimenta la barra de
+  // ocupación por bloque bajo la tabla de categorías.
+  const [bibTaken, setBibTaken] = useState<number[]>([]);
+  const [bibReserved, setBibReserved] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (!eventId) {
+      setBibTaken([]);
+      setBibReserved([]);
+      return;
+    }
+    let alive = true;
+    fetch(`/api/admin/events/${eventId}/bib-summary`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { taken?: number[]; reserved?: number[] } | null) => {
+        if (alive && j) {
+          setBibTaken(j.taken || []);
+          setBibReserved(j.reserved || []);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [eventId]);
+
+  // Bloques configurados en la tabla (en vivo): filas con rango completo
+  // agrupadas por clave compartida ("Compartido: X") o como bloque exclusivo
+  // por fila. Ordenados por número inicial — alimenta el mapa visual.
+  const bibBlocks = useMemo(() => {
+    interface BibBlock {
+      groupKey: string; // "" = exclusivo de una fila
+      label: string | null;
+      start: number;
+      end: number;
+      cats: string[];
+      distanceKey: string;
+    }
+    const map = new Map<string, BibBlock>();
+    for (const c of categories) {
+      const s = parseInt(c.bibStart, 10);
+      const e = parseInt(c.bibEnd, 10);
+      if (!Number.isFinite(s) || !Number.isFinite(e) || s < 1 || e < s) continue;
+      const g = bibGroupKeyOf(c);
+      const id = g ? `g:${g}` : `s:${c.id || c.name}|${s}-${e}`;
+      const cur = map.get(id);
+      if (cur) {
+        const name = c.name || "(sin nombre)";
+        if (!cur.cats.includes(name)) cur.cats.push(name);
+        cur.start = Math.min(cur.start, s);
+        cur.end = Math.max(cur.end, e);
+      } else {
+        map.set(id, {
+          groupKey: g,
+          // Etiqueta legible: la clave tal como la escribió el organizador
+          label: (c.bibSharedKey || "").trim() || null,
+          start: s,
+          end: e,
+          cats: [c.name || "(sin nombre)"],
+          distanceKey: c.distanceKey || "",
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) => a.start - b.start);
+  }, [categories]);
+
+  // Tamaño de caja efectivo del bloque (el de la pestaña de su primera fila,
+  // o el global del evento) — para la etiqueta "Caja X–Y" del mapa.
+  const bibBlockBoxSize = (distanceKey: string): number =>
+    parseInt(
+      distances.find((d) => d.key === distanceKey)?.bibBlockSize || "",
+      10
+    ) || parseInt(formData.bibBoxSize, 10) || 100;
+
   // ── Tamaño de bloque/lote de dorsales POR PESTAÑA (Dorsales y Cajas) ──
   // Cada distancia (10K, 5K, caminata recreativa…) puede usar su PROPIO
   // tamaño (10, 20, 100, 150, 200, 300 o el número libre que escriba el
@@ -4015,6 +4092,103 @@ export default function EventFormPage({
                 <Plus className="size-4" />
                 Agregar fila en blanco
               </Button>
+            </div>
+          )}
+
+          {/* DISPOSICIÓN DE LOS LOTES DE DORSALES — mapa visual de los bloques
+              configurados (compartidos y exclusivos) con su ocupación real:
+              asignados al aprobar, reservados manualmente y libres. */}
+          {categories.length > 0 && (
+            <div className="mt-4 rounded-lg border bg-muted/20 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-foreground">
+                  Disposición de los lotes de dorsales
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Ordenado por número inicial · el dorsal real se asigna al aprobar
+                </p>
+              </div>
+              {bibBlocks.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Sin lotes configurados: cada categoría recibe el primer número libre del orden global (Élite → Juvenil → menor a mayor edad) con margen de reserva para el sábado.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {bibBlocks.map((b) => {
+                    const size = b.end - b.start + 1;
+                    const used = bibTaken.filter((n) => n >= b.start && n <= b.end).length;
+                    const reservedCount = bibReserved.filter((n) => n >= b.start && n <= b.end).length;
+                    const assigned = used - reservedCount;
+                    const free = size - used;
+                    const pct = size > 0 ? Math.round((used / size) * 100) : 0;
+                    const boxLabel = bibBoxesLabel(
+                      b.start,
+                      b.end,
+                      bibBlockBoxSize(b.distanceKey)
+                    );
+                    return (
+                      <div
+                        key={`${b.label || "solo"}-${b.start}-${b.end}`}
+                        className="rounded-md border bg-background px-3 py-2"
+                      >
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          <span className="font-mono font-bold text-foreground">
+                            {b.start}–{b.end}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {size} números{boxLabel ? ` · ${boxLabel}` : ""}
+                          </span>
+                          {b.label ? (
+                            <Badge
+                              className="bg-red-50 text-red-700 border-red-200 text-[10px] hover:bg-red-50"
+                              title="Bloque compartido: estas categorías reparten este lote por orden de aprobación (primer número libre del bloque común)"
+                            >
+                              Compartido: {b.label}
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] text-muted-foreground"
+                            >
+                              Exclusivo
+                            </Badge>
+                          )}
+                        </div>
+                        <p
+                          className="text-[11px] text-muted-foreground mt-0.5 truncate"
+                          title={b.cats.join(" · ")}
+                        >
+                          {b.cats.join(" · ")}
+                        </p>
+                        {eventId ? (
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <div className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden">
+                              <div
+                                className={cn(
+                                  "h-full rounded-full transition-all",
+                                  pct >= 90
+                                    ? "bg-red-500"
+                                    : pct >= 70
+                                      ? "bg-amber-500"
+                                      : "bg-emerald-500"
+                                )}
+                                style={{ width: `${Math.min(100, pct)}%` }}
+                              />
+                            </div>
+                            <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                              {assigned} asignados · {reservedCount} reservados · {free} libres
+                            </span>
+                          </div>
+                        ) : (
+                          <p className="text-[10px] text-muted-foreground mt-1">
+                            Se ocupará al aprobar las inscripciones (primer número libre del bloque).
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </FormSection>

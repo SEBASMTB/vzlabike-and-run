@@ -78,6 +78,11 @@ export default async function EditarEventoPage({
         price: cat.price,
         bibStart: cat.bibStart,
         bibEnd: cat.bibEnd,
+        // Clave del bloque compartido (mismo lote entre varias categorías)
+        bibSharedKey: cat.bibSharedKey ?? null,
+        // Modalidad de la fila (individual/dupla) — sin esto, editar el evento
+        // reescribiría las categorías DUPLA a INDIVIDUAL al guardar
+        modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
         // Pestaña de distancia a la que pertenece (null = general)
         distanceId: cat.distanceId,
         // Categoría Discapacidad de su pestaña (Task B)
