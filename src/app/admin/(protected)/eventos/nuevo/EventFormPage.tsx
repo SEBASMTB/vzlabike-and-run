@@ -3615,26 +3615,28 @@ export default function EventFormPage({
               >
                 {/* El Género es un Select con las 4 opciones (M/F/MIXTO/DUPLAS)
                     en cada fila — ya no se necesita datalist de sugerencias. */}
-                <Table>
+                {/* TABLA FIJA (table-fixed): las anchuras de las columnas son
+                    EXACTAS (antes el auto-layout las ignoraba y aplastaba
+                    Nombre a ~140px). Nombre w-60 lee nombres completos, las
+                    edades muestran 2-3 dígitos holgados y la suma cabe sin
+                    scroll interno en pantallas normales (min-w solo como
+                    fallback móvil). El Género es un Select con las 4 opciones
+                    (M/F/MIXTO/DUPLAS) en cada fila. */}
+                <Table className="table-fixed min-w-[900px] [&_input]:[appearance:textfield] [&_input::-webkit-outer-spin-button]:appearance-none [&_input::-webkit-inner-spin-button]:appearance-none">
                   <TableHeader>
                     <TableRow>
-                      {/* Anchuras: Nombre es la columna PROTAGONISTA (w-72, lee
-                          nombres completos tipo "Libre Masculino 18-39" sin
-                          recortes) y las edades tienen espacio de sobra para
-                          2-3 dígitos; la suma cabe en el contenedor amplio sin
-                          scroll interno. */}
-                      <TableHead className="text-xs w-12 whitespace-nowrap">Orden</TableHead>
-                      <TableHead className="text-xs w-72 whitespace-nowrap">Nombre</TableHead>
+                      <TableHead className="text-xs w-14 whitespace-nowrap">Orden</TableHead>
+                      <TableHead className="text-xs w-60 whitespace-nowrap">Nombre</TableHead>
                       <TableHead className="text-xs w-28 whitespace-nowrap">Género</TableHead>
-                      <TableHead className="text-xs w-20 whitespace-nowrap">Edad mín.</TableHead>
-                      <TableHead className="text-xs w-20 whitespace-nowrap">Edad máx.</TableHead>
-                      <TableHead className="text-xs w-28 whitespace-nowrap">Modalidad</TableHead>
-                      <TableHead className="text-xs w-14 whitespace-nowrap">Dist. KM</TableHead>
+                      <TableHead className="text-xs w-18 whitespace-nowrap">Edad mín.</TableHead>
+                      <TableHead className="text-xs w-18 whitespace-nowrap">Edad máx.</TableHead>
+                      <TableHead className="text-xs w-26 whitespace-nowrap">Modalidad</TableHead>
+                      <TableHead className="text-xs w-16 whitespace-nowrap">Dist. KM</TableHead>
                       <TableHead className="text-xs w-16 whitespace-nowrap">Precio</TableHead>
-                      <TableHead className="text-xs w-16 whitespace-nowrap">Dorsal desde</TableHead>
-                      <TableHead className="text-xs w-16 whitespace-nowrap">Dorsal hasta</TableHead>
-                      <TableHead className="text-xs w-24 whitespace-nowrap">Caja kit</TableHead>
-                      <TableHead className="text-xs w-20"></TableHead>
+                      <TableHead className="text-xs w-16 whitespace-nowrap" title="Dorsal inicial del tramo de esta categoría">Desde</TableHead>
+                      <TableHead className="text-xs w-16 whitespace-nowrap" title="Dorsal final del tramo de esta categoría">Hasta</TableHead>
+                      <TableHead className="text-xs w-22 whitespace-nowrap">Caja kit</TableHead>
+                      <TableHead className="text-xs w-[130px]"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -3743,7 +3745,7 @@ export default function EventFormPage({
                           >
                             <SelectTrigger
                               className={cn(
-                                "h-8 w-full text-xs font-semibold rounded-md border",
+                                "h-8 w-full px-2 text-xs font-semibold rounded-md border",
                                 cat.gender === "M"
                                   ? "bg-blue-50 text-blue-700 border-blue-200"
                                   : cat.gender === "F"
@@ -3815,7 +3817,7 @@ export default function EventFormPage({
                           >
                             <SelectTrigger
                               className={cn(
-                                "h-8 w-full text-xs font-semibold rounded-md border",
+                                "h-8 w-full px-2 text-xs font-semibold rounded-md border",
                                 cat.modality === "DUPLA"
                                   ? "bg-amber-50 text-amber-700 border-amber-200"
                                   : "bg-slate-50 text-slate-700 border-slate-200"
