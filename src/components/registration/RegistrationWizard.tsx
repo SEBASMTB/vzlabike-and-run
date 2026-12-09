@@ -940,6 +940,47 @@ export function RegistrationWizard({
     [baseCategoryPool, duplaMode]
   );
 
+  // ── ¿El evento tiene DUPAS reales para la pestaña elegida? ──
+  // La tarjeta "Dupla / Pareja" del Paso 1 SOLO existe si el pool de la
+  // distancia elegida (o las generales del evento, con el mismo fallback
+  // que baseCategoryPool) contiene categorías de dupla — por NOMBRE
+  // ("Dupla", "Pareja") o por la MODALIDAD DUPLA del generador. En eventos
+  // 100% individuales la opción se oculta y el flujo nace —y queda— en una
+  // opción individual válida ("Para mí"). Se ignora a propósito el filtro
+  // Discapacidad: dupla y discapacidad son excluyentes y elegir Dupla
+  // desmarca la casilla (comportamiento existente).
+  const duplaAvailable = useMemo(() => {
+    let base: RegCategory[] = [];
+    if (eventDistances.length === 0) {
+      base = categories;
+    } else {
+      if (!formData.distanceId) return false;
+      base = categories.filter(
+        (c) => (c.distanceId || null) === formData.distanceId
+      );
+      if (base.length === 0) {
+        base = categories.filter((c) => !c.distanceId);
+      }
+    }
+    if (base.length === 0) return false; // pool sintético: sin duplas
+    return base.some(
+      (c) => isDuplaCategoryName(c.name) || c.modality === "DUPLA"
+    );
+  }, [categories, eventDistances, formData.distanceId]);
+
+  // SAFEGUARD: si la pestaña elegida NO tiene duplas (p. ej. el corredor
+  // cambió de distancia después de activar la dupla), la modalidad vuelve
+  // sola a la opción individual válida: se apaga el modo dupla (limpia el
+  // integrante 2) y el RadioGroup cae en "Para mí" (registrationType nunca
+  // cambió al entrar a dupla). Nunca queda "dupla" seleccionado sin
+  // categorías de dupla que lo respalden.
+  useEffect(() => {
+    if (duplaMode && !duplaAvailable) {
+      handleDuplaModeChange(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [duplaMode, duplaAvailable]);
+
   const selectedCategory = useMemo(() => {
     const pool = categoriesForDistance;
     return pool.find((c) => c.id === formData.categoryId) || null;
@@ -1950,6 +1991,7 @@ export function RegistrationWizard({
                         bcvRates,
                         onModalityChange: handleModalityChange,
                         duplaMode,
+                        duplaAvailable,
                         partnerAge,
                         partnerBirthDateIssue,
                         partnerLookupInfo,
@@ -2179,6 +2221,9 @@ interface Step1Props {
   onModalityChange: (v: "self" | "other" | "dupla") => void;
   /** Modalidad dupla (2 integrantes que compiten juntos) */
   duplaMode: boolean;
+  /** ¿El evento/pestaña elegida tiene categorías Dupla? Si no, la tarjeta
+   *  "Dupla / Pareja" se OCULTA y quedan solo las opciones individuales */
+  duplaAvailable: boolean;
   /** Integrante 2: edad en vivo + diagnóstico de fecha + lookup */
   partnerAge: number | null;
   partnerBirthDateIssue: string | null;
@@ -2198,6 +2243,7 @@ function renderStep1({
   bcvRates,
   onModalityChange,
   duplaMode,
+  duplaAvailable,
   partnerAge,
   partnerBirthDateIssue,
   partnerLookupInfo,
@@ -2356,7 +2402,9 @@ function renderStep1({
           onValueChange={(v) =>
             onModalityChange(v as "self" | "other" | "dupla")
           }
-          className="grid gap-3 sm:grid-cols-3"
+          className={`grid gap-3 ${
+            duplaAvailable ? "sm:grid-cols-3" : "sm:grid-cols-2"
+          }`}
         >
           <label
             htmlFor="reg-self"
@@ -2406,31 +2454,38 @@ function renderStep1({
             </div>
           </label>
 
-          <label
-            htmlFor="reg-dupla"
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
-              duplaMode
-                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
-                : "border-gray-200 bg-white hover:border-gray-300"
-            }`}
-          >
-            <RadioGroupItem value="dupla" id="reg-dupla" className="mt-0.5" />
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <Users className="size-4 text-red-600" />
-                <span className="font-semibold text-gray-900">
-                  Dupla / Pareja
-                </span>
-                <span className="text-[10px] font-semibold uppercase text-gray-400">
-                  2 integrantes
-                </span>
+          {/* TARJETA DUPLA — SOLO cuando el evento/pestaña elegida tiene
+              categorías en modalidad Dupla (por nombre o MODALIDAD DUPLA).
+              En eventos 100% individuales la opción no se muestra y el
+              selector queda en "Para mí" (individual válido por defecto).
+              Los eventos CON duplas conservan el flujo completo intacto. */}
+          {duplaAvailable && (
+            <label
+              htmlFor="reg-dupla"
+              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
+                duplaMode
+                  ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
+                  : "border-gray-200 bg-white hover:border-gray-300"
+              }`}
+            >
+              <RadioGroupItem value="dupla" id="reg-dupla" className="mt-0.5" />
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <Users className="size-4 text-red-600" />
+                  <span className="font-semibold text-gray-900">
+                    Dupla / Pareja
+                  </span>
+                  <span className="text-[10px] font-semibold uppercase text-gray-400">
+                    2 integrantes
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  Categoría compartida, cobro por persona y UN dorsal para cada
+                  integrante (pago único para el par).
+                </p>
               </div>
-              <p className="mt-1 text-xs text-gray-500">
-                Categoría compartida, cobro por persona y UN dorsal para cada
-                integrante (pago único para el par).
-              </p>
-            </div>
-          </label>
+            </label>
+          )}
         </RadioGroup>
 
         {lookupInfo && (
