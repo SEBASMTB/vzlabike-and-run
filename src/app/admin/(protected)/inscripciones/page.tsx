@@ -79,6 +79,10 @@ import {
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-accounts";
+import {
+  bibBoxCutsRangeLabel,
+  type BibBoxCut,
+} from "@/lib/payment-accounts";
 import { whatsappApprovalUrl } from "@/lib/notify";
 
 // ============================================================
@@ -172,6 +176,10 @@ interface CategoryData {
   // La capacidad es configurable por evento (ej. 150 o 100 o valor libre)
   // y lo resuelve el servidor con el mismo criterio que la aprobación.
   bibBoxSize?: number;
+  // CORTES de caja definidos por el organizador (Desde/Hasta por caja):
+  // adjuntados por GET /api/admin/events/[id]/categories desde
+  // Event.bibBoxCuts — el mapa etiqueta con los ordinales de los cortes.
+  bibBoxCuts?: BibBoxCut[];
 }
 
 interface PaymentRecordUI {
@@ -402,6 +410,12 @@ export default function AdminInscripcionesPage() {
                 c.bibBoxSize != null && Number(c.bibBoxSize) > 0
                   ? Number(c.bibBoxSize)
                   : undefined,
+              // CORTES de caja definidos por el organizador (Desde/Hasta por
+              // caja) adjuntados por el servidor: alimentan el mapa
+              // "Disposición de los dorsales" con los ordinales de corte
+              bibBoxCuts: Array.isArray(c.bibBoxCuts)
+                ? (c.bibBoxCuts as BibBoxCut[])
+                : undefined,
             }))
           : [];
         setCategories(cats);
@@ -1109,6 +1123,12 @@ export default function AdminInscripcionesPage() {
       ? events.find((e) => e.id === eventFilter) || null
       : null;
   const bibMapBoxSize = bibMapEvent?.bibBoxSize || 100;
+  // CORTES de caja del evento seleccionado (idénticos en todas las filas:
+  // la numeración de dorsales es global por evento). Con cortes, el mapa
+  // etiqueta cada tramo con la caja cuyo corte toca — la ELEGIDA (kitCaja)
+  // sigue mandando, igual que al aprobar.
+  const bibMapCuts: BibBoxCut[] =
+    categories.find((c) => Array.isArray(c.bibBoxCuts))?.bibBoxCuts || [];
   const bibTramos = categories
     .filter(
       (c) =>
@@ -1127,6 +1147,17 @@ export default function AdminInscripcionesPage() {
         c.kitCaja && c.kitCaja > 0
           ? `Caja ${c.kitCaja}`
           : (() => {
+              // CON CORTES definidos: ordinal(es) de la(s) caja(s) cuyo
+              // corte toca el tramo (categorías pueden cruzar cortes);
+              // tramo en un hueco → etiqueta clásica por tamaño.
+              if (bibMapCuts.length > 0) {
+                const cutLabel = bibBoxCutsRangeLabel(
+                  bibMapCuts,
+                  start,
+                  end
+                );
+                if (cutLabel) return cutLabel;
+              }
               const [bs, be] = bibBoxRangeOf(start, size);
               const [es, ee] = bibBoxRangeOf(end, size);
               return bs === es

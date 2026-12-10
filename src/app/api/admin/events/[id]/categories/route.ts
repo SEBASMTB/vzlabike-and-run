@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { parseBibBoxCuts } from "@/lib/payment-accounts";
 
 /**
  * Gestión de categorías de un evento — FUENTE ÚNICA: modelo Prisma `Category`.
@@ -51,6 +52,15 @@ export async function GET(
       ...c,
       bibBoxSize:
         (c.distanceId ? distSize.get(c.distanceId) : null) || globalSize,
+      // CORTES de caja definidos por el organizador (Desde/Hasta por caja,
+      // JSON en Event.bibBoxCuts): los adjunta a cada categoría para que el
+      // mapa "Disposición de los dorsales" del panel etiquete con los
+      // ordinales de los cortes (misma fuente que la aprobación). Array
+      // vacío = sin cortes → etiqueta clásica por tamaño. El evento es el
+      // MISMO para todas las filas (la numeración es global por evento).
+      bibBoxCuts: parseBibBoxCuts(
+        (event as unknown as { bibBoxCuts?: string | null }).bibBoxCuts
+      ),
     }));
 
     return NextResponse.json(withBoxSize);

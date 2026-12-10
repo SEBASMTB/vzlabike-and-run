@@ -515,6 +515,13 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     paymentAccounts: "TEXT NOT NULL DEFAULT '[]'",
     // Tamaño del bloque de cajas físicas de entrega (100 o 150)
     bibBoxSize: 'INTEGER NOT NULL DEFAULT 100',
+    // Cortes de caja definidos por el organizador (Desde/Hasta por caja):
+    // JSON array ordenado [{"start":1,"end":150},{"start":151,"end":300},…].
+    // OBLIGATORIA aquí: este EXPECTED_COLUMNS es la migración que SÍ corre en
+    // producción (Turso) al primer acceso; db-init.ts es código muerto que
+    // nadie importa y añadir la columna allí NO migra nada (lección de
+    // kitCaja: sin la columna aquí, Prisma cae con "no such column").
+    bibBoxCuts: "TEXT NOT NULL DEFAULT '[]'",
     // Maillot / Jersey (Ajuste FIT) + guía ilustrada de tallas por evento
     includesJersey: 'BOOLEAN NOT NULL DEFAULT 0',
     hasJerseyGuide: 'BOOLEAN NOT NULL DEFAULT 0',

@@ -7,6 +7,7 @@ import {
   normalizeNotificationEmails,
   parseWindowValueToUtc,
 } from "@/lib/registration-window";
+import { serializeBibBoxCuts } from "@/lib/payment-accounts";
 import { computeTakenByDistance } from "@/lib/distances";
 
 /**
@@ -165,6 +166,9 @@ export async function PUT(
       requiresFederationLicense: "requiresFederationLicense",
       paymentAccounts: "paymentAccounts",
       bibBoxSize: "bibBoxSize",
+      // Cortes de caja definidos por el organizador (Desde/Hasta por caja);
+      // siempre se persiste JSON canónico validado — jamás basura en la BD
+      bibBoxCuts: "bibBoxCuts",
       includesJersey: "includesJersey",
       hasJerseyGuide: "hasJerseyGuide",
       // Copia de inscripción al correo del cliente/organizador (Resend)
@@ -185,6 +189,10 @@ export async function PUT(
         // Enlaces de recorrido (PlotARoute): siempre JSON array válido
         if (key === "routeLinks") {
           val = normalizeRouteLinks(val);
+        }
+        // Cortes de caja: string/array → JSON canónico de enteros validados
+        if (key === "bibBoxCuts") {
+          val = serializeBibBoxCuts(val);
         }
         fields.push(`"${col}" = ?`);
         // Convert booleans to 0/1 for SQLite

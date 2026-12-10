@@ -88,6 +88,9 @@ export default function EventEditPage({
     sponsorsLogos: String(eventData.sponsorsLogos || "[]"),
     paymentAccounts: String(eventData.paymentAccounts || "[]"),
     bibBoxSize: String(eventData.bibBoxSize ?? 100),
+    // Cortes de caja definidos por el organizador (Desde/Hasta por caja,
+    // JSON en Event.bibBoxCuts): vacío/corrupto → "[]" = derivar por tamaño
+    bibBoxCuts: String(eventData.bibBoxCuts || "[]"),
     includesJersey:
       Boolean(eventData.includesJersey) || Boolean(eventData.hasJerseyGuide),
     // Copia de inscripción al correo del cliente/organizador (Resend)

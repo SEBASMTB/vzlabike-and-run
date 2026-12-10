@@ -6,6 +6,7 @@ import {
   normalizeNotificationEmails,
   parseWindowValueToUtc,
 } from "@/lib/registration-window";
+import { serializeBibBoxCuts } from "@/lib/payment-accounts";
 import { validateDistancesPayload } from "@/lib/distances";
 import {
   getEventsCache,
@@ -164,6 +165,8 @@ export async function POST(request: NextRequest) {
       requiresFederationLicense, bannerHorizontalUrl, bannerVerticalUrl,
       shirtImage, kitInfoDetails, prizesImages, rulesFile, sponsorsLogos,
       paymentAccounts, bibBoxSize,
+      // Cortes de caja definidos por el organizador (Desde/Hasta por caja)
+      bibBoxCuts,
       includesJersey, hasJerseyGuide,
       // Copia de inscripción al correo del cliente/organizador (Resend)
       notificationEmails,
@@ -236,6 +239,9 @@ export async function POST(request: NextRequest) {
         paymentAccounts: paymentAccounts || "[]",
         // Tamaño del bloque de cajas físicas (100 o 150)
         bibBoxSize: bibBoxSize != null && Number(bibBoxSize) > 0 ? Number(bibBoxSize) : 100,
+        // Cortes de caja definidos por el organizador (JSON canónico validado;
+        // "[]" = sin cortes → etiqueta clásica por tamaño de bloque)
+        bibBoxCuts: serializeBibBoxCuts(bibBoxCuts),
         // Maillot / Jersey (Ajuste FIT): incluir jersey + guía ilustrada de tallas
         includesJersey: includesJersey === true || includesJersey === 1,
         hasJerseyGuide: hasJerseyGuide === true || hasJerseyGuide === 1 || includesJersey === true || includesJersey === 1,

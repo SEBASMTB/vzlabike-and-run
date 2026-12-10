@@ -1,5 +1,8 @@
 import { db } from "@/lib/db";
-import { bibBoxLabelFor } from "@/lib/payment-accounts";
+import {
+  bibBoxLabelFor,
+  parseBibBoxCuts,
+} from "@/lib/payment-accounts";
 import {
   computeOrderedLotRanges,
   RESERVA_PRESENCIAL,
@@ -113,7 +116,14 @@ export async function assignBibForRegistration(
       }
     }
     const size = await effectiveBoxSize(distId, event.bibBoxSize || 100);
-    const label = bibBoxLabelFor(catKitCaja, reg.bibNumber, size);
+    // CORTES definidos por el organizador (Desde/Hasta por caja): si el
+    // dorsal cae dentro de un corte, la caja es la de ese corte (y la
+    // categoría puede cruzar cortes sin problema). La caja ELEGIDA
+    // (kitCaja) sigue mandando sobre todo lo demás.
+    const cuts = parseBibBoxCuts(
+      (event as unknown as { bibBoxCuts?: string | null }).bibBoxCuts
+    );
+    const label = bibBoxLabelFor(catKitCaja, reg.bibNumber, size, cuts);
     await db.registration.update({
       where: { id: reg.id },
       data: { bibBoxLabel: label },
@@ -197,6 +207,15 @@ export async function assignBibForRegistration(
     event.bibBoxSize || 100
   );
 
+  // CORTES definidos por el organizador (Desde/Hasta por caja, sin topes
+  // rígidos): el dorsal asignado cae en el corte de SU caja y la siguiente
+  // caja continúa a partir del corte siguiente — con categorías/géneros
+  // mezclados dentro de la caja y categorías que pueden cruzar cortes.
+  // Sin cortes (o dorsal en un hueco), etiqueta clásica por tamaño de bloque.
+  const cuts = parseBibBoxCuts(
+    (event as unknown as { bibBoxCuts?: string | null }).bibBoxCuts
+  );
+
   for (let attempt = 0; attempt < 3; attempt++) {
     let bib: number | null = null;
     if (lotStart != null && lotEnd != null) {
@@ -223,8 +242,9 @@ export async function assignBibForRegistration(
     }
 
     // La caja ELEGIDA por el organizador para esta categoría manda sobre la
-    // derivada por tamaño de bloque (kitCaja null → comportamiento de siempre)
-    const label = bibBoxLabelFor(myCategory?.kitCaja, bib, boxSize);
+    // derivada; sin elección, el CORTE donde caiga el dorsal decide la caja
+    // (kitCaja null + sin cortes → comportamiento de siempre por tamaño)
+    const label = bibBoxLabelFor(myCategory?.kitCaja, bib, boxSize, cuts);
     try {
       await db.registration.update({
         where: { id: reg.id },

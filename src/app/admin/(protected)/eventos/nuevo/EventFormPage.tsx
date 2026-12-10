@@ -71,6 +71,10 @@ import {
   accountLabel,
   PAYMENT_METHOD_LABELS,
   type PaymentAccount,
+  parseBibBoxCuts,
+  serializeBibBoxCuts,
+  bibBoxCutOrdinalOf,
+  bibBoxCutsRangeLabel,
 } from "@/lib/payment-accounts";
 import {
   getCategoryPresets,
@@ -233,6 +237,7 @@ interface EventFormData {
   sponsorsLogos: string;       // JSON array of {logo, name, url}
   paymentAccounts: string;     // JSON array de cuentas de destino de pago
   bibBoxSize: string;          // Capacidad de cada caja física — CONFIGURABLE por evento: presets (10/20/100/150/200/300) o VALOR LIBRE (ej. 120); nunca quemada a 100/150
+  bibBoxCuts: string;          // CORTES DE CAJA definidos por el organizador (Desde/Hasta por caja): JSON [{start,end}] → Caja 1 = 1–150, Caja 2 = 151–300…; "[]" = derivar por tamaño de bloque
   includesJersey: boolean;     // El evento incluye maillot/jersey (Ajuste FIT)
   notificationEmails: string;      // Correos del cliente/organizador (coma)
   registrationOpensAt: string;     // datetime-local, hora America/Caracas
@@ -292,6 +297,7 @@ const defaultFormData: EventFormData = {
   sponsorsLogos: "[]",
   paymentAccounts: "[]",
   bibBoxSize: "100",
+  bibBoxCuts: "[]",
   includesJersey: false,
   notificationEmails: "",
   registrationOpensAt: "",
@@ -783,6 +789,73 @@ export default function EventFormPage({
     ? parseInt(activeBibTab.bibBlockSize, 10) || globalBibSize
     : globalBibSize;
   const activeBibSizeIsPreset = BIB_BLOCK_PRESETS.includes(String(activeBibSize));
+
+  // ── CORTES DE CAJA definidos por el organizador (Desde/Hasta por caja) ──
+  // Cada caja física va de un número a otro (Caja 1: 1–150, Caja 2:
+  // 151–300…) con tamaños LIBRES y sin topes rígidos: al aprobar, la caja
+  // se resuelve por el corte donde caiga el dorsal asignado — las
+  // categorías/géneros se mezclan dentro de la caja y una categoría puede
+  // cruzar de una caja a la siguiente. Son del EVENTO completo (la
+  // numeración de dorsales es global, no por pestaña). El borrador guarda
+  // los números como TEXTO para no pisar al organizador mientras escribe;
+  // solo las filas completas (start ≥ 1 y end ≥ start) se serializan a
+  // formData.bibBoxCuts y viajan al guardado.
+  const eventBoxCuts = parseBibBoxCuts(formData.bibBoxCuts); // cortes válidos (fuente de verdad del flujo)
+  type BoxCutDraft = { start: string; end: string };
+  const [boxCutsDraft, setBoxCutsDraft] = useState<BoxCutDraft[]>(() =>
+    parseBibBoxCuts(initialData?.bibBoxCuts).map((c) => ({
+      start: String(c.start),
+      end: String(c.end),
+    }))
+  );
+  const syncBoxCuts = (rows: BoxCutDraft[]) => {
+    setBoxCutsDraft(rows);
+    updateField(
+      "bibBoxCuts",
+      serializeBibBoxCuts(
+        rows.map((r) => ({
+          start: parseInt(r.start, 10),
+          end: parseInt(r.end, 10),
+        }))
+      )
+    );
+  };
+  const handleUpdateBoxCut = (i: number, field: "start" | "end", raw: string) => {
+    const next = boxCutsDraft.map((r, idx) =>
+      idx === i ? { ...r, [field]: raw.replace(/\D/g, "") } : r
+    );
+    syncBoxCuts(next);
+  };
+  const handleAddBoxCut = () => {
+    const lastEnd = boxCutsDraft.reduce((acc, r) => {
+      const n = parseInt(r.end, 10);
+      return Number.isFinite(n) && n > acc ? n : acc;
+    }, 0);
+    syncBoxCuts([
+      ...boxCutsDraft,
+      { start: String(lastEnd + 1), end: String(lastEnd + 1) },
+    ]);
+  };
+  const handleRemoveBoxCut = (i: number) => {
+    syncBoxCuts(boxCutsDraft.filter((_, idx) => idx !== i));
+  };
+  // Rellenar cortes CONSECUTIVOS por el tamaño de bloque general del evento
+  // (Caja N = (N-1)·size + 1 … N·size): cubre el tramo más alto escrito en
+  // la tabla (piso de 3 cajas, tope de 30) — el organizador ajusta a mano.
+  const handleFillBoxCuts = () => {
+    const size = Math.max(1, globalBibSize);
+    const maxEnd = Math.max(
+      0,
+      ...categories.map((c) => parseInt(c.bibEnd, 10) || 0)
+    );
+    const count = Math.min(30, Math.max(3, Math.ceil(maxEnd / size) || 3));
+    syncBoxCuts(
+      Array.from({ length: count }, (_, i) => ({
+        start: String(i * size + 1),
+        end: String((i + 1) * size),
+      }))
+    );
+  };
 
   // ── Plantillas personalizadas guardadas (biblioteca reutilizable) ──
   // Se cargan una vez al montar; están disponibles para CUALQUIER evento o
@@ -1415,21 +1488,35 @@ export default function EventFormPage({
     }
     const start = Math.max(1, parseInt(bibStartFrom, 10) || 1);
 
-    // Bloques alineados a caja (uno por categoría, sin partir cajas)
-    const blocks = computeBoxAlignedBlocks(start, size, subset.length);
+    // CON CORTES definidos (Desde/Hasta por caja): tramos CONSECUTIVOS de
+    // `size` números — los dorsales fluyen hasta el corte de cada caja y
+    // continúan en la siguiente a partir del corte siguiente, con
+    // categorías/géneros mezclados dentro de la caja y categorías que
+    // pueden cruzar de una caja a otra (NUNCA se fuerza una categoría
+    // entera en una sola caja). La caja kit queda VACÍA: se resuelve por
+    // el corte donde caiga el dorsal asignado.
+    // SIN cortes: bloques limpios alineados a caja como siempre.
+    const usingCuts = eventBoxCuts.length > 0;
+    const blocks = usingCuts
+      ? Array.from({ length: subset.length }, (_, i) => ({
+          start: start + i * size,
+          end: start + (i + 1) * size - 1,
+        }))
+      : computeBoxAlignedBlocks(start, size, subset.length);
     const subsetNext = subset.map((cat, i) => ({
       ...cat,
       bibStart: String(blocks[i].start),
       bibEnd: String(blocks[i].end),
-      // Herramienta EXPLÍCITA "Dorsales y Cajas" (no es generador ni
-      // plantilla): cada bloque nace alineado a UNA caja física, así que
-      // también fija la caja elegida (ordinal) de esa fila. El organizador
-      // puede cambiarla después a mano en la columna Caja kit.
-      kitCaja: String(
-        blocks[i].start < size
-          ? 1
-          : Math.floor(blocks[i].start / size) + 1
-      ),
+      // Con cortes la caja kit NO se amarra (resuelta por el corte del
+      // número al aprobar); sin cortes cada bloque nace alineado a UNA
+      // caja física y fija el ordinal de esa fila, como siempre.
+      kitCaja: usingCuts
+        ? ""
+        : String(
+            blocks[i].start < size
+              ? 1
+              : Math.floor(blocks[i].start / size) + 1
+          ),
     }));
     const lastBib = blocks[blocks.length - 1].end;
 
@@ -1469,7 +1556,9 @@ export default function EventFormPage({
         if (!res.ok) throw new Error("lots");
         toast({
           title: "Dorsales asignados y guardados",
-          description: `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guardado al instante.`,
+          description: usingCuts
+            ? `${subsetNext.length} tramos consecutivos de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. La caja se resuelve por los cortes definidos al aprobar. Guardado al instante.`
+            : `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guardado al instante.`,
         });
         return;
       } catch {
@@ -1486,7 +1575,9 @@ export default function EventFormPage({
 
     toast({
       title: "Dorsales asignados",
-      description: `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guarda el evento para aplicarlos.`,
+      description: usingCuts
+        ? `${subsetNext.length} tramos consecutivos de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. La caja se resuelve por los cortes definidos al aprobar. Guarda el evento para aplicarlos.`
+        : `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guarda el evento para aplicarlos.`,
     });
   };
 
@@ -1853,6 +1944,9 @@ export default function EventFormPage({
         sponsorsLogos: formData.sponsorsLogos,
         paymentAccounts: formData.paymentAccounts,
         bibBoxSize: parseInt(formData.bibBoxSize) || 100,
+        // Cortes de caja definidos por el organizador (Desde/Hasta por caja):
+        // JSON canónico validado — solo filas completas viajan al guardado
+        bibBoxCuts: serializeBibBoxCuts(formData.bibBoxCuts),
         includesJersey: formData.kitGarment === "maillot",
         hasJerseyGuide: formData.kitGarment === "maillot", // la guía se muestra cuando la prenda es maillot/jersey
         // Copia de inscripción al correo del cliente/organizador (Resend)
@@ -3156,8 +3250,115 @@ export default function EventFormPage({
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Reparte <strong>una caja completa por categoría</strong> en el orden actual de la tabla, sin partir cajas en varios rangos: la columna "Caja kit" siempre muestra una sola caja. La primera caja puede ser parcial si "Empezar en" no es el inicio de una caja. El tamaño de bloque es <strong>POR PESTAÑA</strong>: cada distancia (10K, 5K, caminata recreativa…) usa el suyo y las pestañas sin tamaño propio heredan el general. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."}
+              Reparte <strong>una caja completa por categoría</strong> en el orden actual de la tabla, sin partir cajas en varios rangos: la columna "Caja kit" siempre muestra una sola caja. La primera caja puede ser parcial si "Empezar en" no es el inicio de una caja. El tamaño de bloque es <strong>POR PESTAÑA</strong>: cada distancia (10K, 5K, caminata recreativa…) usa el suyo y las pestañas sin tamaño propio heredan el general. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."} Con cortes de caja definidos abajo, el reparto es CONSECUTIVO (los tramos pueden cruzar cajas) y la caja se resuelve por el corte donde caiga el dorsal.
             </p>
+
+            {/* CORTES DE CAJA definidos por el organizador — TODO EL EVENTO
+                (la numeración de dorsales es global, no por pestaña):
+                Desde/Hasta de cada caja física, sin topes rígidos. Al
+                aprobar, la caja se resuelve por el corte donde caiga el
+                dorsal asignado; sin cortes se deriva por tamaño de bloque
+                como siempre. */}
+            <div className="rounded-md border bg-white/80 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="flex items-center gap-1 text-sm font-semibold">
+                  <Hash className="size-3.5" /> Cortes de caja — Desde / Hasta
+                  por caja
+                  <span className="text-[10px] font-normal text-muted-foreground">
+                    (todo el evento)
+                  </span>
+                </Label>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={handleFillBoxCuts}
+                    title="Genera cajas consecutivas con el tamaño de bloque general del evento (Caja 1 = 1–N, Caja 2 = N+1–2N…) y luego ajústalas a mano"
+                  >
+                    Rellenar por tamaño de bloque
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={handleAddBoxCut}
+                  >
+                    + Añadir caja
+                  </Button>
+                </div>
+              </div>
+              {boxCutsDraft.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Sin cortes definidos: la caja se sugiere por el tamaño de bloque (Caja 1–99, 100–199…), como siempre. Define aquí de qué número a qué número va cada caja para tomar el control total (ej. Caja 1: 1–150 · Caja 2: 151–300).
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {boxCutsDraft.map((cut, i) => {
+                    const s = parseInt(cut.start, 10);
+                    const e = parseInt(cut.end, 10);
+                    const bad =
+                      !Number.isFinite(s) ||
+                      !Number.isFinite(e) ||
+                      s < 1 ||
+                      e < s;
+                    return (
+                      <div
+                        key={i}
+                        className="flex flex-wrap items-center gap-2"
+                      >
+                        <span className="text-xs font-semibold text-foreground w-16 shrink-0">
+                          Caja {i + 1}
+                        </span>
+                        <Input
+                          type="number"
+                          min="1"
+                          value={cut.start}
+                          onChange={(ev) =>
+                            handleUpdateBoxCut(i, "start", ev.target.value)
+                          }
+                          className="h-8 w-24 font-mono"
+                          aria-label={`Desde de la caja ${i + 1}`}
+                          placeholder="Desde"
+                        />
+                        <span className="text-xs text-muted-foreground">a</span>
+                        <Input
+                          type="number"
+                          min="1"
+                          value={cut.end}
+                          onChange={(ev) =>
+                            handleUpdateBoxCut(i, "end", ev.target.value)
+                          }
+                          className="h-8 w-24 font-mono"
+                          aria-label={`Hasta de la caja ${i + 1}`}
+                          placeholder="Hasta"
+                        />
+                        {bad && (
+                          <span className="text-[11px] text-red-600">
+                            Rango inválido (se ignora hasta completarlo)
+                          </span>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="ml-auto h-8 text-red-600 hover:text-red-700"
+                          onClick={() => handleRemoveBoxCut(i)}
+                          aria-label={`Quitar la caja ${i + 1}`}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                  <p className="text-xs text-muted-foreground">
+                    Al aprobar, el dorsal recibe la caja del corte donde caiga su número: las categorías y géneros se mezclan dentro de la caja y una categoría puede cruzar de una caja a la siguiente (la siguiente caja continúa a partir del corte siguiente). El correo al corredor lleva su dorsal y la caja de retiro.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
           </div>
         </FormSection>
@@ -4045,20 +4246,36 @@ export default function EventFormPage({
                             const hasTramo =
                               Number.isFinite(s) && Number.isFinite(e) && s >= 1 && e >= s;
                             // Caja sugerida por los números (SOLO sugerencia —
-                            // vive en el tooltip, jamás se escribe sola)
+                            // vive en el tooltip, jamás se escribe sola):
+                            // con CORTES definidos es la caja cuyo corte
+                            // contiene el dorsal inicial del tramo; sin
+                            // cortes, la convención del tamaño de bloque.
                             const sugerida = hasTramo
-                              ? s < boxSize
-                                ? 1
-                                : Math.floor(s / boxSize) + 1
+                              ? eventBoxCuts.length > 0
+                                ? bibBoxCutOrdinalOf(eventBoxCuts, s)
+                                : s < boxSize
+                                  ? 1
+                                  : Math.floor(s / boxSize) + 1
                               : null;
-                            // Rango numérico de cada caja (referencia en las opciones)
+                            // Rango numérico de cada caja (referencia en las
+                            // opciones): con cortes, el Desde–Hasta DEFINIDO
+                            // por el organizador; las cajas sin corte aún no
+                            // definido se muestran sin rango. Sin cortes,
+                            // la convención del tamaño de bloque.
                             const cajaRange = (n: number): string => {
+                              if (eventBoxCuts.length > 0) {
+                                const cut = eventBoxCuts[n - 1];
+                                return cut
+                                  ? `${cut.start}–${cut.end}`
+                                  : "sin corte definido";
+                              }
                               const st = n === 1 ? 1 : (n - 1) * boxSize;
                               const en = n === 1 ? boxSize - 1 : n * boxSize - 1;
                               return `${st}–${en}`;
                             };
-                            // Opciones: cubre lo escrito en la tabla y lo ya
-                            // elegido, con un piso de 12 cajas para elegir libre
+                            // Opciones: cubre lo escrito en la tabla, lo ya
+                            // elegido y los cortes definidos, con un piso de
+                            // 12 cajas para elegir libre
                             const maxEnd = Math.max(
                               0,
                               ...visibleCategories.map((c) =>
@@ -4068,7 +4285,14 @@ export default function EventFormPage({
                             const kitCajaNum = parseInt(cat.kitCaja || "", 10);
                             const cajaCount = Math.max(
                               12,
-                              maxEnd > 0 ? Math.ceil(maxEnd / boxSize) + 2 : 12,
+                              maxEnd > 0
+                                ? eventBoxCuts.length > 0
+                                  ? Math.max(
+                                      eventBoxCuts.length + 1,
+                                      Math.ceil(maxEnd / boxSize) + 2
+                                    )
+                                  : Math.ceil(maxEnd / boxSize) + 2
+                                : 12,
                               Number.isFinite(kitCajaNum) && kitCajaNum > 0
                                 ? kitCajaNum
                                 : 0
@@ -4279,14 +4503,28 @@ export default function EventFormPage({
                     const free = size - used;
                     const pct = size > 0 ? Math.round((used / size) * 100) : 0;
                     // La caja ELEGIDA manualmente manda en el mapa; sin
-                    // elección, la sugerida por la convención del tamaño
+                    // elección, con CORTES definidos la caja es el/los
+                    // ordinales cuyo corte toca el tramo (una categoría puede
+                    // cruzar cajas); sin cortes, la sugerida por la
+                    // convención del tamaño
                     const boxLabel = b.kitCaja
                       ? `Caja ${b.kitCaja}`
-                      : bibBoxesLabel(
-                          b.start,
-                          b.end,
-                          bibBlockBoxSize(b.distanceKey)
-                        );
+                      : eventBoxCuts.length > 0
+                        ? bibBoxCutsRangeLabel(
+                            eventBoxCuts,
+                            b.start,
+                            b.end
+                          ) ??
+                          bibBoxesLabel(
+                            b.start,
+                            b.end,
+                            bibBlockBoxSize(b.distanceKey)
+                          )
+                        : bibBoxesLabel(
+                            b.start,
+                            b.end,
+                            bibBlockBoxSize(b.distanceKey)
+                          );
                     return (
                       <div
                         key={`${b.label || "solo"}-${b.start}-${b.end}`}

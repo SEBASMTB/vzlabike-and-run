@@ -99,19 +99,118 @@ export function bibBoxLabel(bib: number, boxSize: number): string {
   return `Caja ${start}–${end}`;
 }
 
+// ============================================================
+// CORTES DE CAJA DEFINIDOS POR EL ORGANIZADOR (Desde/Hasta por caja)
+// ============================================================
+// El organizador define de qué número a qué número va CADA caja física
+// (Caja 1: 1–150, Caja 2: 151–300…), con tamaños libres y sin topes
+// rígidos. La caja de un dorsal se resuelve por el corte donde caiga el
+// NÚMERO asignado: las categorías/géneros se mezclan dentro de la caja
+// y una categoría puede vivir en varias cajas — nunca se fuerza una
+// categoría entera en una sola. Helpers PUROS (sin BD): los consume el
+// motor de aprobación (bib-assignment), el dorsal manual, el panel y el
+// generador de categorías (EventFormPage, cliente).
+
+export interface BibBoxCut {
+  start: number; // primer dorsal de la caja (incluido)
+  end: number;   // último dorsal de la caja (incluido)
+}
+
+/**
+ * Parsea y valida los cortes guardados en Event.bibBoxCuts (JSON string
+ * o array ya parseado). Acepta enteros con start ≥ 1 y end ≥ start; el
+ * ORDEN del array es el ordinal de la caja (índice 0 → Caja 1). Cualquier
+ * fila inválida se descarta; ante cualquier problema devuelve [] (sin
+ * cortes → los consumidores caen al comportamiento clásico por tamaño).
+ */
+export function parseBibBoxCuts(raw: unknown): BibBoxCut[] {
+  let arr: unknown;
+  if (typeof raw === "string") {
+    const s = raw.trim();
+    if (!s || s === "[]") return [];
+    try {
+      arr = JSON.parse(s);
+    } catch {
+      return [];
+    }
+  } else {
+    arr = raw;
+  }
+  if (!Array.isArray(arr)) return [];
+  const cuts: BibBoxCut[] = [];
+  for (const item of arr) {
+    if (!item || typeof item !== "object") continue;
+    const start = Math.round(Number((item as Record<string, unknown>).start));
+    const end = Math.round(Number((item as Record<string, unknown>).end));
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    if (start < 1 || end < start) continue;
+    cuts.push({ start, end });
+  }
+  return cuts;
+}
+
+/**
+ * Serializa cortes a la forma canónica que vive en Event.bibBoxCuts.
+ * Acepta string JSON o array en memoria; descarta filas inválidas.
+ * Devuelve SIEMPRE un string JSON válido ("[]" si no queda ninguno) —
+ * listo para guardar en la columna sin sorpresas de formato.
+ */
+export function serializeBibBoxCuts(raw: unknown): string {
+  return JSON.stringify(parseBibBoxCuts(raw));
+}
+
+/** Ordinal (1-based) de la caja cuyo corte contiene el dorsal n; null si cae fuera de todos los cortes */
+export function bibBoxCutOrdinalOf(
+  cuts: BibBoxCut[],
+  n: number
+): number | null {
+  const idx = cuts.findIndex((c) => n >= c.start && n <= c.end);
+  return idx >= 0 ? idx + 1 : null;
+}
+
+/**
+ * Etiqueta de caja para un TRAMO [start..end] según los cortes definidos:
+ * los ordinales DISTINTOS que el tramo toca (una categoría puede cruzar
+ * el corte y vivir en varias cajas). null si el tramo no cae en ningún
+ * corte (gap) — el consumidor decide el fallback.
+ */
+export function bibBoxCutsRangeLabel(
+  cuts: BibBoxCut[],
+  start: number,
+  end: number
+): string | null {
+  const ords: number[] = [];
+  for (let i = 0; i < cuts.length; i++) {
+    const c = cuts[i];
+    if (end >= c.start && start <= c.end) ords.push(i + 1);
+  }
+  if (ords.length === 0) return null;
+  if (ords.length === 1) return `Caja ${ords[0]}`;
+  const head = ords.slice(0, -1).join(", ");
+  return `Cajas ${head} y ${ords[ords.length - 1]}`;
+}
+
 /**
  * Etiqueta de la caja de retiro del kit para un dorsal de una categoría:
- * si el organizador ELIJIÓ la caja manualmente en el generador (kitCaja,
- * ordinal libre: Caja 1, Caja 2…), esa elección MANDA en todo el flujo
- * (aprobaciones, panel, correos al corredor). Si no la eligió (null), se
- * conserva el comportamiento de siempre: la caja sugerida por los números
- * según el tamaño de bloque — nunca se amarra una caja por su cuenta.
+ * 1. Si el organizador ELIJIÓ la caja manualmente en el generador
+ *    (kitCaja, ordinal libre: Caja 1, Caja 2…), esa elección MANDA en
+ *    todo el flujo (aprobaciones, panel, correos al corredor).
+ * 2. Si hay CORTES definidos por el organizador (Desde/Hasta por caja),
+ *    la caja se resuelve por el corte donde caiga el dorsal asignado.
+ * 3. Si no hay ni elección ni cortes, se conserva el comportamiento de
+ *    siempre: la caja sugerida por los números según el tamaño de bloque
+ *    — nunca se amarra una caja por su cuenta.
  */
 export function bibBoxLabelFor(
   kitCaja: number | null | undefined,
   bib: number,
-  boxSize: number
+  boxSize: number,
+  cuts?: BibBoxCut[] | null
 ): string {
   if (kitCaja != null && kitCaja > 0) return `Caja ${kitCaja}`;
+  if (cuts && cuts.length > 0) {
+    const ord = bibBoxCutOrdinalOf(cuts, bib);
+    if (ord != null) return `Caja ${ord}`;
+  }
   return bibBoxLabel(bib, boxSize);
 }

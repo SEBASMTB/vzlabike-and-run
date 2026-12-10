@@ -144,6 +144,14 @@ model Event {
   // Dorsal 5 con caja 100 → "Caja 1–99"; dorsal 150 con caja 100 → "Caja 100–199"
   bibBoxSize     Int     @default(100)
 
+  // --- Cortes de caja DEFINIDOS POR EL ORGANIZADOR (Desde/Hasta por caja) ---
+  // JSON array ordenado: [{"start":1,"end":150},{"start":151,"end":300},…]
+  // → Caja 1 = 1–150, Caja 2 = 151–300… (tamaños libres, sin topes rígidos).
+  // Al aprobar, la caja se resuelve por el corte donde caiga el dorsal
+  // asignado (una categoría puede vivir en varias cajas). "[]" = sin cortes
+  // → se conserva la derivación clásica por tamaño de bloque.
+  bibBoxCuts     String  @default("[]")
+
   // --- Maillot / Jersey (Ajuste FIT) ---
   includesJersey Boolean @default(false) // El evento incluye maillot/jersey
   hasJerseyGuide Boolean @default(false) // Mostrar la guía ilustrada de tallas (Hombre/Mujer)

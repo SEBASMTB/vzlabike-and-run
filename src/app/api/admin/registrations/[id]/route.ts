@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration, releaseBib, effectiveBoxSize } from "@/lib/bib-assignment";
-import { bibBoxLabelFor } from "@/lib/payment-accounts";
+import { bibBoxLabelFor, parseBibBoxCuts } from "@/lib/payment-accounts";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
 import { reglamentoPdfUrlFor } from "@/lib/reglamento";
@@ -306,11 +306,14 @@ export async function PATCH(
             { status: 409 }
           );
         }
-        let event: { bibBoxSize?: number | null } | null = null;
+        let event: {
+          bibBoxSize?: number | null;
+          bibBoxCuts?: string | null;
+        } | null = null;
         try {
           event = await db.event.findUnique({
             where: { id: existing.eventId },
-            select: { bibBoxSize: true },
+            select: { bibBoxSize: true, bibBoxCuts: true },
           });
         } catch {}
         // La caja ELEGIDA en el generador para la categoría del corredor manda
@@ -335,10 +338,15 @@ export async function PATCH(
           manualDistanceId,
           event?.bibBoxSize || 100
         );
+        // CORTES definidos por el organizador: el número fijado a mano
+        // también resuelve su caja por el corte donde caiga (igual que al
+        // aprobar). Sin cortes → etiqueta clásica por tamaño.
+        const manualCuts = parseBibBoxCuts(event?.bibBoxCuts);
         data.bibBoxLabel = bibBoxLabelFor(
           manualKitCaja,
           rounded,
-          manualBoxSize
+          manualBoxSize,
+          manualCuts
         );
       } else {
         data.bibNumber = null;
