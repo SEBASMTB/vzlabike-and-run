@@ -232,7 +232,7 @@ interface EventFormData {
   sponsors: string;
   sponsorsLogos: string;       // JSON array of {logo, name, url}
   paymentAccounts: string;     // JSON array de cuentas de destino de pago
-  bibBoxSize: string;          // Tamaño del bloque de cajas físicas (100/150)
+  bibBoxSize: string;          // Capacidad de cada caja física — CONFIGURABLE por evento: presets (10/20/100/150/200/300) o VALOR LIBRE (ej. 120); nunca quemada a 100/150
   includesJersey: boolean;     // El evento incluye maillot/jersey (Ajuste FIT)
   notificationEmails: string;      // Correos del cliente/organizador (coma)
   registrationOpensAt: string;     // datetime-local, hora America/Caracas

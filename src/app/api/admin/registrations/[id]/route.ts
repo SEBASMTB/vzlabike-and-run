@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { assignBibForRegistration, releaseBib } from "@/lib/bib-assignment";
+import { assignBibForRegistration, releaseBib, effectiveBoxSize } from "@/lib/bib-assignment";
 import { bibBoxLabelFor } from "@/lib/payment-accounts";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
@@ -316,20 +316,29 @@ export async function PATCH(
         // La caja ELEGIDA en el generador para la categoría del corredor manda
         // sobre la derivada por tamaño de bloque (kitCaja null → como siempre)
         let manualKitCaja: number | null | undefined = null;
+        let manualDistanceId: string | null | undefined = null;
         if (existing.categoryId) {
           try {
             const catRow = await db.category.findUnique({
               where: { id: existing.categoryId },
-              select: { kitCaja: true },
+              select: { kitCaja: true, distanceId: true },
             });
             manualKitCaja = catRow?.kitCaja ?? null;
+            manualDistanceId = catRow?.distanceId ?? null;
           } catch {}
         }
         data.bibNumber = rounded;
+        // Tamaño de caja EFECTIVO (pestaña de la categoría → evento → 100):
+        // la capacidad es configurable por evento/pestaña y el dorsal manual
+        // usa el MISMO criterio que la aprobación automática (bib-assignment).
+        const manualBoxSize = await effectiveBoxSize(
+          manualDistanceId,
+          event?.bibBoxSize || 100
+        );
         data.bibBoxLabel = bibBoxLabelFor(
           manualKitCaja,
           rounded,
-          event?.bibBoxSize || 100
+          manualBoxSize
         );
       } else {
         data.bibNumber = null;

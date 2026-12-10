@@ -165,6 +165,13 @@ interface CategoryData {
   // Tramo correlativo propio de la categoría (mapa de ocupación de dorsales)
   bibStart?: number | null;
   bibEnd?: number | null;
+  // Caja de retiro ELEGIDA manualmente en el generador (ordinal libre).
+  // Si existe MANDA sobre la derivada por números, igual que al aprobar.
+  kitCaja?: number | null;
+  // Tamaño de caja EFECTIVO de esta categoría (pestaña → evento → 100).
+  // La capacidad es configurable por evento (ej. 150 o 100 o valor libre)
+  // y lo resuelve el servidor con el mismo criterio que la aprobación.
+  bibBoxSize?: number;
 }
 
 interface PaymentRecordUI {
@@ -385,6 +392,16 @@ export default function AdminInscripcionesPage() {
               // Tramo correlativo propio (alimenta el mapa de ocupación)
               bibStart: c.bibStart != null ? Number(c.bibStart) : null,
               bibEnd: c.bibEnd != null ? Number(c.bibEnd) : null,
+              // Caja elegida manualmente (manda sobre la derivada) y tamaño
+              // de caja EFECTIVO resuelto por el servidor (pestaña → evento)
+              kitCaja:
+                c.kitCaja != null && Number(c.kitCaja) > 0
+                  ? Number(c.kitCaja)
+                  : null,
+              bibBoxSize:
+                c.bibBoxSize != null && Number(c.bibBoxSize) > 0
+                  ? Number(c.bibBoxSize)
+                  : undefined,
             }))
           : [];
         setCategories(cats);
@@ -1077,8 +1094,11 @@ export default function AdminInscripcionesPage() {
   };
 
   // ── Tramos correlativos del evento seleccionado (mapa de ocupación) ──
-  // Cada categoría aporta SU tramo Desde–Hasta exclusivo; la caja física se
-  // deriva del tamaño de caja del evento (igual criterio que el servidor).
+  // Cada categoría aporta SU tramo Desde–Hasta exclusivo (la separación entre
+  // masculinos y femeninos son tramos distintos por categoría/género). La caja
+  // física respeta LA ELECCIÓN del organizador (kitCaja → "Caja N") y, si no
+  // la hay, se deriva del tamaño de caja EFECTIVO de la categoría — capaz de
+  // ser distinto por pestaña — nunca un tamaño quemado.
   const bibBoxRangeOf = (n: number, size: number): [number, number] => {
     const s = size > 0 ? Math.floor(size) : 100;
     const boxStart = n < s ? 1 : Math.floor(n / s) * s;
@@ -1100,10 +1120,19 @@ export default function AdminInscripcionesPage() {
     .map((c) => {
       const start = c.bibStart as number;
       const end = c.bibEnd as number;
-      const [bs, be] = bibBoxRangeOf(start, bibMapBoxSize);
-      const [es, ee] = bibBoxRangeOf(end, bibMapBoxSize);
+      // Tamaño EFECTIVO de ESTA categoría (pestaña → evento → 100) y caja:
+      // la ELEGIDA manualmente manda; sin elección se deriva de los números.
+      const size = c.bibBoxSize && c.bibBoxSize > 0 ? c.bibBoxSize : bibMapBoxSize;
       const caja =
-        bs === es ? `Caja ${bs}–${be}` : `Cajas ${bs}–${be} y ${es}–${ee}`;
+        c.kitCaja && c.kitCaja > 0
+          ? `Caja ${c.kitCaja}`
+          : (() => {
+              const [bs, be] = bibBoxRangeOf(start, size);
+              const [es, ee] = bibBoxRangeOf(end, size);
+              return bs === es
+                ? `Caja ${bs}–${be}`
+                : `Cajas ${bs}–${be} y ${es}–${ee}`;
+            })();
       return {
         id: c.id,
         name: c.name,

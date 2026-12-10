@@ -53,8 +53,13 @@ function firstFree(from: number, to: number, taken: Set<number>): number | null 
  * distancia: 10/20/100/150/200/300 o valor libre) si lo tiene; si no, el
  * tamaño global del evento (Event.bibBoxSize). Ante cualquier fallo se usa
  * el fallback (comportamiento anterior) para nunca bloquear una aprobación.
+ *
+ * EXPORTADA: la resolución es la ÚNICA fuente de verdad del tamaño de caja
+ * y también la consumen el dorsal manual (registrations/[id]) y el panel —
+ * el tamaño es CONFIGURABLE por evento (y por pestaña) y nunca queda
+ * quemado a 100/150 en ningún consumidor.
  */
-async function effectiveBoxSize(
+export async function effectiveBoxSize(
   distanceId: string | null | undefined,
   fallback: number
 ): Promise<number> {

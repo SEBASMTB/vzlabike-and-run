@@ -30,7 +30,30 @@ export async function GET(
       orderBy: [{ gender: "asc" }, { minAge: "asc" }],
     });
 
-    return NextResponse.json(categories);
+    // Tamaño de caja EFECTIVO de cada categoría (pestaña de distancia →
+    // tamaño global del evento → 100). La capacidad de caja es CONFIGURABLE
+    // por evento (Event.bibBoxSize) y por pestaña (EventDistance.bibBlockSize)
+    // con valor libre — nunca queda quemada a 100/150. El panel de
+    // inscripciones consume este campo para el mapa de dorsales/cajas sin
+    // recalcular por su cuenta; el resto de clientes lo ignora (compatible).
+    const distRows = await db.eventDistance.findMany({
+      where: { eventId: id },
+      select: { id: true, bibBlockSize: true },
+    });
+    const distSize = new Map(
+      distRows.map((d) => [d.id, d.bibBlockSize ?? null])
+    );
+    const globalSize =
+      ((event as unknown as { bibBoxSize?: number | null }).bibBoxSize ?? 0) > 0
+        ? Number((event as unknown as { bibBoxSize: number }).bibBoxSize)
+        : 100;
+    const withBoxSize = categories.map((c) => ({
+      ...c,
+      bibBoxSize:
+        (c.distanceId ? distSize.get(c.distanceId) : null) || globalSize,
+    }));
+
+    return NextResponse.json(withBoxSize);
   } catch (err) {
     console.error("[API admin categories] GET error:", err);
     return NextResponse.json(
