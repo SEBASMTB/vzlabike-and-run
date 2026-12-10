@@ -824,20 +824,58 @@ export default function EventFormPage({
   const handleRemoveBoxCut = (i: number) => {
     syncBoxCuts(boxCutsDraft.filter((_, idx) => idx !== i));
   };
-  // Rellenar cortes CONSECUTIVOS por el tamaño de bloque general del evento
-  // (Caja N = (N-1)·size + 1 … N·size): cubre el tramo más alto escrito en
-  // la tabla (piso de 3 cajas, tope de 30) — el organizador ajusta a mano.
-  const handleFillBoxCuts = () => {
-    const size = Math.max(1, globalBibSize);
+  // ── GENERADOR AUTOMÁTICO DE CAJAS — INDEPENDIENTE ──
+  // Genera TODAS las cajas correlativas (Caja 1, Caja 2, Caja 3…) con el
+  // TAMAÑO por caja, el NÚMERO INICIAL y la CANTIDAD que el organizador
+  // escriba: sin topes rígidos de cantidad y sin amarre a los lotes de
+  // categorías de arriba (los tramos de la tabla reparten las categorías;
+  // los cortes de aquí abajo reparten las cajas físicas — dos cosas
+  // separadas). Caja N = inicio + (N−1)·tamaño … inicio + N·tamaño − 1,
+  // correlativas sin huecos. Al aprobar, la caja sigue resolviéndose por el
+  // corte donde caiga el dorsal asignado. La cantidad solo lleva un guardia
+  // técnico anti-congelamiento del editor (1000 filas renderizadas).
+  const [boxGenSize, setBoxGenSize] = useState<string>(() =>
+    String(globalBibSize > 0 ? globalBibSize : 100)
+  );
+  const [boxGenStart, setBoxGenStart] = useState("1");
+  // Valor SUGERIDO inicial (editable — no es amarre): cajas suficientes para
+  // alcanzar el dorsal más alto escrito en la tabla; si no hay tramos, 1.
+  const [boxGenCount, setBoxGenCount] = useState<string>(() => {
+    const size = globalBibSize > 0 ? globalBibSize : 100;
     const maxEnd = Math.max(
       0,
       ...categories.map((c) => parseInt(c.bibEnd, 10) || 0)
     );
-    const count = Math.min(30, Math.max(3, Math.ceil(maxEnd / size) || 3));
+    return String(maxEnd > 0 ? Math.max(1, Math.ceil(maxEnd / size)) : 1);
+  });
+  const boxGenSizeNum = parseInt(boxGenSize, 10);
+  const boxGenStartNum = parseInt(boxGenStart, 10);
+  const boxGenCountNum = parseInt(boxGenCount, 10);
+  const boxGenInvalid =
+    !Number.isFinite(boxGenSizeNum) ||
+    !Number.isFinite(boxGenStartNum) ||
+    !Number.isFinite(boxGenCountNum) ||
+    boxGenSizeNum < 1 ||
+    boxGenStartNum < 1 ||
+    boxGenCountNum < 1;
+  const boxGenTooMany = !boxGenInvalid && boxGenCountNum > 1000;
+  const boxGenPreview =
+    boxGenInvalid || boxGenTooMany
+      ? ""
+      : Array.from(
+          { length: Math.min(boxGenCountNum, 4) },
+          (_, i) =>
+            `Caja ${i + 1}: ${boxGenStartNum + i * boxGenSizeNum}–${
+              boxGenStartNum + (i + 1) * boxGenSizeNum - 1
+            }`
+        ).join(" · ") +
+        (boxGenCountNum > 4 ? ` · … (${boxGenCountNum} cajas)` : "");
+  const handleGenerateBoxes = () => {
+    if (boxGenInvalid || boxGenTooMany) return;
     syncBoxCuts(
-      Array.from({ length: count }, (_, i) => ({
-        start: String(i * size + 1),
-        end: String((i + 1) * size),
+      Array.from({ length: boxGenCountNum }, (_, i) => ({
+        start: String(boxGenStartNum + i * boxGenSizeNum),
+        end: String(boxGenStartNum + (i + 1) * boxGenSizeNum - 1),
       }))
     );
   };
@@ -3272,21 +3310,88 @@ export default function EventFormPage({
                     variant="outline"
                     size="sm"
                     className="h-8 text-xs"
-                    onClick={handleFillBoxCuts}
-                    title="Genera cajas consecutivas con el tamaño de bloque general del evento (Caja 1 = 1–N, Caja 2 = N+1–2N…) y luego ajústalas a mano"
-                  >
-                    Rellenar por tamaño de bloque
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs"
                     onClick={handleAddBoxCut}
                   >
                     + Añadir caja
                   </Button>
                 </div>
+              </div>
+              {/* GENERADOR AUTOMÁTICO — INDEPENDIENTE: el organizador elige
+                  libremente tamaño por caja, número inicial y cantidad (sin
+                  topes rígidos) sin mirar los lotes de categorías de arriba;
+                  cada fila Desde/Hasta queda editable a mano. */}
+              <div className="rounded-md border border-dashed bg-muted/40 p-2.5 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <span className="text-xs font-semibold">
+                    Generar automáticamente
+                  </span>
+                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    Tamaño por caja
+                    <Input
+                      type="number"
+                      min="1"
+                      value={boxGenSize}
+                      onChange={(ev) =>
+                        setBoxGenSize(ev.target.value.replace(/\D/g, ""))
+                      }
+                      className="h-8 w-20 font-mono"
+                      aria-label="Tamaño por caja (números por caja)"
+                      placeholder="150"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    Número inicial
+                    <Input
+                      type="number"
+                      min="1"
+                      value={boxGenStart}
+                      onChange={(ev) =>
+                        setBoxGenStart(ev.target.value.replace(/\D/g, ""))
+                      }
+                      className="h-8 w-20 font-mono"
+                      aria-label="Número inicial de la primera caja"
+                      placeholder="1"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    Cantidad
+                    <Input
+                      type="number"
+                      min="1"
+                      value={boxGenCount}
+                      onChange={(ev) =>
+                        setBoxGenCount(ev.target.value.replace(/\D/g, ""))
+                      }
+                      className="h-8 w-20 font-mono"
+                      aria-label="Cantidad de cajas a generar"
+                      placeholder="3"
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={handleGenerateBoxes}
+                    disabled={boxGenInvalid || boxGenTooMany}
+                    title="Genera todas las cajas correlativas con el tamaño, el número inicial y la cantidad que escribas — independiente de los rangos de categorías de arriba; después ajusta cualquier Desde/Hasta a mano"
+                  >
+                    Generar cajas
+                  </Button>
+                </div>
+                {boxGenInvalid ? (
+                  <p className="text-[11px] text-amber-600">
+                    Escribe tamaño por caja (≥ 1), número inicial (≥ 1) y cantidad (≥ 1) para generar.
+                  </p>
+                ) : boxGenTooMany ? (
+                  <p className="text-[11px] text-amber-600">
+                    Cantidad demasiado alta para editar cómodo (máx. 1000 cajas); sube el tamaño por caja o baja la cantidad.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    Vista previa: {boxGenPreview}. Cajas correlativas, sin amarrarse a los rangos de las categorías de arriba; después edita cualquier Desde/Hasta a mano.
+                  </p>
+                )}
               </div>
               {boxCutsDraft.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
