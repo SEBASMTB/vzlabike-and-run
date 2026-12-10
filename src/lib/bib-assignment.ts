@@ -95,11 +95,12 @@ export async function assignBibForRegistration(
     return { bibNumber: null, bibBoxLabel: null, reason: "Evento no encontrado" };
   }
 
-  // Ya tiene dorsal: solo asegurar su etiqueta de caja
+  // Ya tiene dorsal: la caja se RE-RESUELVE según los cortes preestablecidos
+  // VIGENTES del evento (Desde/Hasta por caja en Event.bibBoxCuts) — jamás se
+  // confía en una etiqueta vieja: si el organizador ajustó los lotes, al
+  // aprobar/re-aprobar la caja del corredor se determina otra vez por el
+  // corte donde caiga SU número (21–170 → Caja 1, 171–320 → Caja 2…).
   if (reg.bibNumber != null) {
-    if (reg.bibBoxLabel) {
-      return { bibNumber: reg.bibNumber, bibBoxLabel: reg.bibBoxLabel };
-    }
     let distId: string | null = null;
     if (reg.categoryId) {
       try {
@@ -116,15 +117,18 @@ export async function assignBibForRegistration(
     // CORTES definidos por el organizador (Desde/Hasta por caja): la caja es
     // EXCLUSIVAMENTE la del corte donde caiga el dorsal — nunca se elige por
     // categoría (las categorías/géneros se mezclan dentro de la caja y pueden
-    // cruzar de una caja a otra).
+    // cruzar de una caja a otra). Sin cortes o dorsal en un hueco → etiqueta
+    // clásica por tamaño (nunca bloquea).
     const cuts = parseBibBoxCuts(
       (event as unknown as { bibBoxCuts?: string | null }).bibBoxCuts
     );
     const label = bibBoxLabelFor(reg.bibNumber, size, cuts);
-    await db.registration.update({
-      where: { id: reg.id },
-      data: { bibBoxLabel: label },
-    });
+    if (label !== reg.bibBoxLabel) {
+      await db.registration.update({
+        where: { id: reg.id },
+        data: { bibBoxLabel: label },
+      });
+    }
     return { bibNumber: reg.bibNumber, bibBoxLabel: label };
   }
 

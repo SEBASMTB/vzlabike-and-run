@@ -386,14 +386,22 @@ export async function PATCH(
       });
     }
 
-    // Aprobación de una inscripción que ya tenía dorsal (p.ej. re-aprobada
-    // manualmente): también notifica si antes NO estaba aprobada
+    // Aprobación de una inscripción que ya tenía dorsal (dorsal manual
+    // reservado de antes, o re-aprobada): RE-RESOLVER la caja según los
+    // cortes preestablecidos VIGENTES (Desde/Hasta por caja) y notificar
+    // dorsal + caja frescos al corredor si antes NO estaba aprobada
     if (
       newStatus === "APPROVED" &&
       String(existing.status || "").toUpperCase() !== "APPROVED"
     ) {
+      const refreshed = await assignBibForRegistration(registration.id);
       const email = await notifyApproval(registration.id);
-      return NextResponse.json({ ...registration, ...email });
+      return NextResponse.json({
+        ...registration,
+        bibNumber: refreshed.bibNumber ?? registration.bibNumber,
+        bibBoxLabel: refreshed.bibBoxLabel ?? registration.bibBoxLabel,
+        ...email,
+      });
     }
 
     // ── Rechazo: correo automático con el motivo y cómo corregir ──
