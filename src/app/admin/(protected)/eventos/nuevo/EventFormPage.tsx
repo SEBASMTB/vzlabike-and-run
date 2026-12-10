@@ -3355,10 +3355,12 @@ export default function EventFormPage({
                   </p>
 
                   {/* RESUMEN DE DISTRIBUCIÓN POR CAJA — vista de SOLO
-                      CONSULTA: cada caja con su rango, su cantidad de
-                      números, los tramos de categoría que caen en ella y
-                      el cruce cuando un lote toca varias cajas. No altera
-                      la asignación ni la resolución de la caja. */}
+                      CONSULTA: cada caja ENUMERADA por el orden de los
+                      cortes (Caja 1, Caja 2…) con su rango de dorsales, su
+                      cantidad de números y lo que ENTREGA: los tramos que
+                      caen en ella, el trozo exacto cuando un tramo se
+                      divide entre una caja y la siguiente, y el cruce.
+                      No altera la asignación ni la resolución de la caja. */}
                   {eventBoxCuts.length > 0 && (
                     <div className="rounded-md border border-dashed border-gray-300 bg-gray-50/80 p-3 space-y-1.5">
                       <p className="text-xs font-semibold text-foreground">
@@ -3386,22 +3388,32 @@ export default function EventFormPage({
                               · sin tramos de categoría
                             </span>
                           ) : (
-                            <span className="flex flex-wrap gap-1">
-                              {d.tramos.map((t) => (
-                                <span
-                                  key={`${t.label}-${t.start}`}
-                                  className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 py-0.5"
-                                >
-                                  <span className="font-medium text-foreground">
-                                    {t.label}
-                                  </span>
-                                  {t.alsoIn.length > 0 && (
-                                    <span className="text-muted-foreground">
-                                      ↔ Caja {t.alsoIn.join(" y Caja ")}
+                            <span className="flex flex-wrap items-center gap-x-1 gap-y-1">
+                              <span className="text-muted-foreground">
+                                · entrega:
+                              </span>
+                              <span className="flex flex-wrap gap-1">
+                                {d.tramos.map((t) => (
+                                  <span
+                                    key={`${t.label}-${t.start}`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 py-0.5"
+                                  >
+                                    <span className="font-medium text-foreground">
+                                      {t.label}
                                     </span>
-                                  )}
-                                </span>
-                              ))}
+                                    {(t.from !== t.start || t.to !== t.end) && (
+                                      <span className="font-mono text-muted-foreground">
+                                        {t.from}–{t.to}
+                                      </span>
+                                    )}
+                                    {t.alsoIn.length > 0 && (
+                                      <span className="text-muted-foreground">
+                                        ↔ Caja {t.alsoIn.join(" y Caja ")}
+                                      </span>
+                                    )}
+                                  </span>
+                                ))}
+                              </span>
                             </span>
                           )}
                           {d.sinTramo > 0 && (

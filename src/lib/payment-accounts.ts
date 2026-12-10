@@ -210,8 +210,12 @@ export interface BibBoxCajaSummary {
   start: number;           // corte Desde
   end: number;             // corte Hasta
   count: number;           // end - start + 1 (números del corte)
-  /** Tramos de categoría que tocan ESTA caja; alsoIn = otras cajas que el tramo también toca (el cruce) */
-  tramos: Array<BibBoxCajaTramo & { alsoIn: number[] }>;
+  /**
+   * Tramos de categoría que tocan ESTA caja. from/to = la PARTE del tramo
+   * que esta caja entrega (el trozo exacto cuando el tramo se divide entre
+   * dos cajas); alsoIn = las OTRAS cajas que el tramo también toca (el cruce).
+   */
+  tramos: Array<BibBoxCajaTramo & { from: number; to: number; alsoIn: number[] }>;
   /** Números del corte que ningún tramo cubre todavía (quedan libres dentro de la caja) */
   sinTramo: number;
 }
@@ -223,7 +227,9 @@ export function bibBoxCajasSummary(
   return cuts.map((cut, i) => {
     const ordinal = i + 1;
     const count = cut.end - cut.start + 1;
-    const tramosHere: Array<BibBoxCajaTramo & { alsoIn: number[] }> = [];
+    const tramosHere: Array<
+      BibBoxCajaTramo & { from: number; to: number; alsoIn: number[] }
+    > = [];
     const covered: Array<[number, number]> = [];
     for (const t of tramos) {
       if (t.end < cut.start || t.start > cut.end) continue; // no toca esta caja
@@ -231,11 +237,15 @@ export function bibBoxCajasSummary(
       cuts.forEach((c, j) => {
         if (t.end >= c.start && t.start <= c.end) ords.push(j + 1);
       });
-      tramosHere.push({ ...t, alsoIn: ords.filter((o) => o !== ordinal) });
-      covered.push([
-        Math.max(t.start, cut.start),
-        Math.min(t.end, cut.end),
-      ]);
+      const from = Math.max(t.start, cut.start);
+      const to = Math.min(t.end, cut.end);
+      tramosHere.push({
+        ...t,
+        from,
+        to,
+        alsoIn: ords.filter((o) => o !== ordinal),
+      });
+      covered.push([from, to]);
     }
     // Números del corte SIN ningún tramo encima: longitud total del corte
     // menos la unión de las intersecciones (intervalos fusionados)
