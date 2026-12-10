@@ -73,7 +73,6 @@ import {
   type PaymentAccount,
   parseBibBoxCuts,
   serializeBibBoxCuts,
-  bibBoxCutOrdinalOf,
   bibBoxCutsRangeLabel,
 } from "@/lib/payment-accounts";
 import {
@@ -139,15 +138,6 @@ interface CategoryRow {
   price: string;
   bibStart: string; // Lote de dorsales: inicio (vacío = sin lote)
   bibEnd: string;   // Lote de dorsales: fin
-  /**
-   * Caja física de retiro del kit ELEGIDA MANUALMENTE por el organizador
-   * (ordinal libre: "1" = Caja 1, "2" = Caja 2…; "" = sin elegir). El sistema
-   * NUNCA la reescribe ni la amarra: los generadores (5/10 años) y plantillas
-   * la dejan vacía, y la caja sugerida por los números es solo una sugerencia
-   * en el tooltip. Guardada en Category.kitCaja y respetada en aprobaciones,
-   * mapas y correos al corredor.
-   */
-  kitCaja?: string;
   /**
    * Pestaña de distancia a la que pertenece (módulo de distancias).
    * "" = categoría general del evento (modo clásico sin distancias).
@@ -744,7 +734,6 @@ export default function EventFormPage({
       start: number;
       end: number;
       distanceKey: string;
-      kitCaja: number | null; // caja ELEGIDA por el organizador (null = sugerida)
     }
     const blocks: BibBlock[] = [];
     for (const c of categories) {
@@ -756,12 +745,6 @@ export default function EventFormPage({
         start: s,
         end: e,
         distanceKey: c.distanceKey || "",
-        // La caja elegida manualmente viaja al mapa — manda sobre la derivada
-        kitCaja:
-          Number.isFinite(parseInt(c.kitCaja || "", 10)) &&
-          parseInt(c.kitCaja || "", 10) > 0
-            ? parseInt(c.kitCaja || "", 10)
-            : null,
       });
     }
     return blocks.sort((a, b) => a.start - b.start);
@@ -1450,9 +1433,9 @@ export default function EventFormPage({
    * - Recorre las categorías EN EL ORDEN ACTUAL DE LA TABLA (el que el
    *   organizador acomodó con drag & drop / ↑↓): la fila 1 recibe los
    *   números más bajos.
-   * - Cada bloque está ALINEADO A CAJA: una categoría NUNCA cruza el borde
-   *   de una caja ni la parte en varios rangos — la columna "Caja kit"
-   *   siempre muestra UNA sola caja por categoría.
+   * - La CAJA de retiro NO se asigna por categoría: se resuelve
+   *   EXCLUSIVAMENTE por el corte Desde–Hasta de cada caja (definido abajo)
+   *   donde caiga el dorsal al aprobar.
    * - Persistencia instantánea en modo edición cuando TODAS las filas
    *   están guardadas en BD (tienen id): usa el endpoint de reorder con
    *   `lots`, que SOLO actualiza bibStart/bibEnd por ID en la misma
@@ -1493,9 +1476,9 @@ export default function EventFormPage({
     // continúan en la siguiente a partir del corte siguiente, con
     // categorías/géneros mezclados dentro de la caja y categorías que
     // pueden cruzar de una caja a otra (NUNCA se fuerza una categoría
-    // entera en una sola caja). La caja kit queda VACÍA: se resuelve por
-    // el corte donde caiga el dorsal asignado.
-    // SIN cortes: bloques limpios alineados a caja como siempre.
+    // entera en una sola caja). SIN cortes: bloques limpios alineados a
+    // caja como siempre. La CAJA no se asigna aquí: se resuelve por el
+    // corte donde caiga el dorsal asignado.
     const usingCuts = eventBoxCuts.length > 0;
     const blocks = usingCuts
       ? Array.from({ length: subset.length }, (_, i) => ({
@@ -1507,16 +1490,6 @@ export default function EventFormPage({
       ...cat,
       bibStart: String(blocks[i].start),
       bibEnd: String(blocks[i].end),
-      // Con cortes la caja kit NO se amarra (resuelta por el corte del
-      // número al aprobar); sin cortes cada bloque nace alineado a UNA
-      // caja física y fija el ordinal de esa fila, como siempre.
-      kitCaja: usingCuts
-        ? ""
-        : String(
-            blocks[i].start < size
-              ? 1
-              : Math.floor(blocks[i].start / size) + 1
-          ),
     }));
     const lastBib = blocks[blocks.length - 1].end;
 
@@ -1547,8 +1520,6 @@ export default function EventFormPage({
                 id: c.id as string,
                 bibStart: parseInt(c.bibStart, 10),
                 bibEnd: parseInt(c.bibEnd, 10),
-                // La caja elegida viaja con el lote en la misma transacción
-                kitCaja: c.kitCaja ? parseInt(c.kitCaja, 10) : null,
               })),
             }),
           }
@@ -1722,9 +1693,6 @@ export default function EventFormPage({
       name: `${src.name} (copia)`,
       bibStart: "",
       bibEnd: "",
-      // La caja de retiro NO se copia: el clon es un lote nuevo sin dorsales
-      // ni caja — el organizador elige la suya manualmente
-      kitCaja: "",
     };
     setCategories((prev) => {
       const next = [...prev];
@@ -2091,13 +2059,9 @@ export default function EventFormPage({
                 price: parseFloat(cat.price) || 0,
                 bibStart: cat.bibStart ? parseInt(cat.bibStart) : null,
                 bibEnd: cat.bibEnd ? parseInt(cat.bibEnd) : null,
-                // Caja de retiro ELEGIDA manualmente (ordinal libre; 0/vacío
-                // = sin elegir → el servidor conserva o pone null). El sistema
-                // nunca la pre-llena: generadores/plantillas la dejan vacía.
-                kitCaja:
-                  cat.kitCaja && parseInt(cat.kitCaja) > 0
-                    ? parseInt(cat.kitCaja)
-                    : null,
+                // La CAJA de retiro del kit NO se asigna por categoría (campo
+                // kitCaja retirado): se resuelve EXCLUSIVAMENTE por el corte
+                // Desde–Hasta de cada caja donde caiga el dorsal al aprobar.
                 orden: idx, // orden manual (visual) persistido en sortOrder
                 // Modalidad de la fila (individual/dupla) — editable libremente
                 modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
@@ -3250,7 +3214,7 @@ export default function EventFormPage({
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Reparte <strong>una caja completa por categoría</strong> en el orden actual de la tabla, sin partir cajas en varios rangos: la columna "Caja kit" siempre muestra una sola caja. La primera caja puede ser parcial si "Empezar en" no es el inicio de una caja. El tamaño de bloque es <strong>POR PESTAÑA</strong>: cada distancia (10K, 5K, caminata recreativa…) usa el suyo y las pestañas sin tamaño propio heredan el general. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."} Con cortes de caja definidos abajo, el reparto es CONSECUTIVO (los tramos pueden cruzar cajas) y la caja se resuelve por el corte donde caiga el dorsal.
+              Reparte <strong>tramos de números por categoría</strong> en el orden actual de la tabla. El tamaño de bloque es <strong>POR PESTAÑA</strong>: cada distancia (10K, 5K, caminata recreativa…) usa el suyo y las pestañas sin tamaño propio heredan el general. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."} Con cortes de caja definidos abajo, el reparto es CONSECUTIVO (los tramos pueden cruzar cajas) y la caja de retiro NO se asigna por categoría: se resuelve por el corte Desde–Hasta donde caiga el dorsal al aprobar.
             </p>
 
             {/* CORTES DE CAJA definidos por el organizador — TODO EL EVENTO
@@ -3966,7 +3930,6 @@ export default function EventFormPage({
                       <TableHead className="text-xs w-16 whitespace-nowrap">Precio</TableHead>
                       <TableHead className="text-xs w-20 whitespace-nowrap" title="Dorsal inicial del tramo de esta categoría">Desde</TableHead>
                       <TableHead className="text-xs w-20 whitespace-nowrap" title="Dorsal final del tramo de esta categoría">Hasta</TableHead>
-                      <TableHead className="text-xs w-22 whitespace-nowrap" title="Caja de retiro del kit — ELEGIDA MANUALMENTE por ti (Caja 1, Caja 2…). Sin elección, al aprobar se sugiere la caja por el tamaño de bloque. Los generadores 5/10 años y las plantillas no la pre-llenan">Caja kit</TableHead>
                       <TableHead className="text-xs w-[130px]"></TableHead>
                     </TableRow>
                   </TableHeader>
@@ -4218,127 +4181,6 @@ export default function EventFormPage({
                           />
                         </TableCell>
                         <TableCell>
-                          {/* CAJA DE RETIRO DEL KIT — ELEGIDA MANUALMENTE:
-                              el organizador escoge libremente en qué caja va
-                              el lote (Caja 1, Caja 2, Caja 3…) y el sistema
-                              NUNCA la reescribe ni la amarra. El rango entre
-                              paréntesis es solo la referencia numérica de la
-                              convención del tamaño de caja (100 → Caja 1 =
-                              1–99, Caja 2 = 100–199…) para orientar; escribir
-                              Desde/Hasta NO cambia la caja elegida. Los
-                              generadores 5/10 años y las plantillas dejan la
-                              caja VACÍA (sin encadenamiento automático). */}
-                          {(() => {
-                            const s = parseInt(cat.bibStart, 10);
-                            const e = parseInt(cat.bibEnd, 10);
-                            // Tamaño de bloque de LA PESTAÑA de la fila (cada
-                            // distancia usa el suyo); sin tamaño propio hereda
-                            // el tamaño general del evento.
-                            const boxSize =
-                              parseInt(
-                                distances.find(
-                                  (d) => d.key === (cat.distanceKey || "")
-                                )?.bibBlockSize || "",
-                                10
-                              ) ||
-                              parseInt(formData.bibBoxSize, 10) ||
-                              100;
-                            const hasTramo =
-                              Number.isFinite(s) && Number.isFinite(e) && s >= 1 && e >= s;
-                            // Caja sugerida por los números (SOLO sugerencia —
-                            // vive en el tooltip, jamás se escribe sola):
-                            // con CORTES definidos es la caja cuyo corte
-                            // contiene el dorsal inicial del tramo; sin
-                            // cortes, la convención del tamaño de bloque.
-                            const sugerida = hasTramo
-                              ? eventBoxCuts.length > 0
-                                ? bibBoxCutOrdinalOf(eventBoxCuts, s)
-                                : s < boxSize
-                                  ? 1
-                                  : Math.floor(s / boxSize) + 1
-                              : null;
-                            // Rango numérico de cada caja (referencia en las
-                            // opciones): con cortes, el Desde–Hasta DEFINIDO
-                            // por el organizador; las cajas sin corte aún no
-                            // definido se muestran sin rango. Sin cortes,
-                            // la convención del tamaño de bloque.
-                            const cajaRange = (n: number): string => {
-                              if (eventBoxCuts.length > 0) {
-                                const cut = eventBoxCuts[n - 1];
-                                return cut
-                                  ? `${cut.start}–${cut.end}`
-                                  : "sin corte definido";
-                              }
-                              const st = n === 1 ? 1 : (n - 1) * boxSize;
-                              const en = n === 1 ? boxSize - 1 : n * boxSize - 1;
-                              return `${st}–${en}`;
-                            };
-                            // Opciones: cubre lo escrito en la tabla, lo ya
-                            // elegido y los cortes definidos, con un piso de
-                            // 12 cajas para elegir libre
-                            const maxEnd = Math.max(
-                              0,
-                              ...visibleCategories.map((c) =>
-                                parseInt(c.bibEnd, 10) || 0
-                              )
-                            );
-                            const kitCajaNum = parseInt(cat.kitCaja || "", 10);
-                            const cajaCount = Math.max(
-                              12,
-                              maxEnd > 0
-                                ? eventBoxCuts.length > 0
-                                  ? Math.max(
-                                      eventBoxCuts.length + 1,
-                                      Math.ceil(maxEnd / boxSize) + 2
-                                    )
-                                  : Math.ceil(maxEnd / boxSize) + 2
-                                : 12,
-                              Number.isFinite(kitCajaNum) && kitCajaNum > 0
-                                ? kitCajaNum
-                                : 0
-                            );
-                            return (
-                              <Select
-                                value={cat.kitCaja || "0"}
-                                onValueChange={(v) =>
-                                  handleUpdateCategory(
-                                    idx,
-                                    "kitCaja",
-                                    v === "0" ? "" : v
-                                  )
-                                }
-                              >
-                                <SelectTrigger
-                                  className="h-8 w-full px-2 text-xs rounded-md border bg-slate-50 text-slate-700 border-slate-200"
-                                  title={
-                                    sugerida
-                                      ? `Caja de retiro del kit — ELEGIDA POR TI (sin amarre del sistema). Sugerida por tus números ${s}–${e}: Caja ${sugerida} (${cajaRange(sugerida)})`
-                                      : "Caja de retiro del kit — ELEGIDA POR TI. Puedes elegir Caja 1, 2, 3… libremente; escribir Desde / Hasta no la cambia."
-                                  }
-                                  aria-label={`Caja de retiro del kit de ${cat.name || "categoría"}`}
-                                >
-                                  {cat.kitCaja
-                                    ? `Caja ${cat.kitCaja}`
-                                    : "Sin caja"}
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="0">
-                                    Sin caja (sugerida al aprobar)
-                                  </SelectItem>
-                                  {Array.from(
-                                    { length: cajaCount },
-                                    (_, i) => i + 1
-                                  ).map((n) => (
-                                    <SelectItem key={n} value={String(n)}>
-                                      {`Caja ${n} (${cajaRange(n)})`}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            );
-                          })()}
-                        </TableCell>
-                        <TableCell>
                           <div className="flex items-center gap-0.5">
                             <Button
                               variant="ghost"
@@ -4502,29 +4344,27 @@ export default function EventFormPage({
                     const assigned = used - reservedCount;
                     const free = size - used;
                     const pct = size > 0 ? Math.round((used / size) * 100) : 0;
-                    // La caja ELEGIDA manualmente manda en el mapa; sin
-                    // elección, con CORTES definidos la caja es el/los
-                    // ordinales cuyo corte toca el tramo (una categoría puede
-                    // cruzar cajas); sin cortes, la sugerida por la
-                    // convención del tamaño
-                    const boxLabel = b.kitCaja
-                      ? `Caja ${b.kitCaja}`
-                      : eventBoxCuts.length > 0
-                        ? bibBoxCutsRangeLabel(
-                            eventBoxCuts,
-                            b.start,
-                            b.end
-                          ) ??
-                          bibBoxesLabel(
-                            b.start,
-                            b.end,
-                            bibBlockBoxSize(b.distanceKey)
-                          )
-                        : bibBoxesLabel(
-                            b.start,
-                            b.end,
-                            bibBlockBoxSize(b.distanceKey)
-                          );
+                    // La caja del tramo: con CORTES definidos, el/los
+                    // ordinales cuyo corte toca el tramo (una categoría
+                    // puede cruzar cajas); sin cortes, la sugerida por la
+                    // convención del tamaño. La caja NO se elige por
+                    // categoría: se resuelve por los cortes al aprobar.
+                    const boxLabel = eventBoxCuts.length > 0
+                      ? bibBoxCutsRangeLabel(
+                          eventBoxCuts,
+                          b.start,
+                          b.end
+                        ) ??
+                        bibBoxesLabel(
+                          b.start,
+                          b.end,
+                          bibBlockBoxSize(b.distanceKey)
+                        )
+                      : bibBoxesLabel(
+                          b.start,
+                          b.end,
+                          bibBlockBoxSize(b.distanceKey)
+                        );
                     return (
                       <div
                         key={`${b.label || "solo"}-${b.start}-${b.end}`}

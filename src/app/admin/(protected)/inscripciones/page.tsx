@@ -169,9 +169,6 @@ interface CategoryData {
   // Tramo correlativo propio de la categoría (mapa de ocupación de dorsales)
   bibStart?: number | null;
   bibEnd?: number | null;
-  // Caja de retiro ELEGIDA manualmente en el generador (ordinal libre).
-  // Si existe MANDA sobre la derivada por números, igual que al aprobar.
-  kitCaja?: number | null;
   // Tamaño de caja EFECTIVO de esta categoría (pestaña → evento → 100).
   // La capacidad es configurable por evento (ej. 150 o 100 o valor libre)
   // y lo resuelve el servidor con el mismo criterio que la aprobación.
@@ -179,6 +176,7 @@ interface CategoryData {
   // CORTES de caja definidos por el organizador (Desde/Hasta por caja):
   // adjuntados por GET /api/admin/events/[id]/categories desde
   // Event.bibBoxCuts — el mapa etiqueta con los ordinales de los cortes.
+  // La CAJA no se elige por categoría: se resuelve por el corte del dorsal.
   bibBoxCuts?: BibBoxCut[];
 }
 
@@ -397,15 +395,12 @@ export default function AdminInscripcionesPage() {
           ? data.map((c: Record<string, unknown>) => ({
               id: String(c.id),
               name: String(c.name),
-              // Tramo correlativo propio (alimenta el mapa de ocupación)
+              // Tramo correlativo propio (alimenta el mapa de ocupación) y
+              // tamaño de caja EFECTIVO resuelto por el servidor (pestaña →
+              // evento). La CAJA no viene por categoría: se resuelve por los
+              // cortes definidos del evento.
               bibStart: c.bibStart != null ? Number(c.bibStart) : null,
               bibEnd: c.bibEnd != null ? Number(c.bibEnd) : null,
-              // Caja elegida manualmente (manda sobre la derivada) y tamaño
-              // de caja EFECTIVO resuelto por el servidor (pestaña → evento)
-              kitCaja:
-                c.kitCaja != null && Number(c.kitCaja) > 0
-                  ? Number(c.kitCaja)
-                  : null,
               bibBoxSize:
                 c.bibBoxSize != null && Number(c.bibBoxSize) > 0
                   ? Number(c.bibBoxSize)
@@ -1110,8 +1105,9 @@ export default function AdminInscripcionesPage() {
   // ── Tramos correlativos del evento seleccionado (mapa de ocupación) ──
   // Cada categoría aporta SU tramo Desde–Hasta exclusivo (la separación entre
   // masculinos y femeninos son tramos distintos por categoría/género). La caja
-  // física respeta LA ELECCIÓN del organizador (kitCaja → "Caja N") y, si no
-  // la hay, se deriva del tamaño de caja EFECTIVO de la categoría — capaz de
+  // física se resuelve por los CORTES definidos del evento (el corte donde
+  // caiga el dorsal al aprobar) — nunca se elige por categoría; sin cortes,
+  // se deriva del tamaño de caja EFECTIVO de la categoría — capaz de
   // ser distinto por pestaña — nunca un tamaño quemado.
   const bibBoxRangeOf = (n: number, size: number): [number, number] => {
     const s = size > 0 ? Math.floor(size) : 100;
@@ -1125,8 +1121,8 @@ export default function AdminInscripcionesPage() {
   const bibMapBoxSize = bibMapEvent?.bibBoxSize || 100;
   // CORTES de caja del evento seleccionado (idénticos en todas las filas:
   // la numeración de dorsales es global por evento). Con cortes, el mapa
-  // etiqueta cada tramo con la caja cuyo corte toca — la ELEGIDA (kitCaja)
-  // sigue mandando, igual que al aprobar.
+  // etiqueta cada tramo con la caja cuyo corte toca — la MISMA resolución
+  // que al aprobar (caja por corte del dorsal, no por categoría).
   const bibMapCuts: BibBoxCut[] =
     categories.find((c) => Array.isArray(c.bibBoxCuts))?.bibBoxCuts || [];
   const bibTramos = categories
@@ -1141,29 +1137,24 @@ export default function AdminInscripcionesPage() {
       const start = c.bibStart as number;
       const end = c.bibEnd as number;
       // Tamaño EFECTIVO de ESTA categoría (pestaña → evento → 100) y caja:
-      // la ELEGIDA manualmente manda; sin elección se deriva de los números.
+      // con CORTES definidos el/los ordinales cuyo corte toca el tramo
+      // (categorías pueden cruzar cortes); tramo en un hueco o sin cortes →
+      // etiqueta clásica derivada de los números por tamaño.
       const size = c.bibBoxSize && c.bibBoxSize > 0 ? c.bibBoxSize : bibMapBoxSize;
-      const caja =
-        c.kitCaja && c.kitCaja > 0
-          ? `Caja ${c.kitCaja}`
-          : (() => {
-              // CON CORTES definidos: ordinal(es) de la(s) caja(s) cuyo
-              // corte toca el tramo (categorías pueden cruzar cortes);
-              // tramo en un hueco → etiqueta clásica por tamaño.
-              if (bibMapCuts.length > 0) {
-                const cutLabel = bibBoxCutsRangeLabel(
-                  bibMapCuts,
-                  start,
-                  end
-                );
-                if (cutLabel) return cutLabel;
-              }
-              const [bs, be] = bibBoxRangeOf(start, size);
-              const [es, ee] = bibBoxRangeOf(end, size);
-              return bs === es
-                ? `Caja ${bs}–${be}`
-                : `Cajas ${bs}–${be} y ${es}–${ee}`;
-            })();
+      const caja = (() => {
+        // CON CORTES definidos: ordinal(es) de la(s) caja(s) cuyo corte
+        // toca el tramo (categorías pueden cruzar cortes); tramo en un
+        // hueco → etiqueta clásica por tamaño.
+        if (bibMapCuts.length > 0) {
+          const cutLabel = bibBoxCutsRangeLabel(bibMapCuts, start, end);
+          if (cutLabel) return cutLabel;
+        }
+        const [bs, be] = bibBoxRangeOf(start, size);
+        const [es, ee] = bibBoxRangeOf(end, size);
+        return bs === es
+          ? `Caja ${bs}–${be}`
+          : `Cajas ${bs}–${be} y ${es}–${ee}`;
+      })();
       return {
         id: c.id,
         name: c.name,

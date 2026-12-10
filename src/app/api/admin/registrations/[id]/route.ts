@@ -316,17 +316,15 @@ export async function PATCH(
             select: { bibBoxSize: true, bibBoxCuts: true },
           });
         } catch {}
-        // La caja ELEGIDA en el generador para la categoría del corredor manda
-        // sobre la derivada por tamaño de bloque (kitCaja null → como siempre)
-        let manualKitCaja: number | null | undefined = null;
+        // Tamaño de caja EFECTIVO de la pestaña de la categoría (para el
+        // fallback clásico sin cortes; la caja se resuelve por cortes)
         let manualDistanceId: string | null | undefined = null;
         if (existing.categoryId) {
           try {
             const catRow = await db.category.findUnique({
               where: { id: existing.categoryId },
-              select: { kitCaja: true, distanceId: true },
+              select: { distanceId: true },
             });
-            manualKitCaja = catRow?.kitCaja ?? null;
             manualDistanceId = catRow?.distanceId ?? null;
           } catch {}
         }
@@ -339,15 +337,11 @@ export async function PATCH(
           event?.bibBoxSize || 100
         );
         // CORTES definidos por el organizador: el número fijado a mano
-        // también resuelve su caja por el corte donde caiga (igual que al
-        // aprobar). Sin cortes → etiqueta clásica por tamaño.
+        // resuelve su caja EXCLUSIVAMENTE por el corte donde caiga (igual
+        // que al aprobar) — la caja NO se elige por categoría. Sin cortes →
+        // etiqueta clásica por tamaño.
         const manualCuts = parseBibBoxCuts(event?.bibBoxCuts);
-        data.bibBoxLabel = bibBoxLabelFor(
-          manualKitCaja,
-          rounded,
-          manualBoxSize,
-          manualCuts
-        );
+        data.bibBoxLabel = bibBoxLabelFor(rounded, manualBoxSize, manualCuts);
       } else {
         data.bibNumber = null;
         data.bibBoxLabel = "";

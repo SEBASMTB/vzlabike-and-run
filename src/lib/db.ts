@@ -698,13 +698,16 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // consecutivos pueden compartir la misma caja física de entrega)
     bibStart: 'INTEGER',
     bibEnd: 'INTEGER',
-    // Caja de retiro del kit ELEGIDA manualmente por el organizador (ordinal
-    // 1, 2, 3…; NULL = sin elegir → sugerencia por rango al aprobar).
+    // kitCaja (RETIRADO — columna dormante): la caja ya NO se elige ni se
+    // asigna por categoría — se resuelve EXCLUSIVAMENTE por el corte
+    // Desde–Hasta de cada caja (Event.bibBoxCuts) donde caiga el dorsal.
     // OBLIGATORIA aquí: este EXPECTED_COLUMNS es la migración que SÍ corre en
-    // producción (Turso) al primer acceso. Sin esta línea, Prisma selecciona
-    // "kitCaja" en cada consulta de categorías, SQLite responde "no such
-    // column: kitCaja" y el Server Component de /admin/eventos/[id]/editar
-    // cae con "An error occurred in the Server Components render".
+    // producción (Turso) al primer acceso. La columna ya existe en la BD
+    // (añadida en su momento) y el schema de Prisma sigue seleccionándola
+    // en cada consulta de categorías: si se quitara de este mapa, SQLite
+    // respondería "no such column: kitCaja" y tumbaría el Server Component
+    // de /admin/eventos/[id]/editar. Nadie lee ni escribe este campo en el
+    // código actual.
     kitCaja: 'INTEGER',
     // Orden manual del organizador (drag & drop / ↑↓ en el panel de categorías)
     sortOrder: 'INTEGER NOT NULL DEFAULT 0',

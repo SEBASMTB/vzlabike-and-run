@@ -191,23 +191,22 @@ export function bibBoxCutsRangeLabel(
 }
 
 /**
- * Etiqueta de la caja de retiro del kit para un dorsal de una categoría:
- * 1. Si el organizador ELIJIÓ la caja manualmente en el generador
- *    (kitCaja, ordinal libre: Caja 1, Caja 2…), esa elección MANDA en
- *    todo el flujo (aprobaciones, panel, correos al corredor).
- * 2. Si hay CORTES definidos por el organizador (Desde/Hasta por caja),
- *    la caja se resuelve por el corte donde caiga el dorsal asignado.
- * 3. Si no hay ni elección ni cortes, se conserva el comportamiento de
- *    siempre: la caja sugerida por los números según el tamaño de bloque
- *    — nunca se amarra una caja por su cuenta.
+ * Etiqueta de la caja de retiro del kit para un dorsal asignado — la caja
+ * NUNCA se elige por categoría: se resuelve EXCLUSIVAMENTE por los números.
+ * 1. Si hay CORTES definidos por el organizador (Desde/Hasta por caja,
+ *    ej. Caja 1: 21–170 · Caja 2: 171–320), la caja es la del corte donde
+ *    caiga el dorsal asignado (21 → Caja 1, 171 → Caja 2). Las
+ *    categorías/géneros se mezclan dentro de la caja y una categoría puede
+ *    cruzar de una caja a otra: no se amarra caja alguna a la categoría.
+ * 2. Si no hay cortes (o el dorsal cae en un hueco), se conserva el
+ *    comportamiento de siempre: la caja sugerida por los números según el
+ *    tamaño de bloque.
  */
 export function bibBoxLabelFor(
-  kitCaja: number | null | undefined,
   bib: number,
   boxSize: number,
   cuts?: BibBoxCut[] | null
 ): string {
-  if (kitCaja != null && kitCaja > 0) return `Caja ${kitCaja}`;
   if (cuts && cuts.length > 0) {
     const ord = bibBoxCutOrdinalOf(cuts, bib);
     if (ord != null) return `Caja ${ord}`;

@@ -18,11 +18,13 @@ import { requireAuth } from "@/lib/auth";
  * array conservan su orden relativo al final (desempate estable).
  *
  * OPCIÓN ADITIVA (2026-12-02) — asignación automática de lotes de dorsales:
- * Body puede incluir `lots?: Array<{ id: string; bibStart: number; bibEnd: number; kitCaja?: number | null }>.
+ * Body puede incluir `lots?: Array<{ id: string; bibStart: number; bibEnd: number }>.
  * Si viene, en la MISMA transacción del orden se actualiza SOLO bibStart/bibEnd
  * de cada categoría POR SU ID (validando: pertenecen al evento, enteros ≥ 1 y
  * bibEnd ≥ bibStart). Las entradas inválidas se ignoran. Las llamadas antiguas
- * que solo envían { ids } no cambian de comportamiento.
+ * que solo envían { ids } no cambian de comportamiento. La CAJA de retiro no
+ * viaja aquí: NO se asigna por categoría — se resuelve por el corte
+ * Desde–Hasta de cada caja (Event.bibBoxCuts) donde caiga el dorsal al aprobar.
  */
 export async function POST(
   request: NextRequest,
@@ -76,7 +78,9 @@ export async function POST(
 
     // Lotes de dorsales opcional (asignación automática por bloques):
     // mismas garantías que el orden — solo IDs propios del evento y solo
-    // los campos bibStart/bibEnd. Entradas inválidas → se ignoran.
+    // los campos bibStart/bibEnd (la CAJA no se asigna por categoría:
+    // se resuelve por el corte Desde–Hasta de cada caja al aprobar).
+    // Entradas inválidas → se ignoran.
     const lotsRaw: unknown = body?.lots;
     const cleanLotNumber = (v: unknown): number | null => {
       const n = Number(v);
@@ -89,7 +93,6 @@ export async function POST(
           id?: unknown;
           bibStart?: unknown;
           bibEnd?: unknown;
-          kitCaja?: unknown;
         };
         const cid = lot?.id;
         const s = cleanLotNumber(lot?.bibStart);
@@ -101,19 +104,12 @@ export async function POST(
           e != null &&
           e >= s
         ) {
-          // kitCaja OPCIONAL dentro del mismo update atómico: la caja de
-          // retiro ELEGIDA por el organizador (ordinal libre) viaja con el
-          // lote — solo se toca si la entrada la trae explícitamente.
-          // Mismas garantías: ID propio del evento y entero ≥ 1 o null.
-          const hasKit = lot.kitCaja !== undefined;
-          const k = hasKit ? cleanLotNumber(lot.kitCaja) : null;
           lotOps.push(
             db.category.update({
               where: { id: cid },
               data: {
                 bibStart: s,
                 bibEnd: e,
-                ...(hasKit ? { kitCaja: k } : {}),
               },
             })
           );

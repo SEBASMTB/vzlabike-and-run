@@ -15,7 +15,6 @@ interface EventEditPageProps {
     price: number;
     bibStart?: number | null;
     bibEnd?: number | null;
-    kitCaja?: number | null; // Caja de retiro ELEGIDA manualmente (ordinal; null = sin elegir)
     distanceId?: string | null; // Pestaña de distancia (null = general)
     isDiscapacidad?: boolean; // Categoría Discapacidad (Task B)
     modality?: string; // Modalidad de la fila: INDIVIDUAL | DUPLA
@@ -152,9 +151,8 @@ export default function EventEditPage({
     price: String(cat.price),
     bibStart: cat.bibStart != null ? String(cat.bibStart) : "",
     bibEnd: cat.bibEnd != null ? String(cat.bibEnd) : "",
-    // Caja de retiro ELEGIDA manualmente ("" = sin elegir — el sistema no
-    // la deriva; al aprobar se sugiere la caja por el tamaño de bloque)
-    kitCaja: cat.kitCaja != null && cat.kitCaja > 0 ? String(cat.kitCaja) : "",
+    // La CAJA de retiro NO se elige por categoría (campo kitCaja retirado):
+    // se resuelve por el corte Desde–Hasta de cada caja al aprobar
     // La pestaña de la categoría es su distanceId real ("" = general)
     distanceKey: cat.distanceId ? String(cat.distanceId) : "",
     // Categoría Discapacidad de su pestaña (Task B)

@@ -101,29 +101,26 @@ export async function assignBibForRegistration(
       return { bibNumber: reg.bibNumber, bibBoxLabel: reg.bibBoxLabel };
     }
     let distId: string | null = null;
-    let catKitCaja: number | null | undefined = null;
     if (reg.categoryId) {
       try {
         const catRow = await db.category.findUnique({
           where: { id: reg.categoryId },
-          select: { distanceId: true, kitCaja: true },
+          select: { distanceId: true },
         });
         distId = catRow?.distanceId ?? null;
-        // La caja ELEGIDA por el organizador manda sobre la derivada
-        catKitCaja = catRow?.kitCaja ?? null;
       } catch {
         // fallback abajo con el tamaño global
       }
     }
     const size = await effectiveBoxSize(distId, event.bibBoxSize || 100);
-    // CORTES definidos por el organizador (Desde/Hasta por caja): si el
-    // dorsal cae dentro de un corte, la caja es la de ese corte (y la
-    // categoría puede cruzar cortes sin problema). La caja ELEGIDA
-    // (kitCaja) sigue mandando sobre todo lo demás.
+    // CORTES definidos por el organizador (Desde/Hasta por caja): la caja es
+    // EXCLUSIVAMENTE la del corte donde caiga el dorsal — nunca se elige por
+    // categoría (las categorías/géneros se mezclan dentro de la caja y pueden
+    // cruzar de una caja a otra).
     const cuts = parseBibBoxCuts(
       (event as unknown as { bibBoxCuts?: string | null }).bibBoxCuts
     );
-    const label = bibBoxLabelFor(catKitCaja, reg.bibNumber, size, cuts);
+    const label = bibBoxLabelFor(reg.bibNumber, size, cuts);
     await db.registration.update({
       where: { id: reg.id },
       data: { bibBoxLabel: label },
@@ -140,7 +137,6 @@ export async function assignBibForRegistration(
     id: string;
     name: string;
     distanceId: string | null;
-    kitCaja: number | null;
   } | null = null;
   let lotStart: number | null = null;
   let lotEnd: number | null = null;
@@ -152,9 +148,6 @@ export async function assignBibForRegistration(
         id: cat.id,
         name: cat.name,
         distanceId: cat.distanceId ?? null,
-        // Caja ELEGIDA manualmente en el generador (ordinal libre) — viaja
-        // hasta la etiqueta que recibe el corredor en el correo
-        kitCaja: cat.kitCaja ?? null,
       };
       // TRAMO CORRELATIVO PROPIO de la categoría (Desde–Hasta configurado en
       // el generador): el dorsal sale del primer número libre DENTRO de este
@@ -241,10 +234,10 @@ export async function assignBibForRegistration(
       };
     }
 
-    // La caja ELEGIDA por el organizador para esta categoría manda sobre la
-    // derivada; sin elección, el CORTE donde caiga el dorsal decide la caja
-    // (kitCaja null + sin cortes → comportamiento de siempre por tamaño)
-    const label = bibBoxLabelFor(myCategory?.kitCaja, bib, boxSize, cuts);
+    // La caja se resuelve EXCLUSIVAMENTE por el CORTE donde caiga el dorsal
+    // asignado (cortes definidos por el organizador) — la caja NO se elige
+    // por categoría. Sin cortes → comportamiento de siempre por tamaño.
+    const label = bibBoxLabelFor(bib, boxSize, cuts);
     try {
       await db.registration.update({
         where: { id: reg.id },

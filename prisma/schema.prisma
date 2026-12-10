@@ -292,12 +292,12 @@ model Category {
   bibStart Int?  // Dorsal inicial del tramo (incluido)
   bibEnd   Int?  // Dorsal final del tramo (incluido)
 
-  // --- Caja física de retiro del kit (ELEGIDA MANUALMENTE por el organizador) ---
-  // Ordinal libre que el organizador asigna en el generador (Caja 1, Caja 2…)
-  // para cada lote, SIN que el sistema la derive ni la reescriba. null = sin
-  // elegir: al aprobar se muestra la caja sugerida por los números (convención
-  // del tamaño de caja), igual que siempre. Los generadores/plantillas NUNCA
-  // pre-llenan este campo.
+  // --- Caja física de retiro del kit (RETIRADO — columna dormante) ---
+  // La caja ya NO se elige ni se asigna por categoría: se resuelve
+  // EXCLUSIVAMENTE por el corte Desde–Hasta de cada caja (Event.bibBoxCuts)
+  // donde caiga el dorsal al aprobar. Ningún código lee ni escribe este
+  // campo; la columna física se conserva en BD (Turso) para no arriesgar
+  // migraciones destructivas.
   kitCaja Int?
 
   // --- Orden manual (drag & drop / ↑↓ en el panel de categorías) ---
