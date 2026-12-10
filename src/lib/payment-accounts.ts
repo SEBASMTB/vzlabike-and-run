@@ -191,6 +191,78 @@ export function bibBoxCutsRangeLabel(
 }
 
 /**
+ * Resumen de DISTRIBUCIÓN por caja para la vista de consulta del editor
+ * (bloque "Cortes de caja — Desde / Hasta"): por cada caja, su rango,
+ * cuántos números tiene, qué tramos de categoría caen en ella (con aviso
+ * de los OTROS ordinales que el tramo también toca — el lote que cruza de
+ * una caja a otra) y cuántos números del corte aún no cubre ningún tramo.
+ * SOLO LECTURA: no alimenta asignación ni resolución de caja alguna —
+ * es derivación pura de los cortes y los tramos ya configurados.
+ */
+export interface BibBoxCajaTramo {
+  label: string; // "Libre M", "Master F 40-49", "10K · Libre M · Dupla"…
+  start: number; // tramo Desde de la categoría
+  end: number;   // tramo Hasta de la categoría
+}
+
+export interface BibBoxCajaSummary {
+  ordinal: number;         // Caja N (1-based, orden del array de cortes)
+  start: number;           // corte Desde
+  end: number;             // corte Hasta
+  count: number;           // end - start + 1 (números del corte)
+  /** Tramos de categoría que tocan ESTA caja; alsoIn = otras cajas que el tramo también toca (el cruce) */
+  tramos: Array<BibBoxCajaTramo & { alsoIn: number[] }>;
+  /** Números del corte que ningún tramo cubre todavía (quedan libres dentro de la caja) */
+  sinTramo: number;
+}
+
+export function bibBoxCajasSummary(
+  cuts: BibBoxCut[],
+  tramos: BibBoxCajaTramo[]
+): BibBoxCajaSummary[] {
+  return cuts.map((cut, i) => {
+    const ordinal = i + 1;
+    const count = cut.end - cut.start + 1;
+    const tramosHere: Array<BibBoxCajaTramo & { alsoIn: number[] }> = [];
+    const covered: Array<[number, number]> = [];
+    for (const t of tramos) {
+      if (t.end < cut.start || t.start > cut.end) continue; // no toca esta caja
+      const ords: number[] = [];
+      cuts.forEach((c, j) => {
+        if (t.end >= c.start && t.start <= c.end) ords.push(j + 1);
+      });
+      tramosHere.push({ ...t, alsoIn: ords.filter((o) => o !== ordinal) });
+      covered.push([
+        Math.max(t.start, cut.start),
+        Math.min(t.end, cut.end),
+      ]);
+    }
+    // Números del corte SIN ningún tramo encima: longitud total del corte
+    // menos la unión de las intersecciones (intervalos fusionados)
+    covered.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let coveredCount = 0;
+    let cur: [number, number] | null = null;
+    for (const [s, e] of covered) {
+      if (cur && s <= cur[1] + 1) {
+        cur = [cur[0], Math.max(cur[1], e)];
+      } else {
+        if (cur) coveredCount += cur[1] - cur[0] + 1;
+        cur = [s, e];
+      }
+    }
+    if (cur) coveredCount += cur[1] - cur[0] + 1;
+    return {
+      ordinal,
+      start: cut.start,
+      end: cut.end,
+      count,
+      tramos: tramosHere,
+      sinTramo: Math.max(0, count - coveredCount),
+    };
+  });
+}
+
+/**
  * Etiqueta de la caja de retiro del kit para un dorsal asignado — la caja
  * NUNCA se elige por categoría: se resuelve EXCLUSIVAMENTE por los números.
  * 1. Si hay CORTES definidos por el organizador (Desde/Hasta por caja,

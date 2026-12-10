@@ -74,6 +74,7 @@ import {
   parseBibBoxCuts,
   serializeBibBoxCuts,
   bibBoxCutsRangeLabel,
+  bibBoxCajasSummary,
 } from "@/lib/payment-accounts";
 import {
   getCategoryPresets,
@@ -839,6 +840,38 @@ export default function EventFormPage({
       }))
     );
   };
+
+  // ── RESUMEN DE DISTRIBUCIÓN POR CAJA (SOLO CONSULTA) ──
+  // Derivación PURA de los cortes válidos + los tramos Desde–Hasta de la
+  // tabla de categorías: por caja, su rango, cuántos números tiene, qué
+  // tramos caen en ella (avisando el cruce cuando un lote toca varias
+  // cajas) y cuántos números del corte quedan sin lote. NO alimenta la
+  // asignación automática, la resolución de caja por dorsal ni nada más —
+  // es una vista de lectura que se actualiza al editar los cortes.
+  const boxCutsTramos = categories.flatMap((c) => {
+    const s = parseInt(c.bibStart, 10);
+    const e = parseInt(c.bibEnd, 10);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || s < 1 || e < s) {
+      return [];
+    }
+    const dist = distances.find((d) => d.key === (c.distanceKey || ""));
+    const parts = [
+      ...(dist ? [dist.label] : []),
+      c.name,
+      c.gender && c.gender.toUpperCase() !== "MIXTO" ? c.gender : "",
+      ...(String(c.modality || "").toUpperCase() === "DUPLA" ? ["Dupla"] : []),
+    ].filter(Boolean);
+    return [{ label: parts.join(" · "), start: s, end: e }];
+  });
+  const boxCutsSummary = bibBoxCajasSummary(eventBoxCuts, boxCutsTramos);
+  const boxCutsTramosFuera = boxCutsTramos.filter(
+    (t) => bibBoxCutsRangeLabel(eventBoxCuts, t.start, t.end) === null
+  );
+  const boxCutsCatsSinTramo = categories.filter((c) => {
+    const s = parseInt(c.bibStart, 10);
+    const e = parseInt(c.bibEnd, 10);
+    return !(Number.isFinite(s) && Number.isFinite(e) && s >= 1 && e >= s);
+  }).length;
 
   // ── Plantillas personalizadas guardadas (biblioteca reutilizable) ──
   // Se cargan una vez al montar; están disponibles para CUALQUIER evento o
@@ -3320,6 +3353,83 @@ export default function EventFormPage({
                   <p className="text-xs text-muted-foreground">
                     Al aprobar, el dorsal recibe la caja del corte donde caiga su número: las categorías y géneros se mezclan dentro de la caja y una categoría puede cruzar de una caja a la siguiente (la siguiente caja continúa a partir del corte siguiente). El correo al corredor lleva su dorsal y la caja de retiro.
                   </p>
+
+                  {/* RESUMEN DE DISTRIBUCIÓN POR CAJA — vista de SOLO
+                      CONSULTA: cada caja con su rango, su cantidad de
+                      números, los tramos de categoría que caen en ella y
+                      el cruce cuando un lote toca varias cajas. No altera
+                      la asignación ni la resolución de la caja. */}
+                  {eventBoxCuts.length > 0 && (
+                    <div className="rounded-md border border-dashed border-gray-300 bg-gray-50/80 p-3 space-y-1.5">
+                      <p className="text-xs font-semibold text-foreground">
+                        Resumen de distribución por caja
+                        <span className="ml-1 font-normal text-muted-foreground">
+                          (solo consulta · se actualiza al editar los cortes)
+                        </span>
+                      </p>
+                      {boxCutsSummary.map((d) => (
+                        <div
+                          key={d.ordinal}
+                          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+                        >
+                          <span className="w-16 shrink-0 font-semibold text-foreground">
+                            Caja {d.ordinal}
+                          </span>
+                          <span className="font-mono text-muted-foreground">
+                            {d.start}–{d.end}
+                          </span>
+                          <span className="text-muted-foreground">
+                            · {d.count} número{d.count === 1 ? "" : "s"}
+                          </span>
+                          {d.tramos.length === 0 ? (
+                            <span className="text-amber-600">
+                              · sin tramos de categoría
+                            </span>
+                          ) : (
+                            <span className="flex flex-wrap gap-1">
+                              {d.tramos.map((t) => (
+                                <span
+                                  key={`${t.label}-${t.start}`}
+                                  className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 py-0.5"
+                                >
+                                  <span className="font-medium text-foreground">
+                                    {t.label}
+                                  </span>
+                                  {t.alsoIn.length > 0 && (
+                                    <span className="text-muted-foreground">
+                                      ↔ Caja {t.alsoIn.join(" y Caja ")}
+                                    </span>
+                                  )}
+                                </span>
+                              ))}
+                            </span>
+                          )}
+                          {d.sinTramo > 0 && (
+                            <span className="text-muted-foreground">
+                              · {d.sinTramo} sin lote aún
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                      {boxCutsTramosFuera.length > 0 && (
+                        <p className="text-[11px] text-amber-600">
+                          Fuera de los cortes (caja clásica por tamaño de
+                          bloque):{" "}
+                          {boxCutsTramosFuera
+                            .map((t) => `${t.label} ${t.start}–${t.end}`)
+                            .join(" · ")}
+                        </p>
+                      )}
+                      {boxCutsCatsSinTramo > 0 && (
+                        <p className="text-[11px] text-muted-foreground">
+                          {boxCutsCatsSinTramo} categoría(s) sin tramo
+                          Desde–Hasta tomarán lote implícito; su caja se
+                          resuelve igualmente por el corte donde caiga el
+                          dorsal asignado.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
