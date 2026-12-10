@@ -80,6 +80,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-accounts";
 import {
+  bibBoxBloquesRangeLabel,
   bibBoxCutsRangeLabel,
   type BibBoxCut,
 } from "@/lib/payment-accounts";
@@ -1143,17 +1144,22 @@ export default function AdminInscripcionesPage() {
       const size = c.bibBoxSize && c.bibBoxSize > 0 ? c.bibBoxSize : bibMapBoxSize;
       const caja = (() => {
         // CON CORTES definidos: ordinal(es) de la(s) caja(s) cuyo corte
-        // toca el tramo (categorías pueden cruzar cortes); tramo en un
-        // hueco → etiqueta clásica por tamaño.
+        // toca el tramo ("Caja 1", "Cajas 1 y 2" — las categorías pueden
+        // cruzar cortes); tramo en un hueco → etiqueta clásica POR RANGO
+        // (señal inequívoca de "fuera de las cajas configuradas").
         if (bibMapCuts.length > 0) {
           const cutLabel = bibBoxCutsRangeLabel(bibMapCuts, start, end);
           if (cutLabel) return cutLabel;
+          const [bs, be] = bibBoxRangeOf(start, size);
+          const [es, ee] = bibBoxRangeOf(end, size);
+          return bs === es
+            ? `Caja ${bs}–${be}`
+            : `Cajas ${bs}–${be} y ${es}–${ee}`;
         }
-        const [bs, be] = bibBoxRangeOf(start, size);
-        const [es, ee] = bibBoxRangeOf(end, size);
-        return bs === es
-          ? `Caja ${bs}–${be}`
-          : `Cajas ${bs}–${be} y ${es}–${ee}`;
+        // SIN cortes: los bloques por tamaño SON las cajas físicas →
+        // ENUMERADAS por su orden natural ("Caja 1", "Cajas 1 y 2") —
+        // jamás el rango como nombre.
+        return bibBoxBloquesRangeLabel(start, end, size);
       })();
       return {
         id: c.id,
@@ -1377,6 +1383,11 @@ export default function AdminInscripcionesPage() {
               Cada tramo es exclusivo de su categoría · la caja física se comparte entre tramos consecutivos · el número real se asigna al aprobar
             </p>
           </div>
+          {bibMapCuts.length === 0 && (
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
+              Sin cortes definidos en este evento: las cajas se numeran por el tamaño de bloque (Caja 1, Caja 2…). Defínelas en el editor del evento («Datos de pago y cajas de entrega» → Cortes de caja) para controlar el rango exacto de cada una.
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
             {bibTramos.map((t) => {
               const pct =

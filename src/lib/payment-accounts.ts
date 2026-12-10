@@ -99,6 +99,19 @@ export function bibBoxLabel(bib: number, boxSize: number): string {
   return `Caja ${start}–${end}`;
 }
 
+/**
+ * Etiqueta ENUMERADA de la caja clásica por tamaño de bloque — SOLO para
+ * eventos SIN cortes definidos: los bloques SON las cajas físicas, en su
+ * orden natural (tamaño 150 → dorsales 1–149 = Caja 1, 150–299 = Caja 2,
+ * 300–449 = Caja 3). El nombre de la caja jamás es el rango: el rango es
+ * solo el contenido que entrega.
+ */
+export function bibBoxLabelClasica(bib: number, boxSize: number): string {
+  const size = boxSize > 0 ? boxSize : 100;
+  const idx = bib < size ? 0 : Math.floor(bib / size);
+  return `Caja ${idx + 1}`;
+}
+
 // ============================================================
 // CORTES DE CAJA DEFINIDOS POR EL ORGANIZADOR (Desde/Hasta por caja)
 // ============================================================
@@ -174,6 +187,14 @@ export function bibBoxCutOrdinalOf(
  * el corte y vivir en varias cajas). null si el tramo no cae en ningún
  * corte (gap) — el consumidor decide el fallback.
  */
+/** Formato común de ordinales: [2] → "Caja 2" · [1,2] → "Cajas 1 y 2" · [1,2,3] → "Cajas 1, 2 y 3" */
+function bibBoxOrdinalsLabel(ords: number[]): string {
+  if (ords.length === 0) return "";
+  if (ords.length === 1) return `Caja ${ords[0]}`;
+  const head = ords.slice(0, -1).join(", ");
+  return `Cajas ${head} y ${ords[ords.length - 1]}`;
+}
+
 export function bibBoxCutsRangeLabel(
   cuts: BibBoxCut[],
   start: number,
@@ -185,9 +206,28 @@ export function bibBoxCutsRangeLabel(
     if (end >= c.start && start <= c.end) ords.push(i + 1);
   }
   if (ords.length === 0) return null;
-  if (ords.length === 1) return `Caja ${ords[0]}`;
-  const head = ords.slice(0, -1).join(", ");
-  return `Cajas ${head} y ${ords[ords.length - 1]}`;
+  return bibBoxOrdinalsLabel(ords);
+}
+
+/**
+ * Espejo de bibBoxCutsRangeLabel para el modo CLÁSICO (evento SIN cortes
+ * definidos): los bloques de `boxSize` SON las cajas físicas, numeradas en
+ * su orden natural — un tramo contenido en un bloque → "Caja 1"; un tramo
+ * que cruza la frontera del bloque → "Cajas 1 y 2". El nombre jamás es el
+ * rango: el rango queda en el tramo que el mapa ya muestra al lado.
+ */
+export function bibBoxBloquesRangeLabel(
+  start: number,
+  end: number,
+  boxSize: number
+): string {
+  const size = boxSize > 0 ? Math.floor(boxSize) : 100;
+  const first = start < size ? 0 : Math.floor(start / size);
+  const last = end < size ? 0 : Math.floor(end / size);
+  if (last - first + 1 > 50) return `Cajas ${first + 1} a ${last + 1}`;
+  const ords: number[] = [];
+  for (let b = first; b <= last; b++) ords.push(b + 1);
+  return bibBoxOrdinalsLabel(ords);
 }
 
 /**
@@ -280,9 +320,11 @@ export function bibBoxCajasSummary(
  *    caiga el dorsal asignado (21 → Caja 1, 171 → Caja 2). Las
  *    categorías/géneros se mezclan dentro de la caja y una categoría puede
  *    cruzar de una caja a otra: no se amarra caja alguna a la categoría.
- * 2. Si no hay cortes (o el dorsal cae en un hueco), se conserva el
- *    comportamiento de siempre: la caja sugerida por los números según el
- *    tamaño de bloque.
+ * 2. Sin cortes definidos, la caja es la del bloque por tamaño — ENUMERADA
+ *    en su orden natural (tamaño 150 → 1–149 = Caja 1, 150–299 = Caja 2…).
+ *    Con cortes y dorsal en un hueco (entre o tras los cortes), se conserva
+ *    la etiqueta clásica POR RANGO como señal de que ese número está fuera
+ *    de las cajas configuradas (nunca un ordinal inventado).
  */
 export function bibBoxLabelFor(
   bib: number,
@@ -292,6 +334,12 @@ export function bibBoxLabelFor(
   if (cuts && cuts.length > 0) {
     const ord = bibBoxCutOrdinalOf(cuts, bib);
     if (ord != null) return `Caja ${ord}`;
+    // Hueco entre o tras los cortes: el dorsal no pertenece a ninguna caja
+    // configurada — rango clásico, jamás un ordinal que sugiera una caja
+    // que el organizador no definió.
+    return bibBoxLabel(bib, boxSize);
   }
-  return bibBoxLabel(bib, boxSize);
+  // Sin cortes definidos: los bloques por tamaño SON las cajas físicas →
+  // nombre ENUMERADO por su orden natural (Caja 1, Caja 2…).
+  return bibBoxLabelClasica(bib, boxSize);
 }

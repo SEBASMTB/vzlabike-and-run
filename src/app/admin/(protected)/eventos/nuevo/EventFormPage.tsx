@@ -73,6 +73,7 @@ import {
   type PaymentAccount,
   parseBibBoxCuts,
   serializeBibBoxCuts,
+  bibBoxBloquesRangeLabel,
   bibBoxCutsRangeLabel,
   bibBoxCajasSummary,
 } from "@/lib/payment-accounts";
@@ -3289,7 +3290,7 @@ export default function EventFormPage({
               </div>
               {boxCutsDraft.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Sin cortes definidos: la caja se sugiere por el tamaño de bloque (Caja 1–99, 100–199…), como siempre. Define aquí de qué número a qué número va cada caja para tomar el control total (ej. Caja 1: 1–150 · Caja 2: 151–300).
+                  Sin cortes definidos: la caja se numera por el tamaño de bloque, como siempre (Caja 1 = 1–99, Caja 2 = 100–199…). Define aquí de qué número a qué número va cada caja para tomar el control total (ej. Caja 1: 1–150 · Caja 2: 151–300).
                 </p>
               ) : (
                 <div className="space-y-1.5">
@@ -4453,6 +4454,11 @@ export default function EventFormPage({
                   Ordenado por número inicial · el dorsal real se asigna al aprobar
                 </p>
               </div>
+              {eventBoxCuts.length === 0 && (
+                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
+                  Sin cortes definidos: las cajas se numeran por el tamaño de bloque del evento (Caja 1, Caja 2, Caja 3…). Para decidir tú mismo de qué número a qué número va cada caja — y ver el resumen de qué entrega cada una — define tus cortes en la sección 3 («Datos de pago y cajas de entrega» → Cortes de caja) y guarda el evento.
+                </p>
+              )}
               {bibBlocks.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   Sin tramos configurados: cada categoría recibe el primer número libre del orden global (Élite → Juvenil → menor a mayor edad) con margen de reserva para el sábado.
@@ -4466,11 +4472,14 @@ export default function EventFormPage({
                     const assigned = used - reservedCount;
                     const free = size - used;
                     const pct = size > 0 ? Math.round((used / size) * 100) : 0;
-                    // La caja del tramo: con CORTES definidos, el/los
-                    // ordinales cuyo corte toca el tramo (una categoría
-                    // puede cruzar cajas); sin cortes, la sugerida por la
-                    // convención del tamaño. La caja NO se elige por
-                    // categoría: se resuelve por los cortes al aprobar.
+                    // La caja del tramo, ENUMERADA por su orden natural
+                    // (jamás el rango como nombre): con CORTES definidos,
+                    // el/los ordinales cuyo corte toca el tramo ("Caja 1",
+                    // "Cajas 1 y 2" cuando cruza); sin cortes, la convención
+                    // clásica — los bloques por tamaño SON las cajas
+                    // ("Caja 1", "Cajas 1 y 2"). Tramo en hueco (con cortes)
+                    // → rango clásico: señal de "fuera de las cajas". La
+                    // caja NO se elige por categoría: se resuelve al aprobar.
                     const boxLabel = eventBoxCuts.length > 0
                       ? bibBoxCutsRangeLabel(
                           eventBoxCuts,
@@ -4482,7 +4491,7 @@ export default function EventFormPage({
                           b.end,
                           bibBlockBoxSize(b.distanceKey)
                         )
-                      : bibBoxesLabel(
+                      : bibBoxBloquesRangeLabel(
                           b.start,
                           b.end,
                           bibBlockBoxSize(b.distanceKey)
