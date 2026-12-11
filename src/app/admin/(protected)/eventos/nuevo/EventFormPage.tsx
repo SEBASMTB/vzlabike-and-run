@@ -834,6 +834,11 @@ export default function EventFormPage({
   // correlativas sin huecos. Al aprobar, la caja sigue resolviéndose por el
   // corte donde caiga el dorsal asignado. La cantidad solo lleva un guardia
   // técnico anti-congelamiento del editor (1000 filas renderizadas).
+  // DOS MODOS: "Reemplazar todas" (regenera el listado completo) y "Añadir
+  // a partir de la caja N" — conserva las cajas 1…N−1 ya usadas por la
+  // modalidad principal (ej. Carrera 10K en Cajas 1–10) y coloca los
+  // bloques nuevos (Caminata 5K, Silla de ruedas) en la caja que el
+  // organizador indique (Caja 11, Caja 12…), SIN pisar lo anterior.
   const [boxGenSize, setBoxGenSize] = useState<string>(() =>
     String(globalBibSize > 0 ? globalBibSize : 100)
   );
@@ -848,36 +853,92 @@ export default function EventFormPage({
     );
     return String(maxEnd > 0 ? Math.max(1, Math.ceil(maxEnd / size)) : 1);
   });
+  const [boxGenMode, setBoxGenMode] = useState<"replace" | "append">(
+    "replace"
+  );
+  const [boxGenFrom, setBoxGenFrom] = useState<string>("");
+  const handleBoxGenMode = (v: string) => {
+    const mode = v === "append" ? "append" : "replace";
+    setBoxGenMode(mode);
+    // Sugerencia al entrar al modo: la siguiente caja libre del listado
+    // (ej. 10 cajas ya usadas por el 10K → añadir desde la Caja 11).
+    if (mode === "append") setBoxGenFrom(String(boxCutsDraft.length + 1));
+  };
   const boxGenSizeNum = parseInt(boxGenSize, 10);
   const boxGenStartNum = parseInt(boxGenStart, 10);
   const boxGenCountNum = parseInt(boxGenCount, 10);
+  const boxGenFromNum = parseInt(boxGenFrom, 10);
   const boxGenInvalid =
     !Number.isFinite(boxGenSizeNum) ||
     !Number.isFinite(boxGenStartNum) ||
     !Number.isFinite(boxGenCountNum) ||
     boxGenSizeNum < 1 ||
     boxGenStartNum < 1 ||
-    boxGenCountNum < 1;
+    boxGenCountNum < 1 ||
+    (boxGenMode === "append" &&
+      (!Number.isFinite(boxGenFromNum) || boxGenFromNum < 1));
   const boxGenTooMany = !boxGenInvalid && boxGenCountNum > 1000;
+  // Vista previa de las cajas NUEVAS con su ordinal real de llegada (al
+  // añadir desde la Caja 11, la primera nueva SE llama Caja 11).
+  const boxGenRangesLabel = (fromOrdinal: number, count: number) =>
+    Array.from(
+      { length: Math.min(count, 4) },
+      (_, i) =>
+        `Caja ${fromOrdinal + i}: ${boxGenStartNum + i * boxGenSizeNum}–${
+          boxGenStartNum + (i + 1) * boxGenSizeNum - 1
+        }`
+    ).join(" · ") + (count > 4 ? ` · … (${count} cajas)` : "");
+  // Posición EFECTIVA al añadir: el listado es DENSO (caja = posición en la
+  // lista), así que pedir Caja 15 con solo 10 definidas empieza en la
+  // Caja 11 — jamás deja huecos sin definir.
+  const boxGenEffPos =
+    boxGenMode === "append" && Number.isFinite(boxGenFromNum)
+      ? Math.min(Math.max(1, boxGenFromNum), boxCutsDraft.length + 1)
+      : 1;
+  const boxGenKeptCount = Math.max(0, boxGenEffPos - 1);
+  const boxGenLastKeptEnd =
+    boxGenKeptCount > 0
+      ? parseInt(boxCutsDraft[boxGenKeptCount - 1]?.end || "", 10)
+      : NaN;
   const boxGenPreview =
     boxGenInvalid || boxGenTooMany
       ? ""
-      : Array.from(
-          { length: Math.min(boxGenCountNum, 4) },
-          (_, i) =>
-            `Caja ${i + 1}: ${boxGenStartNum + i * boxGenSizeNum}–${
-              boxGenStartNum + (i + 1) * boxGenSizeNum - 1
-            }`
-        ).join(" · ") +
-        (boxGenCountNum > 4 ? ` · … (${boxGenCountNum} cajas)` : "");
+      : boxGenMode === "append"
+        ? [
+            boxGenKeptCount > 0
+              ? `conservas las cajas 1–${boxGenKeptCount}`
+              : "",
+            `las nuevas desde la Caja ${boxGenEffPos}: ${boxGenRangesLabel(
+              boxGenEffPos,
+              boxGenCountNum
+            )}`,
+            boxGenEffPos <= boxCutsDraft.length
+              ? `(reemplaza las cajas ${boxGenEffPos}–${boxCutsDraft.length} existentes)`
+              : "",
+            boxGenKeptCount > 0 &&
+            Number.isFinite(boxGenLastKeptEnd) &&
+            boxGenStartNum !== boxGenLastKeptEnd + 1
+              ? `para dorsales consecutivos tras la última conservada (termina en ${boxGenLastKeptEnd}), el número inicial sugerido es ${boxGenLastKeptEnd + 1}`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : boxGenRangesLabel(1, boxGenCountNum);
   const handleGenerateBoxes = () => {
     if (boxGenInvalid || boxGenTooMany) return;
-    syncBoxCuts(
-      Array.from({ length: boxGenCountNum }, (_, i) => ({
-        start: String(boxGenStartNum + i * boxGenSizeNum),
-        end: String(boxGenStartNum + (i + 1) * boxGenSizeNum - 1),
-      }))
-    );
+    const newRows = Array.from({ length: boxGenCountNum }, (_, i) => ({
+      start: String(boxGenStartNum + i * boxGenSizeNum),
+      end: String(boxGenStartNum + (i + 1) * boxGenSizeNum - 1),
+    }));
+    if (boxGenMode === "append") {
+      // CONSERVA las cajas anteriores a la posición indicada (los cortes ya
+      // usados por la modalidad principal quedan INTACTOS) y coloca las
+      // nuevas desde ahí; las que hubiese desde esa posición en adelante se
+      // reemplazan (listado denso: caja = posición).
+      syncBoxCuts([...boxCutsDraft.slice(0, boxGenEffPos - 1), ...newRows]);
+      return;
+    }
+    syncBoxCuts(newRows);
   };
 
   // ── RESUMEN DE DISTRIBUCIÓN POR CAJA (SOLO CONSULTA) ──
@@ -3367,6 +3428,35 @@ export default function EventFormPage({
                       placeholder="3"
                     />
                   </label>
+                  <Select
+                    value={boxGenMode}
+                    onValueChange={handleBoxGenMode}
+                  >
+                    <SelectTrigger className="h-8 w-[186px] text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="replace">
+                        Reemplazar todas las cajas
+                      </SelectItem>
+                      <SelectItem value="append">
+                        Añadir a partir de caja…
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {boxGenMode === "append" && (
+                    <Input
+                      type="number"
+                      min="1"
+                      value={boxGenFrom}
+                      onChange={(ev) =>
+                        setBoxGenFrom(ev.target.value.replace(/\D/g, ""))
+                      }
+                      className="h-8 w-20 font-mono"
+                      aria-label="A partir de qué caja añadir (número de caja)"
+                      placeholder="N°"
+                    />
+                  )}
                   <Button
                     type="button"
                     variant="outline"
@@ -3374,14 +3464,14 @@ export default function EventFormPage({
                     className="h-8 text-xs"
                     onClick={handleGenerateBoxes}
                     disabled={boxGenInvalid || boxGenTooMany}
-                    title="Genera todas las cajas correlativas con el tamaño, el número inicial y la cantidad que escribas — independiente de los rangos de categorías de arriba; después ajusta cualquier Desde/Hasta a mano"
+                    title="Genera las cajas correlativas con el tamaño, el número inicial y la cantidad que escribas — en modo Añadir conserva las cajas anteriores a la que indiques (no pisa los cortes de la modalidad principal); después ajusta cualquier Desde/Hasta a mano"
                   >
                     Generar cajas
                   </Button>
                 </div>
                 {boxGenInvalid ? (
                   <p className="text-[11px] text-amber-600">
-                    Escribe tamaño por caja (≥ 1), número inicial (≥ 1) y cantidad (≥ 1) para generar.
+                    Escribe tamaño por caja (≥ 1), número inicial (≥ 1){boxGenMode === "append" ? ", caja a partir de la cual añadir (≥ 1)" : ""} y cantidad (≥ 1) para generar.
                   </p>
                 ) : boxGenTooMany ? (
                   <p className="text-[11px] text-amber-600">
@@ -3389,7 +3479,10 @@ export default function EventFormPage({
                   </p>
                 ) : (
                   <p className="text-[11px] text-muted-foreground">
-                    Vista previa: {boxGenPreview}. Cajas correlativas, sin amarrarse a los rangos de las categorías de arriba; después edita cualquier Desde/Hasta a mano.
+                    Vista previa: {boxGenPreview}.{" "}
+                    {boxGenMode === "append"
+                      ? "Las cajas anteriores a la que indicas quedan intactas (no se pisan los cortes de la modalidad principal); las nuevas entran desde esa caja."
+                      : "Cajas correlativas, sin amarrarse a los rangos de las categorías de arriba; después edita cualquier Desde/Hasta a mano."}
                   </p>
                 )}
               </div>
