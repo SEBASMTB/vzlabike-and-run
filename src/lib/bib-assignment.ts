@@ -102,8 +102,13 @@ interface ResolvableCategory {
  *
  * Cadena (replica el criterio del formulario, JAMÁS cruza a otra pestaña):
  *   1. Nombre exacto del snapshot dentro de SU pestaña (distanceId);
- *   2. mejor encaje por edad/género de esa pestaña (consciente de
- *      Discapacidad: con la casilla marcada SOLO filas Discapacidad);
+ *   2. mejor encaje por edad/género de esa pestaña, consciente de
+ *      Discapacidad: con la casilla marcada se prefieren las filas
+ *      Discapacidad de la pestaña; si la pestaña NO tiene filas Discapacidad,
+ *      SUS filas (especiales/Mixto tipo "15 - 99 SILLA" / "15 - 99 CAMINATA")
+ *      SON su categoría/modalidad y aportan su lote — la pestaña NUNCA se
+ *      salta: sin resolución la aprobación quedaría "pendiente por
+ *      asignación" teniendo el lote Desde–Hasta configurado;
  *   3. primera del orden canónico de la pestaña (Élite → Juvenil → edad);
  *   4. si la pestaña no tiene filas, lo mismo sobre las generales del
  *      evento (sin distancia); sin pestaña, sobre todas las categorías;
@@ -112,9 +117,9 @@ interface ResolvableCategory {
  *      con su lote configurado: la fila ES la correcta aunque el rango no
  *      contenga al corredor) — solo filas Discapacidad para quien declaró
  *      discapacidad, y viceversa.
- * Quien declaró discapacidad nunca cae en una categoría normal por este
- * camino (y una categoría normal de SU pestaña es válida para el caso
- * Silla sin casilla: la fila Discapacidad de la pestaña ES su categoría).
+ * Fuera de SU pestaña (pool de generales) quien declaró discapacidad no cae
+ * en una categoría normal (y una fila Discapacidad de SU pestaña es válida
+ * también sin casilla: es la categoría de esa modalidad).
  */
 function resolveMissingCategory(
   reg: {
@@ -136,27 +141,43 @@ function resolveMissingCategory(
     ? eventCategories.filter((c) => c.distanceId === reg.distanceId)
     : [];
   const generalRows = eventCategories.filter((c) => !c.distanceId);
-  const pools: ResolvableCategory[][] = [];
-  if (tabRows.length > 0) pools.push(tabRows);
-  if (generalRows.length > 0) pools.push(generalRows);
-  if (pools.length === 0 && !reg.distanceId) pools.push(eventCategories);
+  const pools: { rows: ResolvableCategory[]; ownTab: boolean }[] = [];
+  if (tabRows.length > 0) pools.push({ rows: tabRows, ownTab: true });
+  if (generalRows.length > 0) pools.push({ rows: generalRows, ownTab: false });
+  // Último recurso (inscripción sin pestaña en un evento donde TODAS las
+  // filas pertenecen a pestañas): todas las filas con la lógica de pestaña
+  // propia — la aprobación nunca queda sin dorsal teniendo lotes configurados.
+  if (pools.length === 0 && !reg.distanceId)
+    pools.push({ rows: eventCategories, ownTab: true });
 
-  for (const pool of pools) {
+  for (const { rows: pool, ownTab } of pools) {
     // 1) El nombre guardado en la inscripción manda dentro del pool
     const byName = reg.category
       ? pool.find((c) => norm(c.name) === norm(reg.category))
       : undefined;
     if (byName) return byName;
-    // 2) Encaje por edad/género, filtrado por Discapacidad declarada
-    const eligible = pool.filter(
-      (c) => (c.isDiscapacidad === true) === reg.discapacidad
-    );
-    if (eligible.length === 0 && reg.discapacidad) {
-      // Sin fila Discapacidad en este pool: no se mete a quien declaró
-      // discapacidad en una categoría normal — prueba el siguiente pool
-      continue;
-    }
-    const base = eligible.length > 0 ? eligible : pool;
+    // 2) Encaje por edad/género, consciente de Discapacidad:
+    //    - Con casilla marcada: filas Discapacidad del pool SI existen; si NO
+    //      existen y es SU pestaña, las filas de la pestaña (especiales/Mixto
+    //      tipo "15 - 99 SILLA" / "15 - 99 CAMINATA") SON su categoría y
+    //      aportan su lote — la pestaña NO se salta.
+    //    - Sin casilla: filas normales; en SU pestaña sin filas normales, la
+    //      fila Discapacidad de la pestaña ES su categoría (caso Silla).
+    //    - Fuera de SU pestaña (generales) el aislamiento se mantiene: con
+    //      casilla solo filas Discapacidad, sin casilla solo normales.
+    const discRows = pool.filter((c) => c.isDiscapacidad === true);
+    const normRows = pool.filter((c) => c.isDiscapacidad !== true);
+    const eligible = ownTab
+      ? reg.discapacidad && discRows.length > 0
+        ? discRows
+        : normRows.length > 0
+          ? normRows
+          : pool
+      : reg.discapacidad
+        ? discRows
+        : normRows;
+    if (eligible.length === 0) continue;
+    const base = eligible;
     const fits = base.filter((c) => {
       const min = c.minAge == null ? 0 : c.minAge;
       const max = c.maxAge == null || c.maxAge >= 999 ? 999 : c.maxAge;
