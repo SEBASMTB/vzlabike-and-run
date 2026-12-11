@@ -39,10 +39,19 @@ export async function GET(
     // recalcular por su cuenta; el resto de clientes lo ignora (compatible).
     const distRows = await db.eventDistance.findMany({
       where: { eventId: id },
-      select: { id: true, bibBlockSize: true },
+      // label = la MODALIDAD/distancia de la pestaña (CARRERA 10K, CAMINATA 5K,
+      // 10K SILLA RUEDAS…): viaja a cada categoría para que el mapa
+      // "Disposición de los dorsales" del panel muestre de qué modalidad es
+      // cada tramo — con modalidades que comparten nombres de categoría
+      // (Libre, General…) el organizador distingue de un vistazo qué caja
+      // entrega a cuál. bibBlockSize alimenta el tamaño efectivo (intacto).
+      select: { id: true, bibBlockSize: true, label: true },
     });
     const distSize = new Map(
       distRows.map((d) => [d.id, d.bibBlockSize ?? null])
+    );
+    const distLabel = new Map(
+      distRows.map((d) => [d.id, (d as { label?: string | null }).label || ""])
     );
     const globalSize =
       ((event as unknown as { bibBoxSize?: number | null }).bibBoxSize ?? 0) > 0
@@ -52,6 +61,12 @@ export async function GET(
       ...c,
       bibBoxSize:
         (c.distanceId ? distSize.get(c.distanceId) : null) || globalSize,
+      // Modalidad/distancia de la pestaña de la categoría ('' = sin pestaña):
+      // etiqueta legible para el mapa del panel — solo consulta, no altera
+      // asignación, resolución de caja ni nada del flujo.
+      distanceLabel: c.distanceId
+        ? distLabel.get(c.distanceId) || ""
+        : "",
       // CORTES de caja definidos por el organizador (Desde/Hasta por caja,
       // JSON en Event.bibBoxCuts): los adjunta a cada categoría para que el
       // mapa "Disposición de los dorsales" del panel etiquete con los

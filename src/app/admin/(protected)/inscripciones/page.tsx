@@ -167,6 +167,11 @@ interface EventsData {
 interface CategoryData {
   id: string;
   name: string;
+  // Modalidad/distancia de la pestaña de la categoría (CARRERA 10K,
+  // CAMINATA 5K, 10K SILLA RUEDAS…; '' = sin pestaña): adjuntada por el
+  // servidor para que el mapa "Disposición de los dorsales" distinga los
+  // tramos de cada modalidad aunque compartan nombre de categoría.
+  distanceLabel?: string;
   // Tramo correlativo propio de la categoría (mapa de ocupación de dorsales)
   bibStart?: number | null;
   bibEnd?: number | null;
@@ -396,6 +401,10 @@ export default function AdminInscripcionesPage() {
           ? data.map((c: Record<string, unknown>) => ({
               id: String(c.id),
               name: String(c.name),
+              // Modalidad/distancia de la pestaña (label de EventDistance):
+              // alimenta el chip de modalidad del mapa de dorsales.
+              distanceLabel:
+                typeof c.distanceLabel === "string" ? c.distanceLabel : "",
               // Tramo correlativo propio (alimenta el mapa de ocupación) y
               // tamaño de caja EFECTIVO resuelto por el servidor (pestaña →
               // evento). La CAJA no viene por categoría: se resuelve por los
@@ -1164,6 +1173,11 @@ export default function AdminInscripcionesPage() {
       return {
         id: c.id,
         name: c.name,
+        // Modalidad de la pestaña de la categoría (CARRERA 10K, CAMINATA 5K,
+        // 10K SILLA RUEDAS…): se muestra como chip junto al nombre para
+        // separar visualmente las cajas de cada modalidad (silla en las
+        // últimas cajas del running, caminata en su caja exclusiva).
+        distanceLabel: c.distanceLabel || "",
         start,
         end,
         size: end - start + 1,
@@ -1407,6 +1421,11 @@ export default function AdminInscripcionesPage() {
                   <span className="font-mono font-bold text-foreground">
                     {t.start}–{t.end}
                   </span>
+                  {t.distanceLabel && (
+                    <span className="text-[10px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5">
+                      {t.distanceLabel}
+                    </span>
+                  )}
                   <span className="font-medium text-foreground min-w-[120px]">
                     {t.name}
                   </span>
