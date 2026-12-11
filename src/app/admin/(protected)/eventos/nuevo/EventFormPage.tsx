@@ -696,6 +696,23 @@ export default function EventFormPage({
   // orden ACTUAL de la tabla — cada categoría vive en UNA sola caja.
   const [bibBoxCustomMode, setBibBoxCustomMode] = useState(false);
   const [bibStartFrom, setBibStartFrom] = useState<string>("1");
+  // ── ENVIAR EL LOTE A UNA CAJA CONCRETA ──
+  // Número de caja (según los cortes Desde–Hasta definidos abajo) al que el
+  // organizador quiere mandar el lote de la pestaña activa al asignar
+  // bloques: unos pocos dorsales de Silla de Ruedas en la ÚLTIMA caja
+  // (compartida con otros) o la Caminata 5K en su caja EXCLUSIVA. Vacío =
+  // comportamiento previo (bloques desde "Empezar en").
+  const [bibTargetBox, setBibTargetBox] = useState<string>("");
+  const bibTargetBoxNum = parseInt(bibTargetBox, 10);
+  const bibTargetBoxActive =
+    Number.isFinite(bibTargetBoxNum) && bibTargetBoxNum >= 1;
+  // ── VISTA DE CORTES POR MODALIDAD ──
+  // "all" = todas las cajas del evento; "tab" = solo las cajas que tocan los
+  // tramos de la pestaña activa (al cambiar de pestaña la vista la sigue:
+  // Carrera 10K muestra sus cajas, Caminata 5K las suyas y 10K Silla de
+  // Ruedas las suyas — sin borrar ni renumerar nada: los ordinales siguen
+  // siendo los del evento completo).
+  const [boxViewScope, setBoxViewScope] = useState<"all" | "tab">("all");
 
   // ── DISPOSICIÓN DE LOS LOTES: ocupación real de dorsales del evento ──
   // taken = todos los números ya tomados (asignados al aprobar + reservados
@@ -786,6 +803,30 @@ export default function EventFormPage({
   // solo las filas completas (start ≥ 1 y end ≥ start) se serializan a
   // formData.bibBoxCuts y viajan al guardado.
   const eventBoxCuts = parseBibBoxCuts(formData.bibBoxCuts); // cortes válidos (fuente de verdad del flujo)
+  // Resolución EN VIVO de la caja destino escrita en "Enviar a caja N°":
+  // ordinal real según los cortes (el listado es DENSO: caja = posición),
+  // con aviso si aún no hay cortes o si la caja pedida pasa de la última.
+  const bibTargetBoxResolved = (() => {
+    if (!bibTargetBoxActive) return null;
+    if (eventBoxCuts.length === 0) {
+      return { kind: "nocuts" as const };
+    }
+    if (bibTargetBoxNum > eventBoxCuts.length) {
+      return {
+        kind: "clamp" as const,
+        ordinal: eventBoxCuts.length,
+        start: eventBoxCuts[eventBoxCuts.length - 1].start,
+        end: eventBoxCuts[eventBoxCuts.length - 1].end,
+      };
+    }
+    const box = eventBoxCuts[bibTargetBoxNum - 1];
+    return {
+      kind: "ok" as const,
+      ordinal: bibTargetBoxNum,
+      start: box.start,
+      end: box.end,
+    };
+  })();
   type BoxCutDraft = { start: string; end: string };
   const [boxCutsDraft, setBoxCutsDraft] = useState<BoxCutDraft[]>(() =>
     parseBibBoxCuts(initialData?.bibBoxCuts).map((c) => ({
@@ -973,6 +1014,78 @@ export default function EventFormPage({
     return !(Number.isFinite(s) && Number.isFinite(e) && s >= 1 && e >= s);
   }).length;
 
+  // ── CAJAS POR MODALIDAD (pestaña) ──
+  // Cada tramo válido sabe a qué pestaña pertenece (distanceKey); con eso se
+  // calcula qué CAJAS físicas toca cada modalidad: al entrar a Carrera 10K
+  // se listan las cajas del 10K, al pasar a Caminata 5K las de la caminata y
+  // al entrar a 10K Silla de Ruedas las suyas — y cada fila de corte lleva
+  // chips de las modalidades que comparten la caja (con la pestaña activa
+  // resaltada). SOLO LECTURA sobre datos existentes: no altera cortes,
+  // tramos, la resolución de caja al aprobar ni los ordinales.
+  const tramosWithKey = categories.flatMap((c) => {
+    const s = parseInt(c.bibStart, 10);
+    const e = parseInt(c.bibEnd, 10);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || s < 1 || e < s) {
+      return [];
+    }
+    return [{ distanceKey: c.distanceKey || "", start: s, end: e }];
+  });
+  /** Pestañas (distanceKey, sin repetir) cuyos tramos tocan el rango dado */
+  const tabsInCut = (s: number, e: number): string[] => {
+    const keys: string[] = [];
+    for (const t of tramosWithKey) {
+      if (t.start <= e && t.end >= s && !keys.includes(t.distanceKey)) {
+        keys.push(t.distanceKey);
+      }
+    }
+    return keys;
+  };
+  /** ¿El rango dado toca algún tramo de la pestaña indicada? */
+  const cutBelongsToTab = (s: number, e: number, tabKey: string): boolean =>
+    tramosWithKey.some(
+      (t) => t.distanceKey === tabKey && t.start <= e && t.end >= s
+    );
+  /** Etiqueta corta de una pestaña para los chips de modalidad */
+  const tabLabelForKey = (key: string): string =>
+    key === ""
+      ? "General"
+      : distances.find((d) => d.key === key)?.label || "Otra distancia";
+  /** Cajas (filas válidas del borrador) que tocan los tramos de la pestaña activa */
+  const activeTabCutCount = boxCutsDraft.filter((r) => {
+    const s = parseInt(r.start, 10);
+    const e = parseInt(r.end, 10);
+    return (
+      Number.isFinite(s) &&
+      Number.isFinite(e) &&
+      s >= 1 &&
+      e >= s &&
+      cutBelongsToTab(s, e, activeCatKey)
+    );
+  }).length;
+  // Filas del borrador a LISTAR según la vista: en "tab" solo las que tocan
+  // la pestaña activa (los ordinales conservan su posición global real).
+  const boxCutsShown = boxCutsDraft
+    .map((cut, i) => ({ cut, i }))
+    .filter(({ cut }) => {
+      if (boxViewScope !== "tab") return true;
+      const s = parseInt(cut.start, 10);
+      const e = parseInt(cut.end, 10);
+      return (
+        Number.isFinite(s) &&
+        Number.isFinite(e) &&
+        s >= 1 &&
+        e >= s &&
+        cutBelongsToTab(s, e, activeCatKey)
+      );
+    });
+  // Resumen por caja filtrado con la misma regla (solo vista).
+  const boxCutsSummaryShown =
+    boxViewScope === "tab"
+      ? boxCutsSummary.filter((d) =>
+          cutBelongsToTab(d.start, d.end, activeCatKey)
+        )
+      : boxCutsSummary;
+
   // ── Plantillas personalizadas guardadas (biblioteca reutilizable) ──
   // Se cargan una vez al montar; están disponibles para CUALQUIER evento o
   // distancia. Aplicarlas SOLO escribe la pestaña activa (aislamiento).
@@ -1129,6 +1242,26 @@ export default function EventFormPage({
     return Math.max(0, max - (d.taken || 0));
   };
 
+  /**
+   * CAMBIO DE PESTAÑA sincronizado con las cajas: al entrar a una modalidad
+   * (Carrera 10K, Caminata 5K, 10K Silla de Ruedas…) la vista de "Cortes de
+   * caja" pasa a mostrar LAS CAJAS DE ESA MODALIDAD (las que tocan sus
+   * tramos). Si la pestaña aún no tiene tramos la vista se queda en
+   * "Todas las cajas" para no mostrarse vacía de golpe — el botón
+   * «Cajas de {pestaña}» sigue disponible para filtrar a mano. No muta
+   * cortes, tramos ni la resolución de caja al aprobar: solo la vista.
+   */
+  const handleSelectCatTab = (key: string) => {
+    setActiveCatKey(key);
+    const hasOwnLots = categories.some((c) => {
+      if ((c.distanceKey || "") !== key) return false;
+      const s = parseInt(c.bibStart, 10);
+      const e = parseInt(c.bibEnd, 10);
+      return Number.isFinite(s) && Number.isFinite(e) && s >= 1 && e >= s;
+    });
+    setBoxViewScope(hasOwnLots ? "tab" : "all");
+  };
+
   /** Agrega una pestaña de distancia nueva (key temporal estable) */
   const handleAddDistance = () => {
     distCounter.current += 1;
@@ -1152,7 +1285,8 @@ export default function EventFormPage({
       },
     ]);
     setActiveDistanceKey(key);
-    setActiveCatKey(key);
+    // Pestaña nueva sin tramos aún: la vista de cajas vuelve a "Todas".
+    handleSelectCatTab(key);
   };
 
   /**
@@ -1237,7 +1371,7 @@ export default function EventFormPage({
     }
     if (activeCatKey === key) {
       const rest = distances.filter((d) => d.key !== key);
-      setActiveCatKey(rest[0]?.key || "");
+      handleSelectCatTab(rest[0]?.key || "");
     }
     toast({
       title: "Distancia quitada",
@@ -1565,7 +1699,12 @@ export default function EventFormPage({
    *
    * - Recorre las categorías EN EL ORDEN ACTUAL DE LA TABLA (el que el
    *   organizador acomodó con drag & drop / ↑↓): la fila 1 recibe los
-   *   números más bajos.
+   *   números más bajos (correlativo por categoría de la pestaña).
+   * - CON "Enviar a caja N°" (cortes definidos): el lote entra DENTRO de
+   *   esa caja física — a continuación de los tramos que ya la ocupan y
+   *   sin pasar del corte — para meter pocos dorsales de Silla de Ruedas
+   *   en la última caja (compartida) o la Caminata en su caja exclusiva.
+   *   Las categorías que no cupieron conservan su lote y se avisan.
    * - La CAJA de retiro NO se asigna por categoría: se resuelve
    *   EXCLUSIVAMENTE por el corte Desde–Hasta de cada caja (definido abajo)
    *   donde caiga el dorsal al aprobar.
@@ -1603,36 +1742,142 @@ export default function EventFormPage({
       return;
     }
     const start = Math.max(1, parseInt(bibStartFrom, 10) || 1);
-
-    // CON CORTES definidos (Desde/Hasta por caja): tramos CONSECUTIVOS de
-    // `size` números — los dorsales fluyen hasta el corte de cada caja y
-    // continúan en la siguiente a partir del corte siguiente, con
-    // categorías/géneros mezclados dentro de la caja y categorías que
-    // pueden cruzar de una caja a otra (NUNCA se fuerza una categoría
-    // entera en una sola caja). SIN cortes: bloques limpios alineados a
-    // caja como siempre. La CAJA no se asigna aquí: se resuelve por el
-    // corte donde caiga el dorsal asignado.
     const usingCuts = eventBoxCuts.length > 0;
-    const blocks = usingCuts
-      ? Array.from({ length: subset.length }, (_, i) => ({
-          start: start + i * size,
-          end: start + (i + 1) * size - 1,
+
+    // ENVÍO DEL LOTE A UNA CAJA CONCRETA ("Enviar a caja N°"): con cortes
+    // definidos, el lote de la pestaña entra DENTRO de la caja indicada —
+    // a continuación de los tramos que ya la ocupan (de CUALQUIER pestaña),
+    // sin pasar del corte de la caja. Así unos pocos dorsales de Silla de
+    // Ruedas comparten la última caja con otros y la Caminata llena su caja
+    // exclusiva, sin pisar números de nadie: tramos correlativos por el
+    // orden de la tabla, cada uno exclusivo (bibOverlapError sigue
+    // rechazando solapamientos reales) y las categorías que no cupieron
+    // conservan su lote anterior con aviso.
+    const targetBoxNum = parseInt(bibTargetBox, 10);
+    const usingTargetBox = Number.isFinite(targetBoxNum) && targetBoxNum >= 1;
+
+    // Pares {orig, row}: fila nueva conservando la referencia del objeto
+    // original para aplicar por identidad sin tocar otras pestañas.
+    let pairs: { orig: CategoryRow; row: CategoryRow }[] = [];
+    let consecutiveMode = false; // comportamiento previo con cortes (toast)
+    let targetBoxDesc = ""; // "Caja 12 (1651–1800)"
+    let skippedNote = ""; // categorías que no cupieron en la caja
+    let lastBib = 0;
+
+    if (usingTargetBox) {
+      if (!usingCuts) {
+        toast({
+          title: "Sin cortes de caja",
+          description:
+            "Para enviar el lote a una caja concreta define primero los cortes Desde–Hasta por caja (más abajo): Caja 1: 1–150 · Caja 2: 151–300…",
+          variant: "destructive",
+        });
+        return;
+      }
+      // Listado DENSO: caja = posición (pedir la 15 con 12 definidas usa la
+      // última — la sugerencia en vivo bajo el campo ya lo avisa).
+      const effIdx =
+        Math.min(Math.max(1, targetBoxNum), eventBoxCuts.length) - 1;
+      const box = eventBoxCuts[effIdx];
+      // Tramos ya ocupados DENTRO de la caja (todas las pestañas), recortados
+      // al rango de la caja y ordenados — definen dónde entra el lote nuevo.
+      const segs = categories
+        .map((c) => ({
+          s: parseInt(c.bibStart, 10),
+          e: parseInt(c.bibEnd, 10),
         }))
-      : computeBoxAlignedBlocks(start, size, subset.length);
-    const subsetNext = subset.map((cat, i) => ({
-      ...cat,
-      bibStart: String(blocks[i].start),
-      bibEnd: String(blocks[i].end),
-    }));
-    const lastBib = blocks[blocks.length - 1].end;
+        .filter(
+          (r) =>
+            Number.isFinite(r.s) &&
+            Number.isFinite(r.e) &&
+            r.s >= 1 &&
+            r.e >= r.s &&
+            r.e >= box.start &&
+            r.s <= box.end
+        )
+        .map((r) => ({
+          s: Math.max(r.s, box.start),
+          e: Math.min(r.e, box.end),
+        }))
+        .sort((a, b) => a.s - b.s);
+      // Cursor: primer número libre DESPUÉS de lo ocupado ("junto con otros"
+      // = el lote entra a continuación de lo que ya hay en la caja).
+      let cursor = box.start;
+      for (const g of segs) {
+        if (g.e >= cursor) cursor = g.e + 1;
+      }
+      if (cursor > box.end) cursor = box.end + 1; // caja llena
+      const skipped: string[] = [];
+      subset.forEach((cat, i) => {
+        const s = cursor + i * size;
+        if (s > box.end) {
+          // No cabe entero dentro de la caja: conserva su lote anterior.
+          skipped.push(cat.name || "(sin nombre)");
+          return;
+        }
+        pairs.push({
+          orig: cat,
+          row: {
+            ...cat,
+            bibStart: String(s),
+            bibEnd: String(Math.min(s + size - 1, box.end)),
+          },
+        });
+      });
+      if (pairs.length === 0) {
+        toast({
+          title: `La Caja ${effIdx + 1} no tiene espacio libre`,
+          description: `La Caja ${effIdx + 1} (${box.start}–${box.end}) está llena para un bloque de ${size}. Elige otra caja, un tamaño de bloque menor o borra tramos de esa caja.`,
+          variant: "destructive",
+        });
+        return;
+      }
+      lastBib = Math.max(...pairs.map((p) => parseInt(p.row.bibEnd, 10)));
+      targetBoxDesc = `Caja ${effIdx + 1} (${box.start}–${box.end})`;
+      skippedNote =
+        skipped.length > 0
+          ? ` · ${skipped.length} categoría(s) sin cupo en esa caja (${skipped.join(", ")})`
+          : "";
+    } else {
+      // Comportamiento previo INTACTO: bloques del tamaño de caja empezando
+      // en "Empezar en" — CON cortes: tramos CONSECUTIVOS (los dorsales
+      // fluyen hasta el corte de cada caja y continúan en la siguiente, con
+      // categorías que pueden cruzar de una caja a otra); SIN cortes: bloques
+      // limpios alineados a caja como siempre. La CAJA no se asigna aquí: se
+      // resuelve por el corte donde caiga el dorsal asignado.
+      consecutiveMode = usingCuts;
+      const blocks = usingCuts
+        ? Array.from({ length: subset.length }, (_, i) => ({
+            start: start + i * size,
+            end: start + (i + 1) * size - 1,
+          }))
+        : computeBoxAlignedBlocks(start, size, subset.length);
+      pairs = subset.map((cat, i) => ({
+        orig: cat,
+        row: {
+          ...cat,
+          bibStart: String(blocks[i].start),
+          bibEnd: String(blocks[i].end),
+        },
+      }));
+      lastBib = blocks[blocks.length - 1].end;
+    }
+
+    const subsetNext = pairs.map((p) => p.row);
+    const first = subsetNext[0];
 
     // Aplicar al array completo (por referencia de objeto) sin tocar las
-    // filas de otras pestañas
-    const refMap = new Map(subset.map((orig, i) => [orig, subsetNext[i]]));
+    // filas de otras pestañas — ni las categorías que no cupieron en la caja
+    // (se quedan con su lote anterior).
+    const refMap = new Map(pairs.map((p) => [p.orig, p.row]));
     const next = categories.map((c) => refMap.get(c) || c);
     setCategories(next);
 
-    const first = subsetNext[0];
+    const assignDesc = usingTargetBox
+      ? `${targetBoxDesc}: ${first.name} ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}${skippedNote}. El lote entró donde había espacio libre dentro de la caja (a continuación de los tramos que ya la ocupaban); al aprobar, cada corredor recibe esa caja en su correo, WhatsApp y panel.`
+      : consecutiveMode
+        ? `${subsetNext.length} tramos consecutivos de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. La caja se resuelve por los cortes definidos al aprobar.`
+        : `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}.`;
 
     // Persistencia instantánea solo si el evento existe y TODAS las filas
     // de la pestaña tienen id (una fila nueva sin guardar aún no existe en BD)
@@ -1659,15 +1904,17 @@ export default function EventFormPage({
         );
         if (!res.ok) throw new Error("lots");
         toast({
-          title: "Dorsales asignados y guardados",
-          description: usingCuts
-            ? `${subsetNext.length} tramos consecutivos de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. La caja se resuelve por los cortes definidos al aprobar. Guardado al instante.`
-            : `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guardado al instante.`,
+          title: usingTargetBox
+            ? `Dorsales asignados — ${targetBoxDesc}`
+            : "Dorsales asignados y guardados",
+          description: `${assignDesc} Guardado al instante.`,
         });
         return;
       } catch {
         toast({
-          title: "Asignado (pendiente de guardar)",
+          title: usingTargetBox
+            ? `Asignado — ${targetBoxDesc} (pendiente de guardar)`
+            : "Asignado (pendiente de guardar)",
           description: `Los bloques quedaron en la tabla (${first.name}: ${first.bibStart}–${first.bibEnd} … último ${lastBib}) pero no se pudieron guardar ahora; usa el botón Guardar para aplicarlos.`,
           variant: "destructive",
         });
@@ -1678,10 +1925,10 @@ export default function EventFormPage({
     }
 
     toast({
-      title: "Dorsales asignados",
-      description: usingCuts
-        ? `${subsetNext.length} tramos consecutivos de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. La caja se resuelve por los cortes definidos al aprobar. Guarda el evento para aplicarlos.`
-        : `${subsetNext.length} bloques limpios de cajas de ${size} — ${first.name}: ${first.bibStart}–${first.bibEnd} … último dorsal ${lastBib}. Guarda el evento para aplicarlos.`,
+      title: usingTargetBox
+        ? `Dorsales asignados — ${targetBoxDesc}`
+        : "Dorsales asignados",
+      description: `${assignDesc} Guarda el evento para aplicarlos.`,
     });
   };
 
@@ -2788,7 +3035,7 @@ export default function EventFormPage({
                     type="button"
                     onClick={() => {
                       setActiveDistanceKey(d.key);
-                      setActiveCatKey(d.key);
+                      handleSelectCatTab(d.key);
                     }}
                     className={cn(
                       "inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
@@ -3230,7 +3477,7 @@ export default function EventFormPage({
                       <button
                         key={d.key}
                         type="button"
-                        onClick={() => setActiveCatKey(d.key)}
+                        onClick={() => handleSelectCatTab(d.key)}
                         className={cn(
                           "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
                           isActive
@@ -3244,7 +3491,7 @@ export default function EventFormPage({
                   })}
                   <button
                     type="button"
-                    onClick={() => setActiveCatKey("")}
+                    onClick={() => handleSelectCatTab("")}
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
                       activeCatKey === ""
@@ -3336,6 +3583,45 @@ export default function EventFormPage({
                   className="h-9 font-mono"
                 />
               </div>
+              {/* ENVIAR EL LOTE A UNA CAJA CONCRETA: el organizador indica
+                  el número de caja (según los cortes de abajo) al que quiere
+                  mandar el lote de esta pestaña — unos pocos dorsales de
+                  Silla de Ruedas en la última caja (compartida) o la
+                  Caminata en su caja exclusiva. Vacío = reparto previo. */}
+              <div className="space-y-2 sm:w-36 shrink-0">
+                <Label className="text-xs">Enviar a caja N°</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={bibTargetBox}
+                  onChange={(e) =>
+                    setBibTargetBox(e.target.value.replace(/\D/g, ""))
+                  }
+                  placeholder="opcional"
+                  className="h-9 font-mono"
+                  aria-label="Número de caja a la que enviar el lote de esta pestaña"
+                />
+                {bibTargetBoxResolved?.kind === "ok" && (
+                  <p className="text-[10px] font-mono text-emerald-700">
+                    Caja {bibTargetBoxResolved.ordinal} ={" "}
+                    {bibTargetBoxResolved.start}–{bibTargetBoxResolved.end}
+                  </p>
+                )}
+                {bibTargetBoxResolved?.kind === "clamp" && (
+                  <p className="text-[10px] text-amber-600">
+                    Solo hay {bibTargetBoxResolved.ordinal} caja
+                    {bibTargetBoxResolved.ordinal === 1 ? "" : "s"}; se usará
+                    la última ({bibTargetBoxResolved.start}–
+                    {bibTargetBoxResolved.end})
+                  </p>
+                )}
+                {bibTargetBoxResolved?.kind === "nocuts" && (
+                  <p className="text-[10px] text-amber-600">
+                    Define los cortes de caja (abajo) para poder enviar el
+                    lote a una caja concreta
+                  </p>
+                )}
+              </div>
               <Button
                 type="button"
                 className="gradient-primary text-white border-0 shrink-0"
@@ -3343,11 +3629,13 @@ export default function EventFormPage({
                 disabled={categories.length === 0}
               >
                 <Hash className="size-4" />
-                Asignar automáticamente (bloques limpios)
+                {bibTargetBoxActive
+                  ? `Asignar en la Caja ${bibTargetBoxNum}`
+                  : "Asignar automáticamente (bloques limpios)"}
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Reparte <strong>tramos de números por categoría</strong> en el orden actual de la tabla. El tamaño de bloque es <strong>POR PESTAÑA</strong>: cada distancia (10K, 5K, caminata recreativa…) usa el suyo y las pestañas sin tamaño propio heredan el general. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."} Con cortes de caja definidos abajo, el reparto es CONSECUTIVO (los tramos pueden cruzar cajas) y la caja de retiro NO se asigna por categoría: se resuelve por el corte Desde–Hasta donde caiga el dorsal al aprobar.
+              Reparte <strong>tramos de números por categoría</strong> en el orden actual de la tabla. El tamaño de bloque es <strong>POR PESTAÑA</strong>: cada distancia (10K, 5K, caminata recreativa…) usa el suyo y las pestañas sin tamaño propio heredan el general. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."} Con cortes de caja definidos abajo, el reparto es CONSECUTIVO (los tramos pueden cruzar cajas) y la caja de retiro NO se asigna por categoría: se resuelve por el corte Desde–Hasta donde caiga el dorsal al aprobar. Con <strong>«Enviar a caja N°»</strong> el lote de esta pestaña entra DENTRO de esa caja — a continuación de los tramos que ya la ocupan y sin pasar del corte — ideal para meter unos pocos dorsales de 10K Silla de Ruedas en la última caja (compartida con otros) o la Caminata 5K en su caja exclusiva; si algo no cabe, conserva su lote y se avisa.
             </p>
 
             {/* CORTES DE CAJA definidos por el organizador — TODO EL EVENTO
@@ -3355,7 +3643,10 @@ export default function EventFormPage({
                 Desde/Hasta de cada caja física, sin topes rígidos. Al
                 aprobar, la caja se resuelve por el corte donde caiga el
                 dorsal asignado; sin cortes se deriva por tamaño de bloque
-                como siempre. */}
+                como siempre. La VISTA sigue a la pestaña activa: al cambiar
+                de modalidad se muestran sus cajas (toggle «Todas / Cajas
+                de…») y cada caja lleva chips de las modalidades que
+                comparten el espacio. */}
             <div className="rounded-md border bg-white/80 p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className="flex items-center gap-1 text-sm font-semibold">
@@ -3377,6 +3668,45 @@ export default function EventFormPage({
                   </Button>
                 </div>
               </div>
+              {/* VISTA POR MODALIDAD: «Todas las cajas» lista el evento
+                  completo; «Cajas de {pestaña}» lista SOLO las cajas que
+                  tocan los tramos de la pestaña activa (Carrera 10K sus
+                  cajas, Caminata 5K las suyas, 10K Silla de Ruedas las
+                  suyas) — los ordinales siguen siendo los del evento
+                  completo (Caja 11 sigue siendo Caja 11) y editar/eliminar
+                  funciona igual sobre las filas mostradas. */}
+              {boxCutsDraft.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] text-muted-foreground">
+                    Ver:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBoxViewScope("all")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors",
+                      boxViewScope === "all"
+                        ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                    )}
+                  >
+                    Todas las cajas ({boxCutsDraft.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBoxViewScope("tab")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors",
+                      boxViewScope === "tab"
+                        ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                    )}
+                  >
+                    Cajas de {activeBibTab?.label || "General (sin distancia)"}{" "}
+                    ({activeTabCutCount})
+                  </button>
+                </div>
+              )}
               {/* GENERADOR AUTOMÁTICO — INDEPENDIENTE: el organizador elige
                   libremente tamaño por caja, número inicial y cantidad (sin
                   topes rígidos) sin mirar los lotes de categorías de arriba;
@@ -3492,7 +3822,12 @@ export default function EventFormPage({
                 </p>
               ) : (
                 <div className="space-y-1.5">
-                  {boxCutsDraft.map((cut, i) => {
+                  {boxViewScope === "tab" && boxCutsShown.length === 0 && (
+                    <p className="text-xs text-amber-600">
+                      La pestaña «{activeBibTab?.label || "General (sin distancia)"}» todavía no tiene cajas: asigna su lote arriba con «Enviar a caja N°» o añade cajas nuevas con el generador («Añadir a partir de caja…»). Cambia a «Todas las cajas» para ver y editar el evento completo.
+                    </p>
+                  )}
+                  {boxCutsShown.map(({ cut, i }) => {
                     const s = parseInt(cut.start, 10);
                     const e = parseInt(cut.end, 10);
                     const bad =
@@ -3500,6 +3835,11 @@ export default function EventFormPage({
                       !Number.isFinite(e) ||
                       s < 1 ||
                       e < s;
+                    // Chips de MODALIDAD: qué pestañas comparten esta caja
+                    // (tramos que tocan su rango). Con la vista por pestaña
+                    // el chip de la pestaña activa se resalta — así se ve a
+                    // quién entrega cada caja sin ambigüedad.
+                    const chips = bad ? [] : tabsInCut(s, e);
                     return (
                       <div
                         key={i}
@@ -3531,6 +3871,26 @@ export default function EventFormPage({
                           aria-label={`Hasta de la caja ${i + 1}`}
                           placeholder="Hasta"
                         />
+                        {chips.length > 0 && (
+                          <span className="flex flex-wrap items-center gap-1">
+                            {chips.map((key) => {
+                              const isTab = key === activeCatKey;
+                              return (
+                                <span
+                                  key={key}
+                                  className={cn(
+                                    "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                                    isTab
+                                      ? "border-red-300 bg-red-50 text-red-700"
+                                      : "border-gray-200 bg-gray-50 text-gray-500"
+                                  )}
+                                >
+                                  {tabLabelForKey(key)}
+                                </span>
+                              );
+                            })}
+                          </span>
+                        )}
                         {bad && (
                           <span className="text-[11px] text-red-600">
                             Rango inválido (se ignora hasta completarlo)
@@ -3549,6 +3909,11 @@ export default function EventFormPage({
                       </div>
                     );
                   })}
+                  {boxViewScope === "tab" && boxCutsShown.length > 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Vista de la pestaña «{activeBibTab?.label || "General (sin distancia)"}»: solo sus cajas, con sus ordinales reales del evento (la Caja 11 sigue siendo la Caja 11). Cambia a «Todas las cajas» para verlas todas.
+                    </p>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     Al aprobar, el dorsal recibe la caja del corte donde caiga su número: las categorías y géneros se mezclan dentro de la caja y una categoría puede cruzar de una caja a la siguiente (la siguiente caja continúa a partir del corte siguiente). El correo al corredor lleva su dorsal y la caja de retiro.
                   </p>
@@ -3565,10 +3930,19 @@ export default function EventFormPage({
                       <p className="text-xs font-semibold text-foreground">
                         Resumen de distribución por caja
                         <span className="ml-1 font-normal text-muted-foreground">
-                          (solo consulta · se actualiza al editar los cortes)
+                          (solo consulta · se actualiza al editar los cortes
+                          {boxViewScope === "tab"
+                            ? " · vista de la pestaña activa"
+                            : ""})
                         </span>
                       </p>
-                      {boxCutsSummary.map((d) => (
+                      {boxCutsSummaryShown.length === 0 &&
+                        boxViewScope === "tab" && (
+                          <p className="text-xs text-amber-600">
+                            Ninguna caja toca aún los tramos de esta pestaña.
+                          </p>
+                        )}
+                      {boxCutsSummaryShown.map((d) => (
                         <div
                           key={d.ordinal}
                           className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
@@ -3675,7 +4049,7 @@ export default function EventFormPage({
                     <button
                       key={d.key}
                       type="button"
-                      onClick={() => setActiveCatKey(d.key)}
+                      onClick={() => handleSelectCatTab(d.key)}
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
                         isActive
@@ -3690,7 +4064,7 @@ export default function EventFormPage({
                 })}
                 <button
                   type="button"
-                  onClick={() => setActiveCatKey("")}
+                  onClick={() => handleSelectCatTab("")}
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
                     activeCatKey === ""
