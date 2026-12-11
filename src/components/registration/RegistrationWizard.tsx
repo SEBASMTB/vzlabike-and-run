@@ -727,8 +727,16 @@ export function RegistrationWizard({
   );
 
   const handleRegistrationTypeChange = (val: "self" | "other") => {
-    // Reset perfil y estado de búsqueda al cambiar el tipo de inscripción
-    setFormData({ ...EMPTY_FORM, registrationType: val });
+    // Reset perfil y estado de búsqueda al cambiar el tipo de inscripción,
+    // CONSERVANDO la modalidad/distancia elegida (Carrera 10K, Caminata 5K,
+    // 10K Silla de ruedas…): el participante cambia, la pestaña NO — si se
+    // limpiara distanceId, la auto-selección devolvería al corredor a la
+    // primera pestaña (Carrera 10K) y pisaría su elección.
+    setFormData((d) => ({
+      ...EMPTY_FORM,
+      registrationType: val,
+      distanceId: d.distanceId,
+    }));
     setErrors({});
     setLookupInfo(null);
     setDuplaMode(false);
@@ -1430,7 +1438,10 @@ export function RegistrationWizard({
       if (formData.club === CLUB_OPCIONES_ESPECIALES[0]) {
         finalTeam = formData.clubOtro.trim();
       } else if (formData.club === CLUB_OPCIONES_ESPECIALES[1]) {
-        finalTeam = "No encontró su club";
+        // «No encuentro mi club»: si el corredor escribió su club nuevo se
+        // guarda ESE nombre; si lo dejó vacío, se conserva el literal de
+        // siempre (el envío no se bloquea en ningún caso).
+        finalTeam = formData.clubOtro.trim() || "No encontró su club";
       } else if (formData.club === CLUB_OPCIONES_ESPECIALES[2]) {
         finalTeam = "Independiente";
       }
@@ -2384,12 +2395,127 @@ function renderStep1({
 
   return (
     <div className="space-y-6">
-      {/* ── MODALIDAD / DISTANCIA — PRIMERA decisión del flujo ──
-          Antes del documento y las categorías. Cada pestaña es una
-          combinación libre modalidad+distancia configurada por el
-          organizador (Triatlón 5K, Duatlón 10K, 21K, 1 Milla…).
+      {/* ── Modalidad de inscripción (selector ÚNICO fusionado) ──
+          Fusiona el antiguo "¿Para quién es esta inscripción?" y
+          "Modalidad" en UN solo selector de 3 opciones. */}
+      <div>
+        <Label className="mb-2 block text-sm font-semibold text-gray-700">
+          Modalidad de inscripción
+        </Label>
+        <RadioGroup
+          value={duplaMode ? "dupla" : formData.registrationType}
+          onValueChange={(v) =>
+            onModalityChange(v as "self" | "other" | "dupla")
+          }
+          className={`grid gap-3 ${
+            duplaAvailable ? "sm:grid-cols-3" : "sm:grid-cols-2"
+          }`}
+        >
+          <label
+            htmlFor="reg-self"
+            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
+              !duplaMode && formData.registrationType === "self"
+                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
+                : "border-gray-200 bg-white hover:border-gray-300"
+            }`}
+          >
+            <RadioGroupItem value="self" id="reg-self" className="mt-0.5" />
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <User className="size-4 text-red-600" />
+                <span className="font-semibold text-gray-900">Para mí</span>
+                <span className="text-[10px] font-semibold uppercase text-gray-400">
+                  Individual
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-gray-500">
+                Cargaré automáticamente los datos de tu perfil.
+              </p>
+            </div>
+          </label>
+
+          <label
+            htmlFor="reg-other"
+            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
+              !duplaMode && formData.registrationType === "other"
+                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
+                : "border-gray-200 bg-white hover:border-gray-300"
+            }`}
+          >
+            <RadioGroupItem value="other" id="reg-other" className="mt-0.5" />
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <Users className="size-4 text-red-600" />
+                <span className="font-semibold text-gray-900">
+                  Para otra persona
+                </span>
+                <span className="text-[10px] font-semibold uppercase text-gray-400">
+                  Individual
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-gray-500">
+                Completa manualmente los datos del participante.
+              </p>
+            </div>
+          </label>
+
+          {/* TARJETA DUPLA — SOLO cuando el evento/pestaña elegida tiene
+              categorías en modalidad Dupla (por nombre o MODALIDAD DUPLA).
+              En eventos 100% individuales la opción no se muestra y el
+              selector queda en "Para mí" (individual válido por defecto).
+              Los eventos CON duplas conservan el flujo completo intacto. */}
+          {duplaAvailable && (
+            <label
+              htmlFor="reg-dupla"
+              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
+                duplaMode
+                  ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
+                  : "border-gray-200 bg-white hover:border-gray-300"
+              }`}
+            >
+              <RadioGroupItem value="dupla" id="reg-dupla" className="mt-0.5" />
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <Users className="size-4 text-red-600" />
+                  <span className="font-semibold text-gray-900">
+                    Dupla / Pareja
+                  </span>
+                  <span className="text-[10px] font-semibold uppercase text-gray-400">
+                    2 integrantes
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  Categoría compartida, cobro por persona y UN dorsal para cada
+                  integrante (pago único para el par).
+                </p>
+              </div>
+            </label>
+          )}
+        </RadioGroup>
+
+        {lookupInfo && (
+          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <UserCheck className="size-3.5" />
+              ¡Bienvenido(a) de vuelta, {lookupInfo.nombre}!
+            </p>
+            <p className="mt-0.5 leading-relaxed">
+              Cargamos automáticamente tus datos guardados de inscripciones
+              anteriores. Si cambió tu teléfono, ciudad, club u otro dato,
+              modifícalo aquí — se actualizará tu perfil.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* ── MODALIDAD / DISTANCIA — decisión inmediatamente después de la
+          Modalidad de inscripción (Para mí / Para otra persona). Cada
+          pestaña es una combinación libre modalidad+distancia configurada
+          por el organizador (Triatlón 5K, Duatlón 10K, 21K, 1 Milla…).
           Agotada = deshabilitada. */}
       {dists.length > 0 && (
+        <>
+          <Separator />
         <div>
           <div className="mb-3">
             <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
@@ -2508,122 +2634,8 @@ function renderStep1({
           </div>
           <FieldError message={errors.distanceId} />
         </div>
+        </>
       )}
-
-      <Separator />
-
-      {/* ── Modalidad de inscripción (selector ÚNICO fusionado) ──
-          Fusiona el antiguo "¿Para quién es esta inscripción?" y
-          "Modalidad" en UN solo selector de 3 opciones. */}
-      <div>
-        <Label className="mb-2 block text-sm font-semibold text-gray-700">
-          Modalidad de inscripción
-        </Label>
-        <RadioGroup
-          value={duplaMode ? "dupla" : formData.registrationType}
-          onValueChange={(v) =>
-            onModalityChange(v as "self" | "other" | "dupla")
-          }
-          className={`grid gap-3 ${
-            duplaAvailable ? "sm:grid-cols-3" : "sm:grid-cols-2"
-          }`}
-        >
-          <label
-            htmlFor="reg-self"
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
-              !duplaMode && formData.registrationType === "self"
-                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
-                : "border-gray-200 bg-white hover:border-gray-300"
-            }`}
-          >
-            <RadioGroupItem value="self" id="reg-self" className="mt-0.5" />
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <User className="size-4 text-red-600" />
-                <span className="font-semibold text-gray-900">Para mí</span>
-                <span className="text-[10px] font-semibold uppercase text-gray-400">
-                  Individual
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-gray-500">
-                Cargaré automáticamente los datos de tu perfil.
-              </p>
-            </div>
-          </label>
-
-          <label
-            htmlFor="reg-other"
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
-              !duplaMode && formData.registrationType === "other"
-                ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
-                : "border-gray-200 bg-white hover:border-gray-300"
-            }`}
-          >
-            <RadioGroupItem value="other" id="reg-other" className="mt-0.5" />
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <Users className="size-4 text-red-600" />
-                <span className="font-semibold text-gray-900">
-                  Para otra persona
-                </span>
-                <span className="text-[10px] font-semibold uppercase text-gray-400">
-                  Individual
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-gray-500">
-                Completa manualmente los datos del participante.
-              </p>
-            </div>
-          </label>
-
-          {/* TARJETA DUPLA — SOLO cuando el evento/pestaña elegida tiene
-              categorías en modalidad Dupla (por nombre o MODALIDAD DUPLA).
-              En eventos 100% individuales la opción no se muestra y el
-              selector queda en "Para mí" (individual válido por defecto).
-              Los eventos CON duplas conservan el flujo completo intacto. */}
-          {duplaAvailable && (
-            <label
-              htmlFor="reg-dupla"
-              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
-                duplaMode
-                  ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
-                  : "border-gray-200 bg-white hover:border-gray-300"
-              }`}
-            >
-              <RadioGroupItem value="dupla" id="reg-dupla" className="mt-0.5" />
-              <div className="flex-1">
-                <div className="flex items-center gap-2">
-                  <Users className="size-4 text-red-600" />
-                  <span className="font-semibold text-gray-900">
-                    Dupla / Pareja
-                  </span>
-                  <span className="text-[10px] font-semibold uppercase text-gray-400">
-                    2 integrantes
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-gray-500">
-                  Categoría compartida, cobro por persona y UN dorsal para cada
-                  integrante (pago único para el par).
-                </p>
-              </div>
-            </label>
-          )}
-        </RadioGroup>
-
-        {lookupInfo && (
-          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800">
-            <p className="flex items-center gap-1.5 font-semibold">
-              <UserCheck className="size-3.5" />
-              ¡Bienvenido(a) de vuelta, {lookupInfo.nombre}!
-            </p>
-            <p className="mt-0.5 leading-relaxed">
-              Cargamos automáticamente tus datos guardados de inscripciones
-              anteriores. Si cambió tu teléfono, ciudad, club u otro dato,
-              modifícalo aquí — se actualizará tu perfil.
-            </p>
-          </div>
-        )}
-      </div>
 
       <Separator />
 
@@ -3248,7 +3260,14 @@ function renderStep2({
   duplaMode,
   partnerAge,
 }: Step2Props) {
-  const showClubOtro = formData.club === CLUB_OPCIONES_ESPECIALES[0];
+  // El campo de texto aparece en DOS casos: «Otro club (especificar)»
+  // (escritura obligatoria) y «No encuentro mi club» (escritura OPCIONAL —
+  // si el club no está en el listado el corredor puede teclearlo y se
+  // guarda tal cual en la inscripción, sin bloquear el envío).
+  const showClubOtro =
+    formData.club === CLUB_OPCIONES_ESPECIALES[0] ||
+    formData.club === CLUB_OPCIONES_ESPECIALES[1];
+  const clubOtroObligatorio = formData.club === CLUB_OPCIONES_ESPECIALES[0];
   // Texto de la prenda ÚNICA según su configuración (Módulo 6): incluida sin
   // declinar u opcional con «No deseo ($0)»; el precio por prenda solo se
   // menciona cuando el organizador configuró uno.
@@ -3341,7 +3360,7 @@ function renderStep2({
           <div className="mt-3">
             <Label htmlFor="clubOtro" className="mb-1.5 block">
               <Pencil className="size-3.5" /> Especifica el nombre del club
-              <RequiredMark />
+              {clubOtroObligatorio && <RequiredMark />}
             </Label>
             <Input
               id="clubOtro"
@@ -3350,7 +3369,13 @@ function renderStep2({
               placeholder="Nombre del club o team"
               aria-invalid={!!errors.clubOtro}
             />
-            <FieldError message={errors.clubOtro} />
+            {clubOtroObligatorio ? (
+              <FieldError message={errors.clubOtro} />
+            ) : (
+              <p className="mt-1 text-[11px] text-gray-500">
+                Opcional — escribe el nombre y se guardará en tu inscripción.
+              </p>
+            )}
           </div>
         )}
       </div>

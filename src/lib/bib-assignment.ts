@@ -5,8 +5,10 @@ import {
 } from "@/lib/payment-accounts";
 import {
   computeOrderedLotRanges,
+  sortCategoriesByLotPriority,
   RESERVA_PRESENCIAL,
 } from "@/lib/bib-lots";
+import { calculateAge } from "@/lib/categories";
 
 /**
  * Asignación atómica de dorsales (tramos correlativos por categoría):
@@ -46,6 +48,129 @@ export interface BibAssignmentResult {
 function firstFree(from: number, to: number, taken: Set<number>): number | null {
   for (let n = from; n <= to; n++) {
     if (!taken.has(n)) return n;
+  }
+  return null;
+}
+
+/** Edad del corredor a la fecha del evento con el MISMO criterio que el
+ *  registro (event.date + ageCalcMode); 0 si la fecha es ilegible — el
+ *  encaje por edad no debe bloquear la asignación. */
+function ageOfRegistration(
+  dateOfBirth: string,
+  event: { date?: Date | string | null; ageCalcMode?: string | null }
+): number {
+  try {
+    if (!dateOfBirth) return 0;
+    const evDate = event.date
+      ? event.date instanceof Date
+        ? event.date.toISOString()
+        : String(event.date)
+      : new Date().toISOString().slice(0, 10);
+    return calculateAge(dateOfBirth, evDate, event.ageCalcMode || "calendar_year");
+  } catch {
+    return 0;
+  }
+}
+
+/** El género de la categoría admite al corredor (criterio del formulario:
+ *  MIXTO/MIX/ALL/OPEN/vacío aceptan a cualquiera; si no, coincidencia exacta) */
+function genderMatches(
+  catGender: string | null | undefined,
+  runnerGender: string
+): boolean {
+  const g = (catGender || "").trim().toUpperCase();
+  if (!g || g === "MIXTO" || g === "MIX" || g === "ALL" || g === "OPEN") return true;
+  return g === (runnerGender || "").trim().toUpperCase();
+}
+
+interface ResolvableCategory {
+  id: string;
+  name: string;
+  distanceId: string | null;
+  minAge: number | null;
+  maxAge: number | null;
+  gender: string | null;
+  isDiscapacidad: boolean | null;
+}
+
+/**
+ * Resuelve la categoría REAL de una inscripción guardada SIN categoryId
+ * (categoryId null). Ocurre con categorías sintéticas del formulario —
+ * pestaña de Caminata 5K / 10K Silla de Ruedas sin fila para ese corredor,
+ * o filas renombradas después de inscribirse — y sin resolución la
+ * aprobación no asigna dorsal (queda "pendiente para asignación").
+ *
+ * Cadena (replica el criterio del formulario, JAMÁS cruza a otra pestaña):
+ *   1. Nombre exacto del snapshot dentro de SU pestaña (distanceId);
+ *   2. mejor encaje por edad/género de esa pestaña (consciente de
+ *      Discapacidad: con la casilla marcada SOLO filas Discapacidad);
+ *   3. primera del orden canónico de la pestaña (Élite → Juvenil → edad);
+ *   4. si la pestaña no tiene filas, lo mismo sobre las generales del
+ *      evento (sin distancia); sin pestaña, sobre todas las categorías.
+ * Quien declaró discapacidad nunca cae en una categoría normal por este
+ * camino (y una categoría normal de SU pestaña es válida para el caso
+ * Silla sin casilla: la fila Discapacidad de la pestaña ES su categoría).
+ */
+function resolveMissingCategory(
+  reg: {
+    category: string;
+    distanceId: string | null;
+    discapacidad: boolean;
+    dateOfBirth: string;
+    gender: string;
+  },
+  eventCategories: ResolvableCategory[],
+  event: { date?: Date | string | null; ageCalcMode?: string | null }
+): ResolvableCategory | null {
+  if (eventCategories.length === 0) return null;
+  const norm = (s: string | null | undefined) => (s || "").trim().toUpperCase();
+  const age = ageOfRegistration(reg.dateOfBirth, event);
+  const runnerGender = (reg.gender || "").trim().toUpperCase();
+
+  const tabRows = reg.distanceId
+    ? eventCategories.filter((c) => c.distanceId === reg.distanceId)
+    : [];
+  const generalRows = eventCategories.filter((c) => !c.distanceId);
+  const pools: ResolvableCategory[][] = [];
+  if (tabRows.length > 0) pools.push(tabRows);
+  if (generalRows.length > 0) pools.push(generalRows);
+  if (pools.length === 0 && !reg.distanceId) pools.push(eventCategories);
+
+  for (const pool of pools) {
+    // 1) El nombre guardado en la inscripción manda dentro del pool
+    const byName = reg.category
+      ? pool.find((c) => norm(c.name) === norm(reg.category))
+      : undefined;
+    if (byName) return byName;
+    // 2) Encaje por edad/género, filtrado por Discapacidad declarada
+    const eligible = pool.filter(
+      (c) => (c.isDiscapacidad === true) === reg.discapacidad
+    );
+    if (eligible.length === 0 && reg.discapacidad) {
+      // Sin fila Discapacidad en este pool: no se mete a quien declaró
+      // discapacidad en una categoría normal — prueba el siguiente pool
+      continue;
+    }
+    const base = eligible.length > 0 ? eligible : pool;
+    const fits = base.filter((c) => {
+      const min = c.minAge == null ? 0 : c.minAge;
+      const max = c.maxAge == null || c.maxAge >= 999 ? 999 : c.maxAge;
+      return age >= min && age <= max && genderMatches(c.gender, runnerGender);
+    });
+    if (fits.length > 0) {
+      const exact = fits.filter(
+        (c) => (c.gender || "").trim().toUpperCase() === runnerGender
+      );
+      // Preferir género exacto y el rango de edad más estrecho (igual que
+      // la auto-asignación del formulario)
+      return [...(exact.length > 0 ? exact : fits)].sort(
+        (a, b) =>
+          (a.maxAge ?? 999) - (a.minAge ?? 0) - ((b.maxAge ?? 999) - (b.minAge ?? 0))
+      )[0];
+    }
+    // 3) Primera del orden canónico del pool (Élite → Juvenil → menor edad)
+    const first = sortCategoriesByLotPriority(base)[0];
+    if (first) return first;
   }
   return null;
 }
@@ -137,6 +262,29 @@ export async function assignBibForRegistration(
     .findMany({ where: { eventId: reg.eventId } })
     .catch(() => []);
 
+  // Categoría EFECTIVA: si la inscripción quedó SIN categoryId (categoría
+  // sintética — pestaña de Caminata/Silla sin fila para ese corredor, o
+  // filas cambiadas después de inscribirse) se RE-RESUELVE aquí, de modo
+  // que la aprobación asigne el correlativo del lote de SU modalidad y el
+  // correo lleve dorsal + caja reales (jamás "pendiente para asignación").
+  let effectiveCategoryId: string | null = reg.categoryId ?? null;
+  if (!effectiveCategoryId && eventCategories.length > 0) {
+    const resolved = resolveMissingCategory(reg, eventCategories, event);
+    if (resolved) {
+      effectiveCategoryId = resolved.id;
+      try {
+        // Persistir la categoría resuelta: el panel y los resúmenes la
+        // muestran en su categoría real y las re-aprobaciones son estables.
+        await db.registration.update({
+          where: { id: reg.id },
+          data: { categoryId: resolved.id },
+        });
+      } catch {
+        // La asignación continúa aunque la persistencia falle
+      }
+    }
+  }
+
   let myCategory: {
     id: string;
     name: string;
@@ -145,8 +293,9 @@ export async function assignBibForRegistration(
   let lotStart: number | null = null;
   let lotEnd: number | null = null;
 
-  if (reg.categoryId) {
-    const cat = eventCategories.find((c) => c.id === reg.categoryId) || null;
+  if (effectiveCategoryId) {
+    const cat =
+      eventCategories.find((c) => c.id === effectiveCategoryId) || null;
     if (cat) {
       myCategory = {
         id: cat.id,
@@ -178,7 +327,7 @@ export async function assignBibForRegistration(
       event.maxParticipants || 500,
       RESERVA_PRESENCIAL
     );
-    const mine = lots.find((l) => l.cat.id === reg.categoryId);
+    const mine = lots.find((l) => l.cat.id === effectiveCategoryId);
     if (mine) {
       lotStart = mine.start;
       lotEnd = mine.end;
