@@ -3425,8 +3425,8 @@ export default function EventFormPage({
                   </div>
                   <p className="text-[11px] text-muted-foreground">
                     {catCount} categoría(s) en esta pestaña · los dorsales y
-                    cajas se reparten en «3 · Datos de pago y cajas de
-                    entrega» con esta pestaña activa
+                    cajas se reparten en «4 · Módulo generador de categorías»
+                    con esta pestaña activa
                   </p>
                 </div>
               </div>
@@ -3439,15 +3439,14 @@ export default function EventFormPage({
       <motion.div {...fadeUp} transition={{ delay: 0.04 }}>
         <FormSection
           id="pago-cajas"
-          title="3 · Datos de pago y cajas de entrega"
+          title="3 · Datos de pago"
           icon={<Landmark className="size-5 text-red-500" />}
         >
 
           <div className="space-y-5">
             {/* Cuentas de destino de pago (visibles solo en el Paso 3 del wizard).
-                El panel "Dorsales y Cajas de entrega" vive en esta misma sección:
-                el tamaño de caja define también los bloques de dorsales por
-                categoría (reparte en la pestaña de distancia seleccionada). */}
+                El panel "Dorsales y Cajas de entrega" (con los Cortes de caja)
+                vive en la sección 4, debajo de la tabla de categorías. */}
             <div className="space-y-2">
               <Label className="flex items-center gap-1 text-sm font-semibold">
                 <HandCoins className="size-3.5" /> Cuentas para pagar (Pago Móvil, Zelle, Binance…)
@@ -3462,563 +3461,6 @@ export default function EventFormPage({
               />
             </div>
 
-            {/* Selector de pestaña para las cajas (mismo estado que el
-                módulo de categorías: activeCatKey) */}
-            {distances.length > 0 && (
-              <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3">
-                <p className="text-xs font-semibold text-gray-700 mb-2 flex items-center gap-1.5">
-                  <RouteIcon className="size-3.5 text-red-500" />
-                  Cajas y dorsales de la pestaña de distancia:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {distances.map((d) => {
-                    const isActive = activeCatKey === d.key;
-                    return (
-                      <button
-                        key={d.key}
-                        type="button"
-                        onClick={() => handleSelectCatTab(d.key)}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                          isActive
-                            ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
-                            : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-                        )}
-                      >
-                        {d.label || "(sin nombre)"}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectCatTab("")}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                      activeCatKey === ""
-                        ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
-                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-                    )}
-                  >
-                    General (sin distancia)
-                  </button>
-                </div>
-                <p className="text-[11px] text-muted-foreground mt-2">
-                  Los bloques se reparten entre las categorías de la pestaña
-                  seleccionada, siguiendo el orden de la tabla del módulo de
-                  categorías (sección 4).
-                </p>
-              </div>
-            )}
-
-          {/* ── Dorsales y Cajas de entrega — PANEL UNIFICADO ──
-              Un solo control: el tamaño de caja (100 → 1–99, 100–199…;
-              150 → 1–149, 150–299…) define TAMBIÉN el bloque de cada
-              categoría. Con "Empezar en" y un clic se reparten bloques
-              alineados a caja en el orden de la tabla — cada categoría
-              vive en UNA sola caja, sin partir cajas en varios rangos. */}
-          {/* Layout en 2 filas: controles arriba (select + empezar + botón)
-              y la explicación debajo a TODO el ancho — así el texto nunca
-              queda aplastado a la derecha ni sobra espacio vacío. */}
-          <div className="border rounded-lg p-4 bg-emerald-50/40 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-              <div className="space-y-2 sm:w-72 shrink-0">
-                <Label className="flex items-center gap-1 text-sm font-semibold">
-                  <Hash className="size-3.5" /> Dorsales y Cajas — tamaño de bloque
-                  {activeBibTab
-                    ? ` · ${activeBibTab.label || "pestaña"}`
-                    : " · General (todas)"}
-                </Label>
-                <Select
-                  value={
-                    bibBoxCustomMode || !activeBibSizeIsPreset
-                      ? "custom"
-                      : String(activeBibSize)
-                  }
-                  onValueChange={(v) => {
-                    if (v === "custom") {
-                      setBibBoxCustomMode(true);
-                    } else {
-                      setBibBoxCustomMode(false);
-                      applyBibBlockSize(v);
-                    }
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="10">Cajas de 10 (1–9, 10–19…)</SelectItem>
-                    <SelectItem value="20">Cajas de 20 (1–19, 20–39…)</SelectItem>
-                    <SelectItem value="100">Cajas de 100 (1–99, 100–199…)</SelectItem>
-                    <SelectItem value="150">Cajas de 150 (1–149, 150–299…)</SelectItem>
-                    <SelectItem value="200">Cajas de 200 (1–199, 200–399…)</SelectItem>
-                    <SelectItem value="300">Cajas de 300 (1–299, 300–599…)</SelectItem>
-                    <SelectItem value="custom">Otro tamaño (número libre)…</SelectItem>
-                  </SelectContent>
-                </Select>
-                {(bibBoxCustomMode || !activeBibSizeIsPreset) && (
-                  <Input
-                    type="number"
-                    min="1"
-                    value={
-                      activeBibTab
-                        ? activeBibTab.bibBlockSize
-                        : formData.bibBoxSize
-                    }
-                    onChange={(e) =>
-                      applyBibBlockSize(e.target.value.replace(/\D/g, ""))
-                    }
-                    placeholder="Ej. 120"
-                    className="h-9"
-                  />
-                )}
-              </div>
-              <div className="space-y-2 sm:w-28 shrink-0">
-                <Label className="text-xs">Empezar en</Label>
-                <Input
-                  type="number"
-                  min="1"
-                  value={bibStartFrom}
-                  onChange={(e) => setBibStartFrom(e.target.value)}
-                  className="h-9 font-mono"
-                />
-              </div>
-              {/* ENVIAR EL LOTE A UNA CAJA CONCRETA: el organizador indica
-                  el número de caja (según los cortes de abajo) al que quiere
-                  mandar el lote de esta pestaña — unos pocos dorsales de
-                  Silla de Ruedas en la última caja (compartida) o la
-                  Caminata en su caja exclusiva. Vacío = reparto previo. */}
-              <div className="space-y-2 sm:w-36 shrink-0">
-                <Label className="text-xs">Enviar a caja N°</Label>
-                <Input
-                  type="number"
-                  min="1"
-                  value={bibTargetBox}
-                  onChange={(e) =>
-                    setBibTargetBox(e.target.value.replace(/\D/g, ""))
-                  }
-                  placeholder="opcional"
-                  className="h-9 font-mono"
-                  aria-label="Número de caja a la que enviar el lote de esta pestaña"
-                />
-                {bibTargetBoxResolved?.kind === "ok" && (
-                  <p className="text-[10px] font-mono text-emerald-700">
-                    Caja {bibTargetBoxResolved.ordinal} ={" "}
-                    {bibTargetBoxResolved.start}–{bibTargetBoxResolved.end}
-                  </p>
-                )}
-                {bibTargetBoxResolved?.kind === "clamp" && (
-                  <p className="text-[10px] text-amber-600">
-                    Solo hay {bibTargetBoxResolved.ordinal} caja
-                    {bibTargetBoxResolved.ordinal === 1 ? "" : "s"}; se usará
-                    la última ({bibTargetBoxResolved.start}–
-                    {bibTargetBoxResolved.end})
-                  </p>
-                )}
-                {bibTargetBoxResolved?.kind === "nocuts" && (
-                  <p className="text-[10px] text-amber-600">
-                    Define los cortes de caja (abajo) para poder enviar el
-                    lote a una caja concreta
-                  </p>
-                )}
-              </div>
-              <Button
-                type="button"
-                className="gradient-primary text-white border-0 shrink-0"
-                onClick={handleAssignBibBlocks}
-                disabled={categories.length === 0}
-              >
-                <Hash className="size-4" />
-                {bibTargetBoxActive
-                  ? `Asignar en la Caja ${bibTargetBoxNum}`
-                  : "Asignar automáticamente (bloques limpios)"}
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Reparte <strong>tramos de números por categoría</strong> en el orden actual de la tabla. El tamaño de bloque es <strong>POR PESTAÑA</strong>: cada distancia (10K, 5K, caminata recreativa…) usa el suyo y las pestañas sin tamaño propio heredan el general. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."} Con cortes de caja definidos abajo, el reparto es CONSECUTIVO (los tramos pueden cruzar cajas) y la caja de retiro NO se asigna por categoría: se resuelve por el corte Desde–Hasta donde caiga el dorsal al aprobar. Con <strong>«Enviar a caja N°»</strong> el lote de esta pestaña entra DENTRO de esa caja — a continuación de los tramos que ya la ocupan y sin pasar del corte — ideal para meter unos pocos dorsales de 10K Silla de Ruedas en la última caja (compartida con otros) o la Caminata 5K en su caja exclusiva; si algo no cabe, conserva su lote y se avisa.
-            </p>
-
-            {/* CORTES DE CAJA definidos por el organizador — TODO EL EVENTO
-                (la numeración de dorsales es global, no por pestaña):
-                Desde/Hasta de cada caja física, sin topes rígidos. Al
-                aprobar, la caja se resuelve por el corte donde caiga el
-                dorsal asignado; sin cortes se deriva por tamaño de bloque
-                como siempre. La VISTA sigue a la pestaña activa: al cambiar
-                de modalidad se muestran sus cajas (toggle «Todas / Cajas
-                de…») y cada caja lleva chips de las modalidades que
-                comparten el espacio. */}
-            <div className="rounded-md border bg-white/80 p-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label className="flex items-center gap-1 text-sm font-semibold">
-                  <Hash className="size-3.5" /> Cortes de caja — Desde / Hasta
-                  por caja
-                  <span className="text-[10px] font-normal text-muted-foreground">
-                    (todo el evento)
-                  </span>
-                </Label>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={handleAddBoxCut}
-                  >
-                    + Añadir caja
-                  </Button>
-                </div>
-              </div>
-              {/* VISTA POR MODALIDAD: «Todas las cajas» lista el evento
-                  completo; «Cajas de {pestaña}» lista SOLO las cajas que
-                  tocan los tramos de la pestaña activa (Carrera 10K sus
-                  cajas, Caminata 5K las suyas, 10K Silla de Ruedas las
-                  suyas) — los ordinales siguen siendo los del evento
-                  completo (Caja 11 sigue siendo Caja 11) y editar/eliminar
-                  funciona igual sobre las filas mostradas. */}
-              {boxCutsDraft.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] text-muted-foreground">
-                    Ver:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setBoxViewScope("all")}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors",
-                      boxViewScope === "all"
-                        ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
-                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-                    )}
-                  >
-                    Todas las cajas ({boxCutsDraft.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBoxViewScope("tab")}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors",
-                      boxViewScope === "tab"
-                        ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
-                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-                    )}
-                  >
-                    Cajas de {activeBibTab?.label || "General (sin distancia)"}{" "}
-                    ({activeTabCutCount})
-                  </button>
-                </div>
-              )}
-              {/* GENERADOR AUTOMÁTICO — INDEPENDIENTE: el organizador elige
-                  libremente tamaño por caja, número inicial y cantidad (sin
-                  topes rígidos) sin mirar los lotes de categorías de arriba;
-                  cada fila Desde/Hasta queda editable a mano. */}
-              <div className="rounded-md border border-dashed bg-muted/40 p-2.5 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <span className="text-xs font-semibold">
-                    Generar automáticamente
-                  </span>
-                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    Tamaño por caja
-                    <Input
-                      type="number"
-                      min="1"
-                      value={boxGenSize}
-                      onChange={(ev) =>
-                        setBoxGenSize(ev.target.value.replace(/\D/g, ""))
-                      }
-                      className="h-8 w-20 font-mono"
-                      aria-label="Tamaño por caja (números por caja)"
-                      placeholder="150"
-                    />
-                  </label>
-                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    Número inicial
-                    <Input
-                      type="number"
-                      min="1"
-                      value={boxGenStart}
-                      onChange={(ev) =>
-                        setBoxGenStart(ev.target.value.replace(/\D/g, ""))
-                      }
-                      className="h-8 w-20 font-mono"
-                      aria-label="Número inicial de la primera caja"
-                      placeholder="1"
-                    />
-                  </label>
-                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    Cantidad
-                    <Input
-                      type="number"
-                      min="1"
-                      value={boxGenCount}
-                      onChange={(ev) =>
-                        setBoxGenCount(ev.target.value.replace(/\D/g, ""))
-                      }
-                      className="h-8 w-20 font-mono"
-                      aria-label="Cantidad de cajas a generar"
-                      placeholder="3"
-                    />
-                  </label>
-                  <Select
-                    value={boxGenMode}
-                    onValueChange={handleBoxGenMode}
-                  >
-                    <SelectTrigger className="h-8 w-[186px] text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="replace">
-                        Reemplazar todas las cajas
-                      </SelectItem>
-                      <SelectItem value="append">
-                        Añadir a partir de caja…
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                  {boxGenMode === "append" && (
-                    <Input
-                      type="number"
-                      min="1"
-                      value={boxGenFrom}
-                      onChange={(ev) =>
-                        setBoxGenFrom(ev.target.value.replace(/\D/g, ""))
-                      }
-                      className="h-8 w-20 font-mono"
-                      aria-label="A partir de qué caja añadir (número de caja)"
-                      placeholder="N°"
-                    />
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={handleGenerateBoxes}
-                    disabled={boxGenInvalid || boxGenTooMany}
-                    title="Genera las cajas correlativas con el tamaño, el número inicial y la cantidad que escribas — en modo Añadir conserva las cajas anteriores a la que indiques (no pisa los cortes de la modalidad principal); después ajusta cualquier Desde/Hasta a mano"
-                  >
-                    Generar cajas
-                  </Button>
-                </div>
-                {boxGenInvalid ? (
-                  <p className="text-[11px] text-amber-600">
-                    Escribe tamaño por caja (≥ 1), número inicial (≥ 1){boxGenMode === "append" ? ", caja a partir de la cual añadir (≥ 1)" : ""} y cantidad (≥ 1) para generar.
-                  </p>
-                ) : boxGenTooMany ? (
-                  <p className="text-[11px] text-amber-600">
-                    Cantidad demasiado alta para editar cómodo (máx. 1000 cajas); sube el tamaño por caja o baja la cantidad.
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-muted-foreground">
-                    Vista previa: {boxGenPreview}.{" "}
-                    {boxGenMode === "append"
-                      ? "Las cajas anteriores a la que indicas quedan intactas (no se pisan los cortes de la modalidad principal); las nuevas entran desde esa caja."
-                      : "Cajas correlativas, sin amarrarse a los rangos de las categorías de arriba; después edita cualquier Desde/Hasta a mano."}
-                  </p>
-                )}
-              </div>
-              {boxCutsDraft.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  Sin cortes definidos: la caja se numera por el tamaño de bloque, como siempre (Caja 1 = 1–99, Caja 2 = 100–199…). Define aquí de qué número a qué número va cada caja para tomar el control total (ej. Caja 1: 1–150 · Caja 2: 151–300).
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {boxViewScope === "tab" && boxCutsShown.length === 0 && (
-                    <p className="text-xs text-amber-600">
-                      La pestaña «{activeBibTab?.label || "General (sin distancia)"}» todavía no tiene cajas: asigna su lote arriba con «Enviar a caja N°» o añade cajas nuevas con el generador («Añadir a partir de caja…»). Cambia a «Todas las cajas» para ver y editar el evento completo.
-                    </p>
-                  )}
-                  {boxCutsShown.map(({ cut, i }) => {
-                    const s = parseInt(cut.start, 10);
-                    const e = parseInt(cut.end, 10);
-                    const bad =
-                      !Number.isFinite(s) ||
-                      !Number.isFinite(e) ||
-                      s < 1 ||
-                      e < s;
-                    // Chips de MODALIDAD: qué pestañas comparten esta caja
-                    // (tramos que tocan su rango). Con la vista por pestaña
-                    // el chip de la pestaña activa se resalta — así se ve a
-                    // quién entrega cada caja sin ambigüedad.
-                    const chips = bad ? [] : tabsInCut(s, e);
-                    return (
-                      <div
-                        key={i}
-                        className="flex flex-wrap items-center gap-2"
-                      >
-                        <span className="text-xs font-semibold text-foreground w-16 shrink-0">
-                          Caja {i + 1}
-                        </span>
-                        <Input
-                          type="number"
-                          min="1"
-                          value={cut.start}
-                          onChange={(ev) =>
-                            handleUpdateBoxCut(i, "start", ev.target.value)
-                          }
-                          className="h-8 w-24 font-mono"
-                          aria-label={`Desde de la caja ${i + 1}`}
-                          placeholder="Desde"
-                        />
-                        <span className="text-xs text-muted-foreground">a</span>
-                        <Input
-                          type="number"
-                          min="1"
-                          value={cut.end}
-                          onChange={(ev) =>
-                            handleUpdateBoxCut(i, "end", ev.target.value)
-                          }
-                          className="h-8 w-24 font-mono"
-                          aria-label={`Hasta de la caja ${i + 1}`}
-                          placeholder="Hasta"
-                        />
-                        {chips.length > 0 && (
-                          <span className="flex flex-wrap items-center gap-1">
-                            {chips.map((key) => {
-                              const isTab = key === activeCatKey;
-                              return (
-                                <span
-                                  key={key}
-                                  className={cn(
-                                    "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium",
-                                    isTab
-                                      ? "border-red-300 bg-red-50 text-red-700"
-                                      : "border-gray-200 bg-gray-50 text-gray-500"
-                                  )}
-                                >
-                                  {tabLabelForKey(key)}
-                                </span>
-                              );
-                            })}
-                          </span>
-                        )}
-                        {bad && (
-                          <span className="text-[11px] text-red-600">
-                            Rango inválido (se ignora hasta completarlo)
-                          </span>
-                        )}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="ml-auto h-8 text-red-600 hover:text-red-700"
-                          onClick={() => handleRemoveBoxCut(i)}
-                          aria-label={`Quitar la caja ${i + 1}`}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </div>
-                    );
-                  })}
-                  {boxViewScope === "tab" && boxCutsShown.length > 0 && (
-                    <p className="text-[11px] text-muted-foreground">
-                      Vista de la pestaña «{activeBibTab?.label || "General (sin distancia)"}»: solo sus cajas, con sus ordinales reales del evento (la Caja 11 sigue siendo la Caja 11). Cambia a «Todas las cajas» para verlas todas.
-                    </p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Al aprobar, el dorsal recibe la caja del corte donde caiga su número: las categorías y géneros se mezclan dentro de la caja y una categoría puede cruzar de una caja a la siguiente (la siguiente caja continúa a partir del corte siguiente). El correo al corredor lleva su dorsal y la caja de retiro.
-                  </p>
-
-                  {/* RESUMEN DE DISTRIBUCIÓN POR CAJA — vista de SOLO
-                      CONSULTA: cada caja ENUMERADA por el orden de los
-                      cortes (Caja 1, Caja 2…) con su rango de dorsales, su
-                      cantidad de números y lo que ENTREGA: los tramos que
-                      caen en ella, el trozo exacto cuando un tramo se
-                      divide entre una caja y la siguiente, y el cruce.
-                      No altera la asignación ni la resolución de la caja. */}
-                  {eventBoxCuts.length > 0 && (
-                    <div className="rounded-md border border-dashed border-gray-300 bg-gray-50/80 p-3 space-y-1.5">
-                      <p className="text-xs font-semibold text-foreground">
-                        Resumen de distribución por caja
-                        <span className="ml-1 font-normal text-muted-foreground">
-                          (solo consulta · se actualiza al editar los cortes
-                          {boxViewScope === "tab"
-                            ? " · vista de la pestaña activa"
-                            : ""})
-                        </span>
-                      </p>
-                      {boxCutsSummaryShown.length === 0 &&
-                        boxViewScope === "tab" && (
-                          <p className="text-xs text-amber-600">
-                            Ninguna caja toca aún los tramos de esta pestaña.
-                          </p>
-                        )}
-                      {boxCutsSummaryShown.map((d) => (
-                        <div
-                          key={d.ordinal}
-                          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
-                        >
-                          <span className="w-16 shrink-0 font-semibold text-foreground">
-                            Caja {d.ordinal}
-                          </span>
-                          <span className="font-mono text-muted-foreground">
-                            {d.start}–{d.end}
-                          </span>
-                          <span className="text-muted-foreground">
-                            · {d.count} número{d.count === 1 ? "" : "s"}
-                          </span>
-                          {d.tramos.length === 0 ? (
-                            <span className="text-amber-600">
-                              · sin tramos de categoría
-                            </span>
-                          ) : (
-                            <span className="flex flex-wrap items-center gap-x-1 gap-y-1">
-                              <span className="text-muted-foreground">
-                                · entrega:
-                              </span>
-                              <span className="flex flex-wrap gap-1">
-                                {d.tramos.map((t) => (
-                                  <span
-                                    key={`${t.label}-${t.start}`}
-                                    className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 py-0.5"
-                                  >
-                                    <span className="font-medium text-foreground">
-                                      {t.label}
-                                    </span>
-                                    {(t.from !== t.start || t.to !== t.end) && (
-                                      <span className="font-mono text-muted-foreground">
-                                        {t.from}–{t.to}
-                                      </span>
-                                    )}
-                                    {t.alsoIn.length > 0 && (
-                                      <span className="text-muted-foreground">
-                                        ↔ Caja {t.alsoIn.join(" y Caja ")}
-                                      </span>
-                                    )}
-                                  </span>
-                                ))}
-                              </span>
-                            </span>
-                          )}
-                          {d.sinTramo > 0 && (
-                            <span className="text-muted-foreground">
-                              · {d.sinTramo} sin lote aún
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                      {boxCutsTramosFuera.length > 0 && (
-                        <p className="text-[11px] text-amber-600">
-                          Fuera de los cortes (caja clásica por tamaño de
-                          bloque):{" "}
-                          {boxCutsTramosFuera
-                            .map((t) => `${t.label} ${t.start}–${t.end}`)
-                            .join(" · ")}
-                        </p>
-                      )}
-                      {boxCutsCatsSinTramo > 0 && (
-                        <p className="text-[11px] text-muted-foreground">
-                          {boxCutsCatsSinTramo} categoría(s) sin tramo
-                          Desde–Hasta tomarán lote implícito; su caja se
-                          resuelve igualmente por el corte donde caiga el
-                          dorsal asignado.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
           </div>
         </FormSection>
       </motion.div>
@@ -5012,6 +4454,516 @@ export default function EventFormPage({
             </div>
           )}
 
+          {/* ── Dorsales y Cajas de entrega — PANEL UNIFICADO ──
+              Un solo control: el tamaño de caja (100 → 1–99, 100–199…;
+              150 → 1–149, 150–299…) define TAMBIÉN el bloque de cada
+              categoría. Con "Empezar en" y un clic se reparten bloques
+              alineados a caja en el orden de la tabla — cada categoría
+              vive en UNA sola caja, sin partir cajas en varios rangos. */}
+          {/* Layout en 2 filas: controles arriba (select + empezar + botón)
+              y la explicación debajo a TODO el ancho — así el texto nunca
+              queda aplastado a la derecha ni sobra espacio vacío. */}
+          <div className="border rounded-lg p-4 bg-emerald-50/40 space-y-3 mt-4">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <div className="space-y-2 sm:w-72 shrink-0">
+                <Label className="flex items-center gap-1 text-sm font-semibold">
+                  <Hash className="size-3.5" /> Dorsales y Cajas — tamaño de bloque
+                  {activeBibTab
+                    ? ` · ${activeBibTab.label || "pestaña"}`
+                    : " · General (todas)"}
+                </Label>
+                <Select
+                  value={
+                    bibBoxCustomMode || !activeBibSizeIsPreset
+                      ? "custom"
+                      : String(activeBibSize)
+                  }
+                  onValueChange={(v) => {
+                    if (v === "custom") {
+                      setBibBoxCustomMode(true);
+                    } else {
+                      setBibBoxCustomMode(false);
+                      applyBibBlockSize(v);
+                    }
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="10">Cajas de 10 (1–9, 10–19…)</SelectItem>
+                    <SelectItem value="20">Cajas de 20 (1–19, 20–39…)</SelectItem>
+                    <SelectItem value="100">Cajas de 100 (1–99, 100–199…)</SelectItem>
+                    <SelectItem value="150">Cajas de 150 (1–149, 150–299…)</SelectItem>
+                    <SelectItem value="200">Cajas de 200 (1–199, 200–399…)</SelectItem>
+                    <SelectItem value="300">Cajas de 300 (1–299, 300–599…)</SelectItem>
+                    <SelectItem value="custom">Otro tamaño (número libre)…</SelectItem>
+                  </SelectContent>
+                </Select>
+                {(bibBoxCustomMode || !activeBibSizeIsPreset) && (
+                  <Input
+                    type="number"
+                    min="1"
+                    value={
+                      activeBibTab
+                        ? activeBibTab.bibBlockSize
+                        : formData.bibBoxSize
+                    }
+                    onChange={(e) =>
+                      applyBibBlockSize(e.target.value.replace(/\D/g, ""))
+                    }
+                    placeholder="Ej. 120"
+                    className="h-9"
+                  />
+                )}
+              </div>
+              <div className="space-y-2 sm:w-28 shrink-0">
+                <Label className="text-xs">Empezar en</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={bibStartFrom}
+                  onChange={(e) => setBibStartFrom(e.target.value)}
+                  className="h-9 font-mono"
+                />
+              </div>
+              {/* ENVIAR EL LOTE A UNA CAJA CONCRETA: el organizador indica
+                  el número de caja (según los cortes de abajo) al que quiere
+                  mandar el lote de esta pestaña — unos pocos dorsales de
+                  Silla de Ruedas en la última caja (compartida) o la
+                  Caminata en su caja exclusiva. Vacío = reparto previo. */}
+              <div className="space-y-2 sm:w-36 shrink-0">
+                <Label className="text-xs">Enviar a caja N°</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={bibTargetBox}
+                  onChange={(e) =>
+                    setBibTargetBox(e.target.value.replace(/\D/g, ""))
+                  }
+                  placeholder="opcional"
+                  className="h-9 font-mono"
+                  aria-label="Número de caja a la que enviar el lote de esta pestaña"
+                />
+                {bibTargetBoxResolved?.kind === "ok" && (
+                  <p className="text-[10px] font-mono text-emerald-700">
+                    Caja {bibTargetBoxResolved.ordinal} ={" "}
+                    {bibTargetBoxResolved.start}–{bibTargetBoxResolved.end}
+                  </p>
+                )}
+                {bibTargetBoxResolved?.kind === "clamp" && (
+                  <p className="text-[10px] text-amber-600">
+                    Solo hay {bibTargetBoxResolved.ordinal} caja
+                    {bibTargetBoxResolved.ordinal === 1 ? "" : "s"}; se usará
+                    la última ({bibTargetBoxResolved.start}–
+                    {bibTargetBoxResolved.end})
+                  </p>
+                )}
+                {bibTargetBoxResolved?.kind === "nocuts" && (
+                  <p className="text-[10px] text-amber-600">
+                    Define los cortes de caja (abajo) para poder enviar el
+                    lote a una caja concreta
+                  </p>
+                )}
+              </div>
+              <Button
+                type="button"
+                className="gradient-primary text-white border-0 shrink-0"
+                onClick={handleAssignBibBlocks}
+                disabled={categories.length === 0}
+              >
+                <Hash className="size-4" />
+                {bibTargetBoxActive
+                  ? `Asignar en la Caja ${bibTargetBoxNum}`
+                  : "Asignar automáticamente (bloques limpios)"}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Reparte <strong>tramos de números por categoría</strong> en el orden actual de la tabla. El tamaño de bloque es <strong>POR PESTAÑA</strong>: cada distancia (10K, 5K, caminata recreativa…) usa el suyo y las pestañas sin tamaño propio heredan el general. {eventId ? "Se guarda al instante al hacer clic." : "Se guarda con el evento al crearlo."} Con cortes de caja definidos abajo, el reparto es CONSECUTIVO (los tramos pueden cruzar cajas) y la caja de retiro NO se asigna por categoría: se resuelve por el corte Desde–Hasta donde caiga el dorsal al aprobar. Con <strong>«Enviar a caja N°»</strong> el lote de esta pestaña entra DENTRO de esa caja — a continuación de los tramos que ya la ocupan y sin pasar del corte — ideal para meter unos pocos dorsales de 10K Silla de Ruedas en la última caja (compartida con otros) o la Caminata 5K en su caja exclusiva; si algo no cabe, conserva su lote y se avisa.
+            </p>
+
+            {/* CORTES DE CAJA definidos por el organizador — TODO EL EVENTO
+                (la numeración de dorsales es global, no por pestaña):
+                Desde/Hasta de cada caja física, sin topes rígidos. Al
+                aprobar, la caja se resuelve por el corte donde caiga el
+                dorsal asignado; sin cortes se deriva por tamaño de bloque
+                como siempre. La VISTA sigue a la pestaña activa: al cambiar
+                de modalidad se muestran sus cajas (toggle «Todas / Cajas
+                de…») y cada caja lleva chips de las modalidades que
+                comparten el espacio. */}
+            <div className="rounded-md border bg-white/80 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="flex items-center gap-1 text-sm font-semibold">
+                  <Hash className="size-3.5" /> Cortes de caja — Desde / Hasta
+                  por caja
+                  <span className="text-[10px] font-normal text-muted-foreground">
+                    (todo el evento)
+                  </span>
+                </Label>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={handleAddBoxCut}
+                  >
+                    + Añadir caja
+                  </Button>
+                </div>
+              </div>
+              {/* VISTA POR MODALIDAD: «Todas las cajas» lista el evento
+                  completo; «Cajas de {pestaña}» lista SOLO las cajas que
+                  tocan los tramos de la pestaña activa (Carrera 10K sus
+                  cajas, Caminata 5K las suyas, 10K Silla de Ruedas las
+                  suyas) — los ordinales siguen siendo los del evento
+                  completo (Caja 11 sigue siendo Caja 11) y editar/eliminar
+                  funciona igual sobre las filas mostradas. */}
+              {boxCutsDraft.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] text-muted-foreground">
+                    Ver:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBoxViewScope("all")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors",
+                      boxViewScope === "all"
+                        ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                    )}
+                  >
+                    Todas las cajas ({boxCutsDraft.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBoxViewScope("tab")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors",
+                      boxViewScope === "tab"
+                        ? "border-red-500 bg-red-50 text-red-700 ring-2 ring-red-100"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                    )}
+                  >
+                    Cajas de {activeBibTab?.label || "General (sin distancia)"}{" "}
+                    ({activeTabCutCount})
+                  </button>
+                </div>
+              )}
+              {/* GENERADOR AUTOMÁTICO — INDEPENDIENTE: el organizador elige
+                  libremente tamaño por caja, número inicial y cantidad (sin
+                  topes rígidos) sin mirar los lotes de categorías de arriba;
+                  cada fila Desde/Hasta queda editable a mano. */}
+              <div className="rounded-md border border-dashed bg-muted/40 p-2.5 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <span className="text-xs font-semibold">
+                    Generar automáticamente
+                  </span>
+                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    Tamaño por caja
+                    <Input
+                      type="number"
+                      min="1"
+                      value={boxGenSize}
+                      onChange={(ev) =>
+                        setBoxGenSize(ev.target.value.replace(/\D/g, ""))
+                      }
+                      className="h-8 w-20 font-mono"
+                      aria-label="Tamaño por caja (números por caja)"
+                      placeholder="150"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    Número inicial
+                    <Input
+                      type="number"
+                      min="1"
+                      value={boxGenStart}
+                      onChange={(ev) =>
+                        setBoxGenStart(ev.target.value.replace(/\D/g, ""))
+                      }
+                      className="h-8 w-20 font-mono"
+                      aria-label="Número inicial de la primera caja"
+                      placeholder="1"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    Cantidad
+                    <Input
+                      type="number"
+                      min="1"
+                      value={boxGenCount}
+                      onChange={(ev) =>
+                        setBoxGenCount(ev.target.value.replace(/\D/g, ""))
+                      }
+                      className="h-8 w-20 font-mono"
+                      aria-label="Cantidad de cajas a generar"
+                      placeholder="3"
+                    />
+                  </label>
+                  <Select
+                    value={boxGenMode}
+                    onValueChange={handleBoxGenMode}
+                  >
+                    <SelectTrigger className="h-8 w-[186px] text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="replace">
+                        Reemplazar todas las cajas
+                      </SelectItem>
+                      <SelectItem value="append">
+                        Añadir a partir de caja…
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {boxGenMode === "append" && (
+                    <Input
+                      type="number"
+                      min="1"
+                      value={boxGenFrom}
+                      onChange={(ev) =>
+                        setBoxGenFrom(ev.target.value.replace(/\D/g, ""))
+                      }
+                      className="h-8 w-20 font-mono"
+                      aria-label="A partir de qué caja añadir (número de caja)"
+                      placeholder="N°"
+                    />
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={handleGenerateBoxes}
+                    disabled={boxGenInvalid || boxGenTooMany}
+                    title="Genera las cajas correlativas con el tamaño, el número inicial y la cantidad que escribas — en modo Añadir conserva las cajas anteriores a la que indiques (no pisa los cortes de la modalidad principal); después ajusta cualquier Desde/Hasta a mano"
+                  >
+                    Generar cajas
+                  </Button>
+                </div>
+                {boxGenInvalid ? (
+                  <p className="text-[11px] text-amber-600">
+                    Escribe tamaño por caja (≥ 1), número inicial (≥ 1){boxGenMode === "append" ? ", caja a partir de la cual añadir (≥ 1)" : ""} y cantidad (≥ 1) para generar.
+                  </p>
+                ) : boxGenTooMany ? (
+                  <p className="text-[11px] text-amber-600">
+                    Cantidad demasiado alta para editar cómodo (máx. 1000 cajas); sube el tamaño por caja o baja la cantidad.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    Vista previa: {boxGenPreview}.{" "}
+                    {boxGenMode === "append"
+                      ? "Las cajas anteriores a la que indicas quedan intactas (no se pisan los cortes de la modalidad principal); las nuevas entran desde esa caja."
+                      : "Cajas correlativas, sin amarrarse a los rangos de las categorías de arriba; después edita cualquier Desde/Hasta a mano."}
+                  </p>
+                )}
+              </div>
+              {boxCutsDraft.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Sin cortes definidos: la caja se numera por el tamaño de bloque, como siempre (Caja 1 = 1–99, Caja 2 = 100–199…). Define aquí de qué número a qué número va cada caja para tomar el control total (ej. Caja 1: 1–150 · Caja 2: 151–300).
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {boxViewScope === "tab" && boxCutsShown.length === 0 && (
+                    <p className="text-xs text-amber-600">
+                      La pestaña «{activeBibTab?.label || "General (sin distancia)"}» todavía no tiene cajas: asigna su lote arriba con «Enviar a caja N°» o añade cajas nuevas con el generador («Añadir a partir de caja…»). Cambia a «Todas las cajas» para ver y editar el evento completo.
+                    </p>
+                  )}
+                  {boxCutsShown.map(({ cut, i }) => {
+                    const s = parseInt(cut.start, 10);
+                    const e = parseInt(cut.end, 10);
+                    const bad =
+                      !Number.isFinite(s) ||
+                      !Number.isFinite(e) ||
+                      s < 1 ||
+                      e < s;
+                    // Chips de MODALIDAD: qué pestañas comparten esta caja
+                    // (tramos que tocan su rango). Con la vista por pestaña
+                    // el chip de la pestaña activa se resalta — así se ve a
+                    // quién entrega cada caja sin ambigüedad.
+                    const chips = bad ? [] : tabsInCut(s, e);
+                    return (
+                      <div
+                        key={i}
+                        className="flex flex-wrap items-center gap-2"
+                      >
+                        <span className="text-xs font-semibold text-foreground w-16 shrink-0">
+                          Caja {i + 1}
+                        </span>
+                        <Input
+                          type="number"
+                          min="1"
+                          value={cut.start}
+                          onChange={(ev) =>
+                            handleUpdateBoxCut(i, "start", ev.target.value)
+                          }
+                          className="h-8 w-24 font-mono"
+                          aria-label={`Desde de la caja ${i + 1}`}
+                          placeholder="Desde"
+                        />
+                        <span className="text-xs text-muted-foreground">a</span>
+                        <Input
+                          type="number"
+                          min="1"
+                          value={cut.end}
+                          onChange={(ev) =>
+                            handleUpdateBoxCut(i, "end", ev.target.value)
+                          }
+                          className="h-8 w-24 font-mono"
+                          aria-label={`Hasta de la caja ${i + 1}`}
+                          placeholder="Hasta"
+                        />
+                        {chips.length > 0 && (
+                          <span className="flex flex-wrap items-center gap-1">
+                            {chips.map((key) => {
+                              const isTab = key === activeCatKey;
+                              return (
+                                <span
+                                  key={key}
+                                  className={cn(
+                                    "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                                    isTab
+                                      ? "border-red-300 bg-red-50 text-red-700"
+                                      : "border-gray-200 bg-gray-50 text-gray-500"
+                                  )}
+                                >
+                                  {tabLabelForKey(key)}
+                                </span>
+                              );
+                            })}
+                          </span>
+                        )}
+                        {bad && (
+                          <span className="text-[11px] text-red-600">
+                            Rango inválido (se ignora hasta completarlo)
+                          </span>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="ml-auto h-8 text-red-600 hover:text-red-700"
+                          onClick={() => handleRemoveBoxCut(i)}
+                          aria-label={`Quitar la caja ${i + 1}`}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                  {boxViewScope === "tab" && boxCutsShown.length > 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Vista de la pestaña «{activeBibTab?.label || "General (sin distancia)"}»: solo sus cajas, con sus ordinales reales del evento (la Caja 11 sigue siendo la Caja 11). Cambia a «Todas las cajas» para verlas todas.
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Al aprobar, el dorsal recibe la caja del corte donde caiga su número: las categorías y géneros se mezclan dentro de la caja y una categoría puede cruzar de una caja a la siguiente (la siguiente caja continúa a partir del corte siguiente). El correo al corredor lleva su dorsal y la caja de retiro.
+                  </p>
+
+                  {/* RESUMEN DE DISTRIBUCIÓN POR CAJA — vista de SOLO
+                      CONSULTA: cada caja ENUMERADA por el orden de los
+                      cortes (Caja 1, Caja 2…) con su rango de dorsales, su
+                      cantidad de números y lo que ENTREGA: los tramos que
+                      caen en ella, el trozo exacto cuando un tramo se
+                      divide entre una caja y la siguiente, y el cruce.
+                      No altera la asignación ni la resolución de la caja. */}
+                  {eventBoxCuts.length > 0 && (
+                    <div className="rounded-md border border-dashed border-gray-300 bg-gray-50/80 p-3 space-y-1.5">
+                      <p className="text-xs font-semibold text-foreground">
+                        Resumen de distribución por caja
+                        <span className="ml-1 font-normal text-muted-foreground">
+                          (solo consulta · se actualiza al editar los cortes
+                          {boxViewScope === "tab"
+                            ? " · vista de la pestaña activa"
+                            : ""})
+                        </span>
+                      </p>
+                      {boxCutsSummaryShown.length === 0 &&
+                        boxViewScope === "tab" && (
+                          <p className="text-xs text-amber-600">
+                            Ninguna caja toca aún los tramos de esta pestaña.
+                          </p>
+                        )}
+                      {boxCutsSummaryShown.map((d) => (
+                        <div
+                          key={d.ordinal}
+                          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+                        >
+                          <span className="w-16 shrink-0 font-semibold text-foreground">
+                            Caja {d.ordinal}
+                          </span>
+                          <span className="font-mono text-muted-foreground">
+                            {d.start}–{d.end}
+                          </span>
+                          <span className="text-muted-foreground">
+                            · {d.count} número{d.count === 1 ? "" : "s"}
+                          </span>
+                          {d.tramos.length === 0 ? (
+                            <span className="text-amber-600">
+                              · sin tramos de categoría
+                            </span>
+                          ) : (
+                            <span className="flex flex-wrap items-center gap-x-1 gap-y-1">
+                              <span className="text-muted-foreground">
+                                · entrega:
+                              </span>
+                              <span className="flex flex-wrap gap-1">
+                                {d.tramos.map((t) => (
+                                  <span
+                                    key={`${t.label}-${t.start}`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2 py-0.5"
+                                  >
+                                    <span className="font-medium text-foreground">
+                                      {t.label}
+                                    </span>
+                                    {(t.from !== t.start || t.to !== t.end) && (
+                                      <span className="font-mono text-muted-foreground">
+                                        {t.from}–{t.to}
+                                      </span>
+                                    )}
+                                    {t.alsoIn.length > 0 && (
+                                      <span className="text-muted-foreground">
+                                        ↔ Caja {t.alsoIn.join(" y Caja ")}
+                                      </span>
+                                    )}
+                                  </span>
+                                ))}
+                              </span>
+                            </span>
+                          )}
+                          {d.sinTramo > 0 && (
+                            <span className="text-muted-foreground">
+                              · {d.sinTramo} sin lote aún
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                      {boxCutsTramosFuera.length > 0 && (
+                        <p className="text-[11px] text-amber-600">
+                          Fuera de los cortes (caja clásica por tamaño de
+                          bloque):{" "}
+                          {boxCutsTramosFuera
+                            .map((t) => `${t.label} ${t.start}–${t.end}`)
+                            .join(" · ")}
+                        </p>
+                      )}
+                      {boxCutsCatsSinTramo > 0 && (
+                        <p className="text-[11px] text-muted-foreground">
+                          {boxCutsCatsSinTramo} categoría(s) sin tramo
+                          Desde–Hasta tomarán lote implícito; su caja se
+                          resuelve igualmente por el corte donde caiga el
+                          dorsal asignado.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* DISPOSICIÓN DE LOS LOTES DE DORSALES — mapa visual de los tramos
               correlativos configurados con su ocupación real: asignados al
               aprobar, reservados manualmente y libres; la caja física de cada
@@ -5028,7 +4980,7 @@ export default function EventFormPage({
               </div>
               {eventBoxCuts.length === 0 && (
                 <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
-                  Sin cortes definidos: las cajas se numeran por el tamaño de bloque del evento (Caja 1, Caja 2, Caja 3…). Para decidir tú mismo de qué número a qué número va cada caja — y ver el resumen de qué entrega cada una — define tus cortes en la sección 3 («Datos de pago y cajas de entrega» → Cortes de caja) y guarda el evento.
+                  Sin cortes definidos: las cajas se numeran por el tamaño de bloque del evento (Caja 1, Caja 2, Caja 3…). Para decidir tú mismo de qué número a qué número va cada caja — y ver el resumen de qué entrega cada una — define tus cortes arriba (Dorsales y Cajas → Cortes de caja) y guarda el evento.
                 </p>
               )}
               {bibBlocks.length === 0 ? (

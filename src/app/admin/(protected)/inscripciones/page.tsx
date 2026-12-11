@@ -1399,7 +1399,7 @@ export default function AdminInscripcionesPage() {
           </div>
           {bibMapCuts.length === 0 && (
             <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
-              Sin cortes definidos en este evento: las cajas se numeran por el tamaño de bloque (Caja 1, Caja 2…). Defínelas en el editor del evento («Datos de pago y cajas de entrega» → Cortes de caja) para controlar el rango exacto de cada una.
+              Sin cortes definidos en este evento: las cajas se numeran por el tamaño de bloque (Caja 1, Caja 2…). Defínelas en el editor del evento (Módulo generador de categorías → Cortes de caja) para controlar el rango exacto de cada una.
             </p>
           )}
           <div className="flex flex-col gap-1.5">
