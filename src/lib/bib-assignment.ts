@@ -106,7 +106,12 @@ interface ResolvableCategory {
  *      Discapacidad: con la casilla marcada SOLO filas Discapacidad);
  *   3. primera del orden canónico de la pestaña (Élite → Juvenil → edad);
  *   4. si la pestaña no tiene filas, lo mismo sobre las generales del
- *      evento (sin distancia); sin pestaña, sobre todas las categorías.
+ *      evento (sin distancia); sin pestaña, sobre todas las categorías;
+ *   5. la fila con el NOMBRE EXACTO del snapshot en todo el evento, SIN
+ *      filtrar por edad/género (categoría especial Mixto / Silla / Caminata
+ *      con su lote configurado: la fila ES la correcta aunque el rango no
+ *      contenga al corredor) — solo filas Discapacidad para quien declaró
+ *      discapacidad, y viceversa.
  * Quien declaró discapacidad nunca cae en una categoría normal por este
  * camino (y una categoría normal de SU pestaña es válida para el caso
  * Silla sin casilla: la fila Discapacidad de la pestaña ES su categoría).
@@ -171,6 +176,20 @@ function resolveMissingCategory(
     // 3) Primera del orden canónico del pool (Élite → Juvenil → menor edad)
     const first = sortCategoriesByLotPriority(base)[0];
     if (first) return first;
+  }
+  // 4) La fila con el NOMBRE EXACTO guardado en la inscripción en todo el
+  //    evento (filas movidas de pestaña o renombradas tras inscribirse):
+  //    SIN filtrar por edad/género — la categoría especial (Mixto / Silla /
+  //    Caminata) configurada con su lote ES la fila correcta aunque el rango
+  //    de edad no contenga al corredor. Quien declaró discapacidad solo
+  //    matchea filas Discapacidad (y quien no la declaró, filas normales).
+  if (reg.category) {
+    const byNameGlobal = eventCategories.find(
+      (c) =>
+        norm(c.name) === norm(reg.category) &&
+        (c.isDiscapacidad === true) === reg.discapacidad
+    );
+    if (byNameGlobal) return byNameGlobal;
   }
   return null;
 }
@@ -268,6 +287,17 @@ export async function assignBibForRegistration(
   // que la aprobación asigne el correlativo del lote de SU modalidad y el
   // correo lleve dorsal + caja reales (jamás "pendiente para asignación").
   let effectiveCategoryId: string | null = reg.categoryId ?? null;
+  // La fila enlazada puede haber desaparecido (eliminada/renombrada en el
+  // generador): se trata como SIN categoría y se re-resuelve por el snapshot
+  // guardado en la inscripción — la aprobación nunca queda "pendiente por
+  // asignación" cuando la categoría con su lote Desde–Hasta está configurada.
+  if (
+    effectiveCategoryId &&
+    eventCategories.length > 0 &&
+    !eventCategories.some((c) => c.id === effectiveCategoryId)
+  ) {
+    effectiveCategoryId = null;
+  }
   if (!effectiveCategoryId && eventCategories.length > 0) {
     const resolved = resolveMissingCategory(reg, eventCategories, event);
     if (resolved) {

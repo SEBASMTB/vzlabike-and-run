@@ -7,6 +7,7 @@ import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { computeTakenByDistance } from "@/lib/distances";
+import { sortCategoriesByLotPriority } from "@/lib/bib-lots";
 import { computeRegistrationAmounts } from "@/lib/bcv";
 import {
   DISCAPACIDAD_CATEGORY_NAME,
@@ -83,6 +84,10 @@ export async function POST(
       shirtSize,
       jerseySize,
       category,
+      // ID de la fila de categoría que el wizard ya resolvió dentro de SU
+      // pestaña (filas reales — nunca sintéticas __…). El servidor lo valida
+      // antes de enlazar (mismo evento y pestaña compatible).
+      categoryId: categoryIdHint,
       team,
       emergencyContact,
       emergencyPhone,
@@ -444,6 +449,56 @@ export async function POST(
           }
         }
         categoryId = match?.id ?? null;
+
+        // ── Resolución GARANTIZADA de la categoría real ──
+        // El nombre puede no matchear (categoría sintética del wizard —
+        // pestaña sin fila para ese caso —, fila renombrada, nombre vacío).
+        // La categoría NUNCA se deja vacía ni se fuerza a las categorías
+        // por-edad de otra pestaña:
+        //   1. categoryId del cliente si es una fila de ESTA pestaña, o una
+        //      fila GENERAL del evento cuando la pestaña no tiene filas
+        //      propias (herencia del wizard para pestañas recreativas);
+        //   2. primera fila normal de la pestaña (orden Élite→Juvenil→edad);
+        //   3. si la pestaña solo tiene la fila Discapacidad (10K Silla de
+        //      Ruedas con una única fila), esa fila ES su categoría.
+        if (!categoryId && chosenDistance) {
+          try {
+            const hintRow =
+              typeof categoryIdHint === "string" && categoryIdHint
+                ? await db.category.findFirst({
+                    where: { id: categoryIdHint, eventId: event.id },
+                  })
+                : null;
+            if (
+              hintRow &&
+              (hintRow.distanceId === chosenDistance.id ||
+                (!hintRow.distanceId &&
+                  (await db.category.count({
+                    where: { eventId: event.id, distanceId: chosenDistance.id },
+                  })) === 0))
+            ) {
+              categoryId = hintRow.id;
+              categoryName = hintRow.name;
+            }
+          } catch {
+            // Sigue la resolución por pestaña
+          }
+          if (!categoryId) {
+            const own = await db.category.findMany({
+              where: { eventId: event.id, distanceId: chosenDistance.id },
+            });
+            const picked =
+              sortCategoriesByLotPriority(
+                own.filter((c) => !c.isDiscapacidad)
+              )[0] ||
+              sortCategoriesByLotPriority(own)[0] ||
+              null;
+            if (picked) {
+              categoryId = picked.id;
+              categoryName = picked.name;
+            }
+          }
+        }
       } catch {
         categoryId = null;
       }

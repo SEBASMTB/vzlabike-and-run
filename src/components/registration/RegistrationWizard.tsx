@@ -966,7 +966,15 @@ export function RegistrationWizard({
       if (general.length > 0) base = general;
     }
     const d = eventDistances.find((x) => x.id === formData.distanceId);
-    const pooled = poolForRunner(base, formData.discapacidad);
+    let pooled = poolForRunner(base, formData.discapacidad);
+    if (pooled.length === 0 && base.length > 0 && !formData.discapacidad) {
+      // Pestaña de modalidad especial (p. ej. 10K Silla de Ruedas) donde la
+      // ÚNICA fila configurada está marcada Discapacidad y el corredor NO
+      // marcó la casilla: la fila de SU pestaña ES su categoría (mismo
+      // criterio que el asignador al aprobar) — nunca se cae a una categoría
+      // sintética ni a las generales por-edad de otra modalidad.
+      pooled = base;
+    }
     if (pooled.length > 0) return pooled;
     if (formData.discapacidad) {
       // Pestaña con Discapacidad habilitada pero sin fila guardada:
@@ -1221,6 +1229,46 @@ export function RegistrationWizard({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [duplaMode, categoriesForDistance, formData.categoryId]);
+
+  // ─── Resolución GARANTIZADA de categoría dentro de la pestaña ───
+  // Tras la auto-asignación por edad puede quedar sin categoría cuando
+  // NINGUNA fila de la pestaña encaja por edad/género. Con pestañas de
+  // modalidad (Carrera 10K, Caminata 5K, 10K Silla de ruedas…) la categoría
+  // NUNCA se deja vacía ni se fuerza a las categorías por-edad de otra
+  // pestaña: se asigna la mejor fila de SU pestaña (género compatible
+  // primero, luego la de rango más estrecho) — el lote Desde–Hasta de esa
+  // fila es el que el asignador usará al aprobar. El modo clásico (sin
+  // pestañas) conserva su comportamiento actual.
+  useEffect(() => {
+    if (duplaMode) return;
+    if (eventDistances.length === 0 || !formData.distanceId) return;
+    if (formData.categoryId) return;
+    const pool = categoriesForDistance;
+    if (pool.length === 0) return;
+    const compatible = pool.filter(
+      (c) =>
+        !c.gender ||
+        c.gender === "Mixto" ||
+        c.gender === "MIX" ||
+        c.gender === "ALL" ||
+        c.gender === formData.genero
+    );
+    const candidates = compatible.length > 0 ? compatible : pool;
+    const best = [...candidates].sort(
+      (a, b) => a.maxAge - a.minAge - (b.maxAge - b.minAge)
+    )[0];
+    if (best && best.id !== formData.categoryId) {
+      update("categoryId", best.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    duplaMode,
+    eventDistances.length,
+    formData.distanceId,
+    formData.categoryId,
+    categoriesForDistance,
+    update,
+  ]);
 
   const participantName = useMemo(() => {
     const n = formData.nombres.trim();
@@ -1504,6 +1552,13 @@ export function RegistrationWizard({
             shirtSize: showGarmentSection ? formData.shirtSize : "",
             jerseySize: event.includesJersey ? formData.jerseySize : "",
             category: selectedCategory?.name || "",
+            // Fila REAL de categoría (no sintética): el servidor la enlaza por
+            // ID directo — la pestaña elegida (Caminata, Silla de ruedas…)
+            // define la categoría sin depender de coincidencias de nombre.
+            categoryId:
+              selectedCategory && !selectedCategory.id.startsWith("__")
+                ? selectedCategory.id
+                : undefined,
             // Persona con discapacidad (Task B): solo si la distancia la tiene habilitada
             discapacidad: formData.discapacidad && discapacidadAvailable,
             // Pestaña de distancia elegida (el servidor valida cupo y reglas)
