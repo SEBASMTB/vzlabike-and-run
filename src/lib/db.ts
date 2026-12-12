@@ -1,5 +1,7 @@
 import { PrismaClient } from '@prisma/client'
 import { PrismaLibSQL } from '@prisma/adapter-libsql'
+import fs from 'fs'
+import path from 'path'
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined
@@ -471,6 +473,23 @@ CREATE TABLE IF NOT EXISTS "PasswordResetToken" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "PasswordResetToken_tokenHash_key" ON "PasswordResetToken"("tokenHash");
 CREATE INDEX IF NOT EXISTS "PasswordResetToken_userId_idx" ON "PasswordResetToken"("userId");
+
+-- Solicitudes de presupuesto ("Solicitar Presupuesto" — sección de contacto
+-- de la landing). El formulario público SIEMPRE guarda la fila aquí y el
+-- aviso por correo al equipo es una copia opcional (Resend) cuyo estado
+-- queda registrado en emailStatus ('sent' | 'skipped' | 'error').
+CREATE TABLE IF NOT EXISTS "QuoteRequest" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "name" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "phone" TEXT NOT NULL DEFAULT '',
+    "eventType" TEXT NOT NULL DEFAULT '',
+    "message" TEXT NOT NULL DEFAULT '',
+    "emailStatus" TEXT NOT NULL DEFAULT 'skipped',
+    "emailError" TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS "QuoteRequest_createdAt_idx" ON "QuoteRequest"("createdAt");
 `;
 
 // ── Expected schema per table (column name → SQLite type for ALTER TABLE) ──
@@ -902,7 +921,41 @@ async function initAndSeed(prisma: PrismaClient) {
   return initPromise;
 }
 
-// ── Prisma client factory (Turso → DATABASE_URL → /tmp → direct) ──────────
+// ── Prisma client factory (Turso → DATABASE_URL → archivo local → /tmp) ────
+
+/**
+ * Resuelve la base SQLite LOCAL del proyecto (db/custom.db) cuando existe y
+ * es ESCRIBIBLE. Devuelve la URL 'file:…' lista para el adaptador libsql, o
+ * null si no hay ninguna utilizable (p. ej. Vercel, FS de solo lectura).
+ *
+ * Orden de candidatos:
+ *  1. DATABASE_URL con file: — el .env se respeta TAMBIÉN en producción
+ *     (antes la rama de producción lo ignoraba y el servidor standalone
+ *     terminaba escribiendo en /tmp/vzlabike.db: una copia efímera distinta
+ *     por la que los cambios "desaparecían" al reiniciar el proceso).
+ *  2. <cwd>/db/custom.db — el repo y `npm start` desde la raíz.
+ *  3. <cwd>/.next/standalone/db/custom.db — copia que el build deja en el
+ *     bundle standalone (el build ya la empaqueta expresamente).
+ */
+function resolveSqliteFileDb(): string | null {
+  const candidates: string[] = []
+  const envUrl = (process.env.DATABASE_URL || '').trim()
+  if (envUrl.toLowerCase().startsWith('file:')) candidates.push(envUrl.slice(5))
+  candidates.push(path.join(process.cwd(), 'db', 'custom.db'))
+  candidates.push(
+    path.join(process.cwd(), '.next', 'standalone', 'db', 'custom.db')
+  )
+  for (const file of candidates) {
+    try {
+      if (!file || !fs.existsSync(file)) continue
+      fs.accessSync(file, fs.constants.W_OK)
+      return `file:${file}`
+    } catch {
+      // No existe o no se puede escribir (Vercel = read-only) → siguiente
+    }
+  }
+  return null
+}
 
 function createPrismaClient(): PrismaClient {
   const tursoUrl = process.env.TURSO_DATABASE_URL || ''
@@ -929,21 +982,24 @@ function createPrismaClient(): PrismaClient {
     return new PrismaClient({ adapter })
   }
 
-  // 3. DATABASE_URL – local file (only if NOT in production Vercel)
-  if (dbUrl.startsWith('file:') && process.env.NODE_ENV !== 'production') {
+  // 3. Base SQLite local (db/custom.db) — en dev Y en producción.
+  //    El archivo persistente ES la fuente de verdad cuando existe y es
+  //    escribible: TODOS los entornos comparten el mismo archivo y los
+  //    cambios (edición de usuarios, inscripciones…) sobreviven a los
+  //    reinicios del proceso en lugar de ir a parar a una copia efímera.
+  const localFileUrl = resolveSqliteFileDb()
+  if (localFileUrl) {
     const adapter = new PrismaLibSQL({
-      url: dbUrl,
+      url: localFileUrl,
       concurrency: 10,
     })
     return new PrismaClient({ adapter })
   }
 
-  // 4. Production: use native Prisma SQLite with /tmp
+  // 4. Sin BD persistente disponible (Vercel serverless, FS de solo lectura):
+  //    mismo comportamiento de siempre (/tmp efímero). Para persistir en
+  //    producción real, configurar DATABASE_URL=libsql://… (Turso).
   if (process.env.NODE_ENV === 'production') {
-    // ⚠️ WARNING: /tmp is ephemeral on Vercel serverless!
-    // Data WILL BE LOST on every cold start / redeploy.
-    // To persist data, set DATABASE_URL to a Turso libsql:// URL
-    // See: https://turso.tech → create database → copy URL
     console.warn(
       '⚠️ DATABASE: Using ephemeral /tmp/vzlabike.db — data will NOT persist across redeploys! ' +
       'Set DATABASE_URL=libsql://... (Turso) in Vercel env vars for production persistence.'

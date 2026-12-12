@@ -516,3 +516,26 @@ model CategoryTemplate {
 
   @@index([sportType])
 }
+
+/// Solicitud de presupuesto — formulario público "Solicitar Presupuesto"
+/// (sección de contacto de la landing, botones del header y del hero).
+/// La solicitud SIEMPRE se guarda en BD (/api/presupuesto); el aviso por
+/// correo al equipo es una copia opcional por Resend y su estado queda
+/// registrado en emailStatus ('sent' | 'skipped' | 'error').
+model QuoteRequest {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  // --- Datos del interesado ---
+  name      String // Nombre completo
+  email     String // Correo de contacto (Reply-To del aviso al equipo)
+  phone     String @default("")
+  eventType String @default("") // carrera | triatlon | mtb | virtual | otro
+  message   String @default("")
+
+  // --- Copia al equipo por correo (Resend, degradación elegante) ---
+  emailStatus String @default("skipped")
+  emailError  String @default("")
+
+  @@index([createdAt])
+}

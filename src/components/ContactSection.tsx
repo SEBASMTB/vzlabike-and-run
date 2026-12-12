@@ -13,6 +13,8 @@ import {
   Clock,
   Send,
   Loader2,
+  CheckCircle2,
+  AlertTriangle,
   Facebook,
   Twitter,
   Instagram,
@@ -79,12 +81,17 @@ export function ContactSection() {
   const { t } = useLanguage();
   const [submitting, setSubmitting] = useState(false);
   const [eventType, setEventType] = useState("");
+  // Confirmación / error VISIBLES del envío real al servidor (persisten hasta
+  // que el usuario vuelva a interactuar — el toast solo los refuerza)
+  const [sendOk, setSendOk] = useState(false);
+  const [sendError, setSendError] = useState("");
   const { toast } = useToast();
 
   const {
     register,
     handleSubmit,
     setValue,
+    reset,
     formState: { errors },
   } = useForm<ContactForm>({
     resolver: zodResolver(contactSchema),
@@ -104,13 +111,55 @@ export function ContactSection() {
 
   const onSubmit = async (data: ContactForm) => {
     setSubmitting(true);
-    // Simulate form submission
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    setSubmitting(false);
-    toast({
-      title: t("contacto.toast.titulo"),
-      description: t("contacto.toast.desc"),
-    });
+    setSendError("");
+    setSendOk(false);
+    try {
+      // Envío REAL: el endpoint /api/presupuesto guarda la solicitud en la
+      // base de datos y envía el aviso por correo al equipo (configuración
+      // de prueba actual). El 200 garantiza que quedó registrada.
+      const res = await fetch("/api/presupuesto", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      const result = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        const msg =
+          result?.error || t("contacto.errorEnvio");
+        setSendError(msg);
+        toast({
+          title: t("contacto.errorTitulo"),
+          description: msg,
+          variant: "destructive",
+        });
+        return;
+      }
+
+      // Éxito: solicitud registrada en el servidor
+      setSendOk(true);
+      reset({
+        name: "",
+        email: "",
+        phone: "",
+        eventType: "",
+        message: "",
+      });
+      setEventType("");
+      toast({
+        title: t("contacto.enviadoTitulo"),
+        description: t("contacto.enviadoDesc"),
+      });
+    } catch {
+      setSendError(t("contacto.errorConexion"));
+      toast({
+        title: t("contacto.errorTitulo"),
+        description: t("contacto.errorConexion"),
+        variant: "destructive",
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -214,6 +263,34 @@ export function ContactSection() {
                   </p>
                 )}
               </div>
+
+              {/* Confirmación visible: la solicitud quedó registrada en el servidor */}
+              {sendOk && (
+                <div className="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
+                  <CheckCircle2 className="size-5 text-green-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-semibold text-green-800">
+                      {t("contacto.enviadoTitulo")}
+                    </p>
+                    <p className="text-sm text-green-700">
+                      {t("contacto.enviadoDesc")}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Error visible: el servidor no pudo registrar la solicitud */}
+              {sendError && (
+                <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+                  <AlertTriangle className="size-5 text-red-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-semibold text-red-800">
+                      {t("contacto.errorTitulo")}
+                    </p>
+                    <p className="text-sm text-red-700">{sendError}</p>
+                  </div>
+                </div>
+              )}
 
               <Button
                 type="submit"

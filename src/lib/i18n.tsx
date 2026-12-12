@@ -370,6 +370,21 @@ export const STR: Record<string, Entry> = {
     es: "Hemos recibido tu mensaje. Nos pondremos en contacto contigo pronto.",
     en: "We have received your message. We will contact you soon.",
   },
+  // Solicitud de presupuesto: confirmación y error del envío real al servidor
+  "contacto.enviadoTitulo": { es: "¡Solicitud recibida!", en: "Request received!" },
+  "contacto.enviadoDesc": {
+    es: "Tu solicitud de presupuesto quedó registrada. Nuestro equipo te contactará muy pronto.",
+    en: "Your quote request has been registered. Our team will contact you soon.",
+  },
+  "contacto.errorTitulo": { es: "No se pudo enviar", en: "Could not send" },
+  "contacto.errorEnvio": {
+    es: "No pudimos registrar tu solicitud. Revisa los datos e intenta de nuevo.",
+    en: "We could not register your request. Please check the data and try again.",
+  },
+  "contacto.errorConexion": {
+    es: "Error de conexión. Verifica tu internet e intenta de nuevo.",
+    en: "Connection error. Check your internet and try again.",
+  },
   "contacto.ubicacion": { es: "Caracas, Venezuela", en: "Caracas, Venezuela" },
   "contacto.ubicacion.desc": {
     es: "Ubicación central para servicios en todo el país",

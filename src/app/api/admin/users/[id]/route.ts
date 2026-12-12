@@ -438,10 +438,20 @@ export async function PUT(
       });
     }
 
-    // ── Cuenta: correo nuevo y/o vinculación de ficha ──
-    const userData: { email?: string; runnerId?: string } = {};
+    // ── Cuenta: correo nuevo, vinculación de ficha y nombre visible ──
+    const userData: { email?: string; runnerId?: string; nombre?: string } = {};
     if (accountEmail !== user.email) userData.email = accountEmail;
     if (runnerId && runnerId !== user.runnerId) userData.runnerId = runnerId;
+    // El nombre visible de la fila del panel (columna "Usuario" = User.nombre)
+    // sigue a la ficha del atleta que se acaba de guardar: así la edición se
+    // refleja inmediatamente al guardar o recargar (antes la columna quedaba
+    // con el nombre del alta aunque la ficha hubiera cambiado).
+    if (willHaveRunner && nombres && apellidos) {
+      const nombreFicha = `${nombres} ${apellidos}`.trim();
+      if (nombreFicha && nombreFicha !== user.nombre) {
+        userData.nombre = nombreFicha;
+      }
+    }
     if (Object.keys(userData).length > 0) {
       try {
         await db.user.update({ where: { id }, data: userData });

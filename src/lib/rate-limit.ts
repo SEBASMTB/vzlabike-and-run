@@ -127,4 +127,6 @@ export const RATE_LIMITS = {
   passwordReset: { windowMs: 900, maxRequests: 10, keyPrefix: "password-reset" } as RateLimitConfig,
   /** Baja de cuenta propia: 5 per 15 min per IP (acción destructiva con confirmación) */
   accountDeletion: { windowMs: 900, maxRequests: 5, keyPrefix: "account-deletion" } as RateLimitConfig,
+  /** Solicitud de presupuesto (landing): 3 per 5 min per IP (anti spam del formulario público) */
+  presupuesto: { windowMs: 300, maxRequests: 3, keyPrefix: "presupuesto" } as RateLimitConfig,
 } as const;

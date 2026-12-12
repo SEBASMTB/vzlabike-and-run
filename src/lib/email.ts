@@ -1080,6 +1080,216 @@ export async function sendOrganizerNotificationEmail(
 }
 
 // ============================================================
+// SOLICITUD DE PRESUPUESTO ("Solicitar Presupuesto" — landing)
+// Aviso al equipo con los datos del formulario de contacto. La solicitud
+// SIEMPRE queda guardada en BD (/api/presupuesto); este correo es la copia
+// para el equipo. Mismo patrón de degradación que el resto de correos:
+// sin RESEND_API_KEY no lanza, solo reporta.
+//
+// CONFIGURACIÓN DE CORREO (para cuando se indique el destinatario final):
+//  - QUOTE_EMAIL_TO   → correo(es) destino del aviso (separados por coma).
+//    Vacío → se usa FROM_EMAIL (el correo del servidor configurado).
+//  - QUOTE_FROM_EMAIL → remitente del aviso. Vacío → FROM_EMAIL.
+//  - El correo del interesado viaja en Reply-To: "responder" llega directo
+//    a quien pidió el presupuesto.
+// ============================================================
+
+export interface QuoteRequestEmailData {
+  name: string;
+  email: string;
+  phone: string;
+  eventType: string;
+  message: string;
+  receivedAt: string; // ISO de createdAt de la fila guardada
+}
+
+const QUOTE_EVENT_LABELS: Record<string, string> = {
+  carrera: "Carrera (Running)",
+  triatlon: "Triatlón",
+  mtb: "MTB / Ciclismo",
+  virtual: "Evento Virtual",
+  otro: "Otro",
+};
+
+function escapeQuoteHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function generateQuoteRequestHTML(data: QuoteRequestEmailData): string {
+  const eventTypeLabel =
+    QUOTE_EVENT_LABELS[data.eventType] || escapeQuoteHtml(data.eventType);
+  const recibido = new Date(data.receivedAt);
+  const recibidoTxt = isNaN(recibido.getTime())
+    ? ""
+    : recibido.toLocaleString("es-VE", { timeZone: "America/Caracas" });
+
+  const fila = (label: string, value: string) => `
+              <tr>
+                <td style="padding: 8px 0; color: #666666; font-size: 13px; width: 140px; vertical-align: top;">${label}</td>
+                <td style="padding: 8px 0; color: #1a1a2e; font-size: 14px; font-weight: bold;">${value}</td>
+              </tr>`;
+
+  return `
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- MODOS CLAROS: los clientes de correo (Gmail/Outlook/Apple en modo
+       oscuro) invertian la tarjeta blanca dejando el texto oscuro ilegible.
+       "only light" desactiva esa inversion para TODO el correo. -->
+  <meta name="color-scheme" content="only light">
+  <meta name="supported-color-schemes" content="only light">
+  <style>
+    :root { color-scheme: only light; supported-color-schemes: only light; }
+    body { background-color: #f5f5f5 !important; color: #333333; }
+  </style>
+  <title>Nueva solicitud de presupuesto - VzlaBike and Run</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f5f5f5; padding: 40px 20px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.08);">
+
+          <!-- Header Banner -->
+          <tr>
+            <td style="background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); padding: 30px 40px; text-align: center;">
+              <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: bold;">
+                VzlaBike and Run
+              </h1>
+              <p style="margin: 8px 0 0 0; color: rgba(255,255,255,0.75); font-size: 14px;">
+                Nueva solicitud de presupuesto
+              </p>
+            </td>
+          </tr>
+
+          <!-- Main Content -->
+          <tr>
+            <td style="padding: 36px 40px;">
+              <p style="margin: 0 0 20px 0; font-size: 15px; color: #555555; line-height: 1.6;">
+                Llegó una solicitud de presupuesto desde el formulario de la
+                página web. Responder este correo escribe directamente al
+                interesado.
+              </p>
+
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fafafa; border: 1px solid #eeeeee; border-radius: 10px; padding: 18px 22px;">
+                ${fila("Nombre", escapeQuoteHtml(data.name))}
+                ${fila("Correo", `<a href="mailto:${escapeQuoteHtml(data.email)}" style="color: #0f3460;">${escapeQuoteHtml(data.email)}</a>`)}
+                ${data.phone ? fila("Teléfono", escapeQuoteHtml(data.phone)) : ""}
+                ${fila("Tipo de evento", eventTypeLabel)}
+                ${recibidoTxt ? fila("Recibido", recibidoTxt) : ""}
+              </table>
+
+              ${
+                data.message
+                  ? `
+              <p style="margin: 24px 0 8px 0; font-size: 13px; color: #666666; font-weight: bold;">
+                Mensaje del interesado:
+              </p>
+              <div style="background-color: #ffffff; border-left: 3px solid #0f3460; padding: 12px 16px; font-size: 14px; color: #333333; line-height: 1.6; white-space: pre-wrap;">${escapeQuoteHtml(data.message)}</div>
+              `
+                  : ""
+              }
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #fafafa; padding: 20px 40px; border-top: 1px solid #eeeeee;">
+              <p style="margin: 0; font-size: 12px; color: #999999; text-align: center;">
+                Aviso automático de vzlabikeandrun.com — la solicitud quedó
+                registrada en la base de datos del panel.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+/**
+ * Copia del formulario "Solicitar Presupuesto" al correo del equipo.
+ *  - Sin RESEND_API_KEY → se salta (log) y devuelve {sent:false, skipped:true};
+ *    la solicitud ya está guardada en BD, nada se pierde.
+ *  - Sin destino válido (QUOTE_EMAIL_TO/FROM_EMAIL) → skipped.
+ *  - Errores de red/Resend se capturan y se reportan en {error}.
+ */
+export async function sendQuoteRequestEmail(
+  data: QuoteRequestEmailData
+): Promise<{ sent: boolean; skipped?: boolean; error?: string; to?: string[] }> {
+  try {
+    const fromEmail = (process.env.QUOTE_FROM_EMAIL || FROM_EMAIL).trim();
+    const recipients = Array.from(
+      new Set(
+        String(process.env.QUOTE_EMAIL_TO || fromEmail)
+          .split(/[,;\s]+/)
+          .map((s) => s.trim().toLowerCase())
+          .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s))
+      )
+    );
+
+    if (recipients.length === 0) {
+      return {
+        sent: false,
+        skipped: true,
+        error:
+          "Sin correo destino configurado (QUOTE_EMAIL_TO o FROM_EMAIL)",
+      };
+    }
+
+    if (!process.env.RESEND_API_KEY) {
+      console.log(
+        `Email: RESEND_API_KEY no configurada — aviso de presupuesto de ${data.name} (${data.email}) no enviado; la solicitud quedó guardada en BD`
+      );
+      return {
+        sent: false,
+        skipped: true,
+        error: "RESEND_API_KEY no configurada",
+        to: recipients,
+      };
+    }
+
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    const { error } = await resend.emails.send({
+      from: `${FROM_NAME} <${fromEmail}>`,
+      to: recipients,
+      replyTo: data.email,
+      subject: `Solicitud de presupuesto — ${data.name} (${QUOTE_EVENT_LABELS[data.eventType] || data.eventType})`,
+      html: generateQuoteRequestHTML(data),
+    });
+
+    if (error) {
+      console.error(
+        `Resend rechazó el aviso de presupuesto (${recipients.join(", ")}):`,
+        error
+      );
+      return {
+        sent: false,
+        error: `${error.name || "error"}: ${error.message}`.slice(0, 200),
+        to: recipients,
+      };
+    }
+
+    console.log(
+      `Aviso de presupuesto enviado al equipo (${recipients.join(", ")}) — ${data.name} <${data.email}>`
+    );
+    return { sent: true, to: recipients };
+  } catch (error) {
+    // La solicitud ya está guardada: el correo es solo la copia
+    console.error("Error enviando aviso de presupuesto:", error);
+    return { sent: false, error: String(error).slice(0, 200) };
+  }
+}
+
+// ============================================================
 // CORREO DE RECUPERACIÓN DE CONTRASEÑA ("¿Olvidaste tu contraseña?")
 // Enlace con token de 1 hora → /restablecer-contrasena?token=…
 // Mismo patrón de degradación: sin RESEND_API_KEY no lanza, solo reporta.
