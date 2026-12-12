@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { assignBibForRegistration, releaseBib, effectiveBoxSize } from "@/lib/bib-assignment";
+import { assignBibForRegistration, effectiveBoxSize } from "@/lib/bib-assignment";
 import { bibBoxLabelFor, parseBibBoxCuts } from "@/lib/payment-accounts";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
@@ -257,12 +257,17 @@ export async function PATCH(
       );
     }
 
-    // Cambios de estado que liberan el dorsal (nunca queman números)
+    // Cambios de estado que LIBERAN el dorsal (nunca queman números):
+    // REJECTED y la reversibilidad Aprobado → Pendiente. Al devolver a
+    // Pendiente el dorsal queda LIBRE para las demás asignaciones y su caja
+    // se limpia (sin rastros de la aprobación anterior); también se borra un
+    // motivo de rechazo viejo para no arrastrarlo a una re-aprobación. Al
+    // volver a APROBAR, el motor asigna el primer número libre del lote de su
+    // categoría y se dispara de nuevo el correo de aprobación con ese dorsal.
     if (newStatus === "REJECTED" || newStatus === "PENDING") {
-      if (existing.bibNumber != null) {
-        data.bibNumber = null;
-        data.bibBoxLabel = "";
-      }
+      data.bibNumber = null;
+      data.bibBoxLabel = "";
+      if (newStatus === "PENDING") data.rejectReason = "";
     }
 
     if (body.bibNumber !== undefined) {

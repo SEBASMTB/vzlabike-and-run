@@ -1,6 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  type ReactNode,
+} from "react";
 import {
   Search,
   Filter,
@@ -28,6 +33,7 @@ import {
   Heart,
   Droplets,
   Trash2,
+  Undo2,
   Users,
   Landmark,
   Zap,
@@ -610,7 +616,9 @@ export default function AdminInscripcionesPage() {
         const bibMsg =
           newStatus === "APPROVED" && data?.bibNumber
             ? ` — Dorsal #${data.bibNumber} asignado (${data.bibBoxLabel || "caja"})`
-            : "";
+            : newStatus === "PENDING"
+              ? " — dorsal liberado (al volver a aprobar se asigna uno de su lote)"
+              : "";
         const emailMsg =
           (newStatus === "APPROVED" || newStatus === "REJECTED") &&
           data?.emailSent &&
@@ -1755,6 +1763,35 @@ export default function AdminInscripcionesPage() {
                                   </Button>
                                 </>
                               )}
+                              {/* Reversibilidad: Aprobado/Rechazado → Pendiente
+                                  (libera el dorsal; sin correo) */}
+                              {(normStatus === "APPROVED" ||
+                                normStatus === "REJECTED") && (
+                                <RevertPendingAction
+                                  runnerName={getRunnerName(reg)}
+                                  bibNumber={reg.bibNumber}
+                                  working={updating === reg.id}
+                                  onConfirm={() =>
+                                    handleStatusUpdate(reg.id, "PENDING")
+                                  }
+                                  trigger={
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="size-8 text-muted-foreground hover:text-amber-600"
+                                      disabled={updating === reg.id}
+                                      aria-label="Devolver inscripción a Pendiente (libera el dorsal)"
+                                      title="Devolver a Pendiente (libera el dorsal)"
+                                    >
+                                      {updating === reg.id ? (
+                                        <Loader2 className="size-4 animate-spin" />
+                                      ) : (
+                                        <Undo2 className="size-4" />
+                                      )}
+                                    </Button>
+                                  }
+                                />
+                              )}
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -2798,6 +2835,46 @@ export default function AdminInscripcionesPage() {
                 </div>
               )}
 
+              {/* Reversibilidad: Aprobado/Rechazado → Pendiente (libera el
+                  dorsal sin correo; al volver a aprobar se asigna dorsal y se
+                  dispara el correo de aprobación) */}
+              {(normalizeStatus(selectedReg.status) === "APPROVED" ||
+                normalizeStatus(selectedReg.status) === "REJECTED") && (
+                <div className="pt-2">
+                  <RevertPendingAction
+                    runnerName={getRunnerName(selectedReg)}
+                    bibNumber={selectedReg.bibNumber}
+                    working={updating === selectedReg.id}
+                    onConfirm={() => {
+                      handleStatusUpdate(selectedReg.id, "PENDING");
+                      setDetailOpen(false);
+                    }}
+                    trigger={
+                      <Button
+                        variant="outline"
+                        className="w-full border-amber-300 text-amber-700 hover:bg-amber-50 hover:text-amber-800"
+                        disabled={updating === selectedReg.id}
+                      >
+                        {updating === selectedReg.id ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <Undo2 className="size-4" />
+                        )}
+                        Devolver a Pendiente
+                        {selectedReg.bibNumber != null
+                          ? ` (libera dorsal #${selectedReg.bibNumber})`
+                          : ""}
+                      </Button>
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground mt-1 text-center">
+                    Libera el dorsal asignado sin enviar correo. Al volver a
+                    aprobar se asigna un dorsal de su lote y se envía el correo
+                    de aprobación.
+                  </p>
+                </div>
+              )}
+
               {/* Notificar al corredor aprobado por WhatsApp (1 clic) */}
               {(() => {
                 const waUrl = waApprovalUrlFor(selectedReg);
@@ -2822,6 +2899,64 @@ export default function AdminInscripcionesPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/**
+ * Acción REVERSIBLE "Devolver a Pendiente" (Aprobado/Rechazado → Pendiente):
+ * corrige errores operativos y permite probar aprobaciones y correos sin
+ * volver a llenar el formulario. Al confirmar, el backend libera el dorsal
+ * (queda disponible para otros corredores) y limpia su caja — NO se envía
+ * ningún correo. Al volver a Aprobar, el motor asigna un dorsal válido del
+ * lote de su categoría y se dispara el correo de aprobación.
+ */
+function RevertPendingAction({
+  runnerName,
+  bibNumber,
+  working,
+  onConfirm,
+  trigger,
+}: {
+  runnerName: string;
+  bibNumber: number | null;
+  working: boolean;
+  onConfirm: () => void;
+  trigger: ReactNode;
+}) {
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>¿Devolver a Pendiente?</AlertDialogTitle>
+          <AlertDialogDescription>
+            La inscripción de <strong>{runnerName}</strong> volverá a{" "}
+            <strong>Pendiente</strong>
+            {bibNumber != null
+              ? ` y su dorsal #${bibNumber} quedará LIBRE para otros corredores`
+              : ""}
+            . No se envía ningún correo. Después podrás volver a aprobarla: se
+            asignará un dorsal válido de su lote y se enviará el correo de
+            aprobación.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction
+            className="bg-amber-600 text-white hover:bg-amber-700"
+            onClick={onConfirm}
+            disabled={working}
+          >
+            {working ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Undo2 className="size-4" />
+            )}
+            Devolver a Pendiente
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
