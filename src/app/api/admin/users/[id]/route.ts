@@ -1,12 +1,17 @@
 import { db, getDb } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { hashPassword } from "@/lib/user-auth";
+import { hashPassword, normalizeCedula } from "@/lib/user-auth";
 import { generateTemporaryPassword } from "@/lib/password-reset";
+import { cedulaVariants } from "@/lib/cedula";
 
 /**
  * API: /api/admin/users/[id]  (solo admin)
  *
+ * GET   → ficha completa de la cuenta + Runner vinculado (modal "Editar").
+ * PUT   → edición del perfil del usuario/atleta: nombres, apellidos, cédula,
+ *         correos, teléfono, fecha de nacimiento, género, talla, equipo,
+ *         ciudad y contacto de emergencia.
  * PATCH → asignar/restablecer la contraseña de una cuenta de la comunidad
  *         (flujo "¿Olvidaste tu contraseña?" cuando RESEND_API_KEY aún no
  *         está configurada, o cuando el organizador prefiere hacerlo a mano).
@@ -17,7 +22,445 @@ import { generateTemporaryPassword } from "@/lib/password-reset";
  *   que el admin pueda compartirla. Se muestra UNA sola vez.
  * - La clave se guarda cifrada (scrypt, mismo esquema del registro).
  * - Se invalidan los tokens de recuperación pendientes del usuario.
+ *
+ * Reglas de la edición (PUT):
+ * - Normalización: cédula → normalizeCedula ("v- 12.345.678" → "V12345678"),
+ *   correos → trim + minúsculas (misma convención del registro público).
+ * - Validación: campos obligatorios de la ficha, formato de correo y fecha.
+ * - Unicidad: la cédula no puede pertenecer a OTRO Runner y el correo de la
+ *   cuenta no puede pertenecer a OTRA cuenta (409 con mensaje claro).
+ * - Cuenta SIN Runner vinculado: si el admin guarda una cédula válida, la
+ *   ficha se crea y queda vinculada (mismo patrón de /api/auth/me para
+ *   atletas nuevos); sin cédula solo se actualiza la cuenta.
+ * - Sincronización segura al cambiar la cédula: las inscripciones de ESTE
+ *   Runner (vinculadas por runnerId, o filas legacy sin runnerId) que
+ *   guardaron la cédula anterior en recipientCedula/idNumber se actualizan
+ *   al valor nuevo — "Mis inscripciones" y las consultas por cédula siguen
+ *   funcionando. NUNCA se tocan filas de OTROS runners ni montos, estados
+ *   ni dorsales de ninguna inscripción.
+ * - Al cambiar el correo de la cuenta se invalidan los enlaces de
+ *   recuperación pendientes (misma higiene que el cambio de clave). La
+ *   sesión no se rompe: la cookie guarda el id del usuario, no el correo.
+ * - Nunca envía correos ni toca pagos, bancos, tasas, dorsales ni
+ *   reversibilidad de inscripciones.
  */
+
+// Campos de la ficha Runner que expone la edición (los del perfil del
+// atleta — sin datos médicos, que se gestionan desde Mi Perfil del propio
+// usuario).
+const RUNNER_FICHA_SELECT = {
+  id: true,
+  cedula: true,
+  documentType: true,
+  nombres: true,
+  apellidos: true,
+  fechaNacimiento: true,
+  genero: true,
+  email: true,
+  telefono: true,
+  estado: true,
+  ciudad: true,
+  team: true,
+  tallaFranela: true,
+  contactoEmergenciaNombre: true,
+  contactoEmergenciaTelefono: true,
+  contactoEmergenciaParentesco: true,
+} as const;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const isUniqueViolation = (err: unknown) =>
+  String(err).includes("P2002") || String(err).includes("Unique constraint");
+
+/**
+ * GET — ficha completa de la cuenta + Runner vinculado para el modal
+ * de edición del panel "Usuarios". Nunca incluye passwordHash.
+ */
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const authError = requireAuth(request);
+    if (authError) return authError;
+
+    await getDb();
+
+    const { id } = await params;
+    const user = await db.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        email: true,
+        nombre: true,
+        role: true,
+        createdAt: true,
+        runnerId: true,
+        runner: { select: RUNNER_FICHA_SELECT },
+      },
+    });
+    if (!user) {
+      return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
+    }
+
+    return NextResponse.json({ ok: true, user });
+  } catch (err) {
+    console.error("[API admin users] GET ficha error:", err);
+    return NextResponse.json(
+      { error: "Error al cargar la ficha" },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * PUT — guarda la edición del perfil del usuario/atleta.
+ */
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const authError = requireAuth(request);
+    if (authError) return authError;
+
+    await getDb();
+
+    const { id } = await params;
+    const body = await request.json().catch(() => ({}));
+
+    const user = await db.user.findUnique({
+      where: { id },
+      include: { runner: { select: { id: true, cedula: true } } },
+    });
+    if (!user) {
+      return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
+    }
+    const existingRunner = user.runner;
+
+    // Limpieza base: undefined = no enviar el campo (no tocar), "" = vaciar
+    const clean = (v: unknown, max = 160) =>
+      typeof v === "string" ? v.trim().slice(0, max) : undefined;
+
+    // ── Cuenta: correo de acceso ──
+    const accountEmailRaw = clean(body.accountEmail, 200);
+    if (!accountEmailRaw) {
+      return NextResponse.json(
+        { error: "El correo de la cuenta es obligatorio" },
+        { status: 400 }
+      );
+    }
+    const accountEmail = accountEmailRaw.toLowerCase();
+    if (!EMAIL_RE.test(accountEmail)) {
+      return NextResponse.json(
+        { error: "El correo de la cuenta no tiene un formato válido" },
+        { status: 400 }
+      );
+    }
+    if (accountEmail !== user.email) {
+      const taken = await db.user.findFirst({
+        where: { email: accountEmail, NOT: { id } },
+      });
+      if (taken) {
+        return NextResponse.json(
+          {
+            error: `El correo ${accountEmail} ya pertenece a otra cuenta registrada. No se puede asignar dos veces.`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // ── Ficha del atleta: cédula ──
+    const cedula =
+      typeof body.cedula === "string" ? normalizeCedula(body.cedula) : "";
+    const willHaveRunner = Boolean(existingRunner) || Boolean(cedula);
+
+    if (existingRunner && !cedula) {
+      return NextResponse.json(
+        { error: "La cédula es obligatoria en la ficha del atleta" },
+        { status: 400 }
+      );
+    }
+    if (cedula && cedula.length < 5) {
+      return NextResponse.json(
+        { error: "La cédula debe tener al menos 5 caracteres (ej. V12345678)" },
+        { status: 400 }
+      );
+    }
+    const cedulaChanged =
+      Boolean(existingRunner) && existingRunner!.cedula !== cedula;
+    if (cedula && (!existingRunner || cedulaChanged)) {
+      // Aviso si la cédula ya pertenece a OTRO atleta — comparación tolerante
+      // por variantes de formato ("12345678" ≈ "V12345678" ≈ "V-12.345.678").
+      const variants = cedulaVariants(cedula);
+      const taken = variants.length
+        ? await db.runner.findFirst({
+            where: {
+              OR: variants.map((v) => ({ cedula: v })),
+              ...(existingRunner ? { NOT: { id: existingRunner.id } } : {}),
+            },
+          })
+        : null;
+      if (taken) {
+        return NextResponse.json(
+          {
+            error: `La cédula ${cedula} ya pertenece a otro atleta: ${taken.nombres} ${taken.apellidos}.`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // ── Ficha del atleta: campos obligatorios ──
+    const nombres = clean(body.nombres, 80);
+    const apellidos = clean(body.apellidos, 80);
+    if (willHaveRunner) {
+      if (!nombres) {
+        return NextResponse.json(
+          { error: "El nombre del atleta es obligatorio" },
+          { status: 400 }
+        );
+      }
+      if (!apellidos) {
+        return NextResponse.json(
+          { error: "El apellido del atleta es obligatorio" },
+          { status: 400 }
+        );
+      }
+    }
+
+    const fechaRaw = clean(body.fechaNacimiento, 10);
+    let fechaNac: Date | null = null;
+    if (fechaRaw) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaRaw)) {
+        return NextResponse.json(
+          { error: "La fecha de nacimiento debe tener formato AAAA-MM-DD" },
+          { status: 400 }
+        );
+      }
+      const d = new Date(`${fechaRaw}T12:00:00.000Z`);
+      if (
+        isNaN(d.getTime()) ||
+        d.getFullYear() < 1900 ||
+        d.getTime() > Date.now()
+      ) {
+        return NextResponse.json(
+          { error: "La fecha de nacimiento no es válida" },
+          { status: 400 }
+        );
+      }
+      fechaNac = d;
+    }
+    if (willHaveRunner && !fechaNac) {
+      return NextResponse.json(
+        { error: "La fecha de nacimiento es obligatoria en la ficha del atleta" },
+        { status: 400 }
+      );
+    }
+
+    const genero = clean(body.genero, 1);
+    if (genero && genero !== "M" && genero !== "F") {
+      return NextResponse.json(
+        { error: "El género debe ser M o F" },
+        { status: 400 }
+      );
+    }
+
+    // ── Contacto y datos deportivos (opcionales) ──
+    const emailContacto = clean(body.emailContacto, 200);
+    if (emailContacto && !EMAIL_RE.test(emailContacto.toLowerCase())) {
+      return NextResponse.json(
+        { error: "El correo de contacto no tiene un formato válido" },
+        { status: 400 }
+      );
+    }
+    const telefono = clean(body.telefono, 40);
+    const tallaFranela = clean(body.tallaFranela, 8);
+    const team = clean(body.team, 120);
+    const ciudad = clean(body.ciudad, 80);
+    const emerNombre = clean(body.contactoEmergenciaNombre, 120);
+    const emerTelefono = clean(body.contactoEmergenciaTelefono, 40);
+    const emerParentesco = clean(body.contactoEmergenciaParentesco, 60);
+
+    // ── Persistencia ──
+    let runnerId = existingRunner?.id ?? null;
+    let runnerCreated = false;
+
+    if (!runnerId && cedula) {
+      // Atleta NUEVO: ficha creada y vinculada (mismo patrón de /api/auth/me)
+      const nombreParts = (user.nombre || "").trim().split(/\s+/);
+      const createData: {
+        cedula: string;
+        nombres: string;
+        apellidos: string;
+        fechaNacimiento: Date;
+        genero: string;
+        email?: string | null;
+        telefono?: string | null;
+        tallaFranela?: string | null;
+        team?: string | null;
+        ciudad?: string | null;
+        contactoEmergenciaNombre?: string | null;
+        contactoEmergenciaTelefono?: string | null;
+        contactoEmergenciaParentesco?: string | null;
+      } = {
+        cedula,
+        nombres: nombres || nombreParts[0] || "Atleta",
+        apellidos: apellidos || nombreParts.slice(1).join(" "),
+        fechaNacimiento: fechaNac!,
+        genero: genero ?? "",
+        email: emailContacto ? emailContacto : accountEmail,
+      };
+      if (telefono !== undefined) createData.telefono = telefono || null;
+      if (tallaFranela !== undefined) createData.tallaFranela = tallaFranela || null;
+      if (team !== undefined) createData.team = team || null;
+      if (ciudad !== undefined) createData.ciudad = ciudad || null;
+      if (emerNombre !== undefined) createData.contactoEmergenciaNombre = emerNombre || null;
+      if (emerTelefono !== undefined) createData.contactoEmergenciaTelefono = emerTelefono || null;
+      if (emerParentesco !== undefined) createData.contactoEmergenciaParentesco = emerParentesco || null;
+
+      try {
+        const created = await db.runner.create({ data: createData });
+        runnerId = created.id;
+        runnerCreated = true;
+      } catch (err) {
+        // P2002: otro proceso creó la ficha con esa cédula en paralelo →
+        // se rebusca por variantes y se vincula (nunca duplica atletas)
+        if (!isUniqueViolation(err)) throw err;
+        const variants = cedulaVariants(cedula);
+        const again = variants.length
+          ? await db.runner.findFirst({
+              where: { OR: variants.map((v) => ({ cedula: v })) },
+            })
+          : null;
+        if (!again) {
+          return NextResponse.json(
+            { error: "No pudimos registrar la cédula en este momento. Intenta de nuevo." },
+            { status: 500 }
+          );
+        }
+        const linked = await db.user.findFirst({
+          where: { runnerId: again.id, NOT: { id } },
+        });
+        if (linked) {
+          return NextResponse.json(
+            { error: "Esta cédula ya pertenece a otro usuario registrado." },
+            { status: 409 }
+          );
+        }
+        runnerId = again.id;
+      }
+    } else if (runnerId) {
+      // Ficha existente: se actualizan solo los campos enviados
+      const runnerData: {
+        cedula?: string;
+        nombres?: string;
+        apellidos?: string;
+        fechaNacimiento?: Date;
+        genero?: string;
+        email?: string | null;
+        telefono?: string | null;
+        tallaFranela?: string | null;
+        team?: string | null;
+        ciudad?: string | null;
+        contactoEmergenciaNombre?: string | null;
+        contactoEmergenciaTelefono?: string | null;
+        contactoEmergenciaParentesco?: string | null;
+      } = {};
+      if (cedula) runnerData.cedula = cedula;
+      if (nombres !== undefined) runnerData.nombres = nombres;
+      if (apellidos !== undefined) runnerData.apellidos = apellidos;
+      if (fechaNac) runnerData.fechaNacimiento = fechaNac;
+      if (genero !== undefined) runnerData.genero = genero;
+      if (emailContacto !== undefined) runnerData.email = emailContacto || null;
+      if (telefono !== undefined) runnerData.telefono = telefono || null;
+      if (tallaFranela !== undefined) runnerData.tallaFranela = tallaFranela || null;
+      if (team !== undefined) runnerData.team = team || null;
+      if (ciudad !== undefined) runnerData.ciudad = ciudad || null;
+      if (emerNombre !== undefined) runnerData.contactoEmergenciaNombre = emerNombre || null;
+      if (emerTelefono !== undefined) runnerData.contactoEmergenciaTelefono = emerTelefono || null;
+      if (emerParentesco !== undefined) runnerData.contactoEmergenciaParentesco = emerParentesco || null;
+
+      if (Object.keys(runnerData).length > 0) {
+        await db.runner.update({ where: { id: runnerId }, data: runnerData });
+      }
+    }
+
+    // ── Sincronización segura de la cédula en inscripciones ──
+    // Solo filas de ESTE Runner (por runnerId) o filas legacy sin Runner que
+    // guardaron la cédula anterior como texto: recipientCedula ("Para otra
+    // persona") e idNumber (legacy). Nunca filas de otros runners, nunca
+    // montos, estados ni dorsales.
+    if (existingRunner && cedula && existingRunner.cedula !== cedula) {
+      const old = existingRunner.cedula;
+      const scope = [{ runnerId: existingRunner.id }, { runnerId: null }];
+      await db.registration.updateMany({
+        where: { recipientCedula: old, OR: scope },
+        data: { recipientCedula: cedula },
+      });
+      await db.registration.updateMany({
+        where: { idNumber: old, OR: scope },
+        data: { idNumber: cedula },
+      });
+    }
+
+    // ── Cuenta: correo nuevo y/o vinculación de ficha ──
+    const userData: { email?: string; runnerId?: string } = {};
+    if (accountEmail !== user.email) userData.email = accountEmail;
+    if (runnerId && runnerId !== user.runnerId) userData.runnerId = runnerId;
+    if (Object.keys(userData).length > 0) {
+      try {
+        await db.user.update({ where: { id }, data: userData });
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          return NextResponse.json(
+            { error: "Ese correo ya pertenece a otra cuenta registrada." },
+            { status: 409 }
+          );
+        }
+        throw err;
+      }
+      if (userData.email) {
+        // Higiene: los enlaces de recuperación pendientes quedan invalidados
+        await db.passwordResetToken.updateMany({
+          where: { userId: id, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+      }
+    }
+
+    console.log(
+      `[API admin users] ficha editada por admin — user ${id} (runner ${runnerId ?? "sin ficha"}, fichaNueva=${runnerCreated}, cedulaCambio=${cedulaChanged}, emailCambio=${accountEmail !== user.email})`
+    );
+
+    const [freshUser, freshRunner] = await Promise.all([
+      db.user.findUnique({
+        where: { id },
+        select: { id: true, email: true, nombre: true, role: true, runnerId: true },
+      }),
+      runnerId
+        ? db.runner.findUnique({ where: { id: runnerId }, select: RUNNER_FICHA_SELECT })
+        : Promise.resolve(null),
+    ]);
+
+    return NextResponse.json({
+      ok: true,
+      user: freshUser,
+      runner: freshRunner,
+      runnerCreated,
+      cedulaChanged,
+      emailChanged: accountEmail !== user.email,
+    });
+  } catch (err) {
+    console.error("[API admin users] PUT error:", err);
+    return NextResponse.json(
+      { error: "Error al guardar los cambios de la ficha" },
+      { status: 500 }
+    );
+  }
+}
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
