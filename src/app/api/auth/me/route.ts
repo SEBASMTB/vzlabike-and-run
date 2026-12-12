@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, getDb } from "@/lib/db";
 import { getSessionUser, normalizeCedula } from "@/lib/user-auth";
+import { cedulaVariants } from "@/lib/cedula";
 
 // Campos seleccionables de la ficha Runner (son los del propio usuario,
 // mostrados en Mi Perfil y reutilizados para auto-completar inscripciones)
@@ -76,27 +77,105 @@ export async function PATCH(request: NextRequest) {
     }
 
     // ── Vinculación de Runner por cédula (si la cuenta aún no tiene) ──
-    if (typeof body.cedula === "string" && body.cedula.trim() && !session.runnerId) {
+    let runnerCreated = false;
+    if (
+      typeof body.cedula === "string" &&
+      body.cedula.trim() &&
+      !session.runnerId
+    ) {
       const cedula = normalizeCedula(body.cedula);
       if (cedula.length >= 5) {
-        const runner = await db.runner.findUnique({ where: { cedula } });
+        // Búsqueda TOLERANTE por variantes de formato: el histórico guarda la
+        // cédula tal como se escribió al inscribirse ("V12345678",
+        // "12345678", "V-12345678", "12.345.678"…) — el número es el mismo,
+        // solo cambia cómo quedó guardado. Comparar solo la convención
+        // canónica dejaba fichas históricas sin vincular (caso George
+        // Cardenas / Mi Perfil: "Vincula tu cédula para desplegar tu
+        // historial"). Acepta tanto 12345678 como V-12345678 o E-12345678.
+        const variants = cedulaVariants(body.cedula);
+        let runner =
+          variants.length > 0
+            ? await db.runner.findFirst({
+                where: { OR: variants.map((cedula) => ({ cedula })) },
+              })
+            : null;
         if (!runner) {
-          return NextResponse.json(
-            {
-              error:
-                "No encontramos esa cédula en nuestro histórico. Verifica el número o completa tu ficha y el organizador podrá vincularla más adelante.",
-            },
-            { status: 404 }
-          );
+          // Atleta NUEVO (sin histórico VBR): la cédula se guarda IGUAL en su
+          // perfil de atleta — queda vinculada a su cuenta para que complete
+          // su ficha e inscriba sin quedarse bloqueado con "no encontramos
+          // esa cédula". Datos semilla: nombre de la cuenta + su correo; la
+          // fecha placeholder es el mismo patrón de la inscripción rápida y
+          // se corrige en la ficha (Información Personal).
+          try {
+            const nombreParts = (session.nombre || "").trim().split(/\s+/);
+            runner = await db.runner.create({
+              data: {
+                cedula,
+                nombres: nombreParts[0] || "Atleta",
+                apellidos: nombreParts.slice(1).join(" "),
+                fechaNacimiento: new Date("1990-01-01T12:00:00.000Z"),
+                genero: "",
+                email: session.email,
+              },
+            });
+            runnerCreated = true;
+          } catch (err) {
+            // P2002: otro proceso creó el Runner con esa cédula en paralelo
+            // (índice único) → se rebusca por variantes y continúa el vínculo
+            // normal; si tampoco aparece, error honesto al cliente.
+            if (
+              !String(err).includes("P2002") &&
+              !String(err).includes("Unique constraint")
+            ) {
+              throw err;
+            }
+            runner = await db.runner.findFirst({
+              where: { OR: variants.map((cedula) => ({ cedula })) },
+            });
+            if (!runner) {
+              return NextResponse.json(
+                {
+                  error:
+                    "No pudimos registrar la cédula en este momento. Intenta de nuevo.",
+                },
+                { status: 500 }
+              );
+            }
+          }
         }
         const taken = await db.user.findFirst({
           where: { runnerId: runner.id, NOT: { id: session.id } },
         });
         if (taken) {
           return NextResponse.json(
-            { error: "Esta cédula ya está vinculada a otra cuenta" },
+            {
+              error:
+                "Esta cédula ya pertenece a otro usuario registrado. Si es tuya, inicia sesión con esa cuenta o escríbenos por WhatsApp para revisar el caso.",
+            },
             { status: 409 }
           );
+        }
+        // Normalizar AL GUARDAR: si el Runner histórico quedó con otro formato
+        // ("V-12345678", "12.345.678"…), su cédula se reescribe a la
+        // convención canónica SIEMPRE que ningún otro Runner tenga ya la
+        // forma canónica (gemelo del histórico con formatos mezclados). Las
+        // inscripciones apuntan por id, así que el cambio no rompe vínculos,
+        // y las búsquedas exactas futuras (auto-completado del wizard, upsert
+        // por cédula) pasan a encontrarlo sin depender de variantes.
+        if (runner.cedula !== cedula) {
+          try {
+            const canonTaken = await db.runner.findUnique({
+              where: { cedula },
+            });
+            if (!canonTaken || canonTaken.id === runner.id) {
+              await db.runner.update({
+                where: { id: runner.id },
+                data: { cedula },
+              });
+            }
+          } catch {
+            // La normalización es una mejora: nunca bloquea la vinculación
+          }
         }
         await db.user.update({
           where: { id: session.id },
@@ -180,7 +259,15 @@ export async function PATCH(request: NextRequest) {
       select: { id: true, email: true, nombre: true, role: true, runnerId: true },
     });
 
-    return NextResponse.json({ ok: true, user, runner, linked: Boolean(runner) });
+    return NextResponse.json({
+      ok: true,
+      user,
+      runner,
+      linked: Boolean(runner),
+      // true = el atleta NO tenía histórico y su ficha se CREÓ ahora con la
+      // cédula guardada: la UI puede avisarle que complete su ficha.
+      runnerCreated,
+    });
   } catch (err) {
     console.error("[auth/me PATCH]", err);
     return NextResponse.json(

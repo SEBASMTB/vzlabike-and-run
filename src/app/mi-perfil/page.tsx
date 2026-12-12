@@ -362,9 +362,11 @@ function VinculacionBanner({ onLinked }: { onLinked: () => void }) {
             Vincula tu cédula para desplegar tu historial
           </h3>
           <p className="text-white/60 text-xs mt-1">
-            Si ya participaste en eventos VBR, tu ficha está en nuestro histórico.
-            Ingresa tu cédula y vincularemos tus inscripciones, dorsales y datos
-            personales al instante.
+            Si ya participaste en eventos VBR, ingresa tu cédula y vincularemos
+            tus inscripciones, dorsales y datos personales al instante. Si es
+            tu primera vez, tu cédula queda guardada igualmente para completar
+            tu ficha e inscribirte sin bloqueos. Acepta V-12345678,
+            E-12345678 o 12345678 (con o sin puntos).
           </p>
           {error && (
             <p className="text-red-400 text-xs mt-2 flex items-center gap-1.5">
