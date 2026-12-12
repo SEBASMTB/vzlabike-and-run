@@ -46,6 +46,23 @@ export function sortCategoriesByLotPriority<T extends LotCategoryLike>(
   return [...cats].sort((a, b) => bibLotPriority(a) - bibLotPriority(b));
 }
 
+/**
+ * Palabras clave de MODALIDAD de un nombre ("CAMINATA 5K" → ["CAMINATA"],
+ * "10K SILLA RUEDAS" → ["SILLA", "RUEDAS"], "CARRERA 10K" → ["CARRERA"]):
+ * segmentos de letras (3+, con acentos) sin números ni unidades de distancia.
+ *
+ * Puente para inscripciones de una PESTAÑA VACÍA (el organizador no dejó
+ * ninguna categoría en ella): la fila de su modalidad puede vivir en OTRA
+ * pestaña ("15 - 99 CAMINATA", "15 - 99 SILLA") y se encuentra comparando
+ * estas palabras clave — nunca por edad/género, que no definen modalidad.
+ */
+export function modalityTokens(name: string | null | undefined): string[] {
+  return (name || "")
+    .toUpperCase()
+    .split(/[^A-ZÁÉÍÓÚÜÑ]+/)
+    .filter((t) => t.length >= 3 && !/\d/.test(t));
+}
+
 export interface OrderedLot<T extends LotCategoryLike> {
   cat: T; // referencia al objeto original (mismo orden de memoria)
   start: number;

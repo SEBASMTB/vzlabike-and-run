@@ -6,6 +6,7 @@ import {
 import {
   computeOrderedLotRanges,
   sortCategoriesByLotPriority,
+  modalityTokens,
   RESERVA_PRESENCIAL,
 } from "@/lib/bib-lots";
 import { calculateAge } from "@/lib/categories";
@@ -94,6 +95,35 @@ interface ResolvableCategory {
 }
 
 /**
+ * Mejor fila de un pool para el corredor: encaje por edad/género (género
+ * exacto primero y rango de edad más estrecho, igual que la auto-asignación
+ * del formulario); sin encaje, la primera del orden canónico
+ * (Élite → Juvenil → menor edad). Jamás lanza.
+ */
+function pickForPool(
+  pool: ResolvableCategory[],
+  age: number,
+  runnerGender: string
+): ResolvableCategory | null {
+  if (pool.length === 0) return null;
+  const fits = pool.filter((c) => {
+    const min = c.minAge == null ? 0 : c.minAge;
+    const max = c.maxAge == null || c.maxAge >= 999 ? 999 : c.maxAge;
+    return age >= min && age <= max && genderMatches(c.gender, runnerGender);
+  });
+  if (fits.length === 0) {
+    return sortCategoriesByLotPriority(pool)[0] || null;
+  }
+  const exact = fits.filter(
+    (c) => (c.gender || "").trim().toUpperCase() === runnerGender
+  );
+  return [...(exact.length > 0 ? exact : fits)].sort(
+    (a, b) =>
+      (a.maxAge ?? 999) - (a.minAge ?? 0) - ((b.maxAge ?? 999) - (b.minAge ?? 0))
+  )[0];
+}
+
+/**
  * Resuelve la categoría REAL de una inscripción guardada SIN categoryId
  * (categoryId null). Ocurre con categorías sintéticas del formulario —
  * pestaña de Caminata 5K / 10K Silla de Ruedas sin fila para ese corredor,
@@ -116,12 +146,19 @@ interface ResolvableCategory {
  *      filtrar por edad/género (categoría especial Mixto / Silla / Caminata
  *      con su lote configurado: la fila ES la correcta aunque el rango no
  *      contenga al corredor) — solo filas Discapacidad para quien declaró
- *      discapacidad, y viceversa.
+ *      discapacidad, y viceversa;
+ *   6. PESTAÑA VACÍA (cero filas propias y cero generales — el organizador
+ *      no dejó categorías en la pestaña por la que se inscribió, ej.
+ *      "CAMINATA 5K"): PUENTE POR MODALIDAD — la fila del evento cuyas
+ *      palabras clave casan con el snapshot ("CAMINATA 5K" → "15 - 99
+ *      CAMINATA"; "10K SILLA RUEDAS" → "15 - 99 SILLA") aunque viva en otra
+ *      pestaña: es la excepción deliberada que CRUZA pestañas para dar el
+ *      lote de SU modalidad; sin fila puente, la mejor del evento entero.
  * Fuera de SU pestaña (pool de generales) quien declaró discapacidad no cae
  * en una categoría normal (y una fila Discapacidad de SU pestaña es válida
  * también sin casilla: es la categoría de esa modalidad).
  */
-function resolveMissingCategory(
+export function resolveMissingCategory(
   reg: {
     category: string;
     distanceId: string | null;
@@ -177,26 +214,10 @@ function resolveMissingCategory(
         ? discRows
         : normRows;
     if (eligible.length === 0) continue;
-    const base = eligible;
-    const fits = base.filter((c) => {
-      const min = c.minAge == null ? 0 : c.minAge;
-      const max = c.maxAge == null || c.maxAge >= 999 ? 999 : c.maxAge;
-      return age >= min && age <= max && genderMatches(c.gender, runnerGender);
-    });
-    if (fits.length > 0) {
-      const exact = fits.filter(
-        (c) => (c.gender || "").trim().toUpperCase() === runnerGender
-      );
-      // Preferir género exacto y el rango de edad más estrecho (igual que
-      // la auto-asignación del formulario)
-      return [...(exact.length > 0 ? exact : fits)].sort(
-        (a, b) =>
-          (a.maxAge ?? 999) - (a.minAge ?? 0) - ((b.maxAge ?? 999) - (b.minAge ?? 0))
-      )[0];
-    }
-    // 3) Primera del orden canónico del pool (Élite → Juvenil → menor edad)
-    const first = sortCategoriesByLotPriority(base)[0];
-    if (first) return first;
+    // 2/3) Encaje por edad/género (género exacto, rango más estrecho) o
+    //      primera del orden canónico del pool (Élite → Juvenil → menor edad)
+    const picked = pickForPool(eligible, age, runnerGender);
+    if (picked) return picked;
   }
   // 4) La fila con el NOMBRE EXACTO guardado en la inscripción en todo el
   //    evento (filas movidas de pestaña o renombradas tras inscribirse):
@@ -211,6 +232,37 @@ function resolveMissingCategory(
         (c.isDiscapacidad === true) === reg.discapacidad
     );
     if (byNameGlobal) return byNameGlobal;
+  }
+  // 6) PESTAÑA VACÍA: su pestaña no tiene NI filas propias NI generales que
+  //    heredar (cero categorías en la pestaña por la que se inscribió — ej.
+  //    CAMINATA 5K / 10K Silla de Ruedas sin configurar) y el snapshot (la
+  //    etiqueta de la pestaña, categoría sintética del wizard) no casó con
+  //    ninguna fila. La aprobación JAMÁS se queda sin dorsal teniendo lotes
+  //    configurados: puente por MODALIDAD (fila del evento con las palabras
+  //    clave del snapshot — "CAMINATA 5K" → "15 - 99 CAMINATA") y, si no hay
+  //    fila puente, la mejor del evento entero. Aislamiento Discapacidad
+  //    intacto: quien la declaró solo matchea filas Discapacidad.
+  const ownTabEmpty =
+    !!reg.distanceId && tabRows.length === 0 && generalRows.length === 0;
+  if (ownTabEmpty) {
+    const isolated = eventCategories.filter(
+      (c) => (c.isDiscapacidad === true) === reg.discapacidad
+    );
+    if (isolated.length > 0) {
+      const tokens = modalityTokens(reg.category);
+      const bridged =
+        tokens.length > 0
+          ? isolated.filter((c) =>
+              modalityTokens(c.name).some((t) => tokens.includes(t))
+            )
+          : [];
+      const picked = pickForPool(
+        bridged.length > 0 ? bridged : isolated,
+        age,
+        runnerGender
+      );
+      if (picked) return picked;
+    }
   }
   return null;
 }

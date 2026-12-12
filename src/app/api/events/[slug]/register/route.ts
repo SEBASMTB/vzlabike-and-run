@@ -7,7 +7,7 @@ import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { computeTakenByDistance } from "@/lib/distances";
-import { sortCategoriesByLotPriority } from "@/lib/bib-lots";
+import { sortCategoriesByLotPriority, modalityTokens } from "@/lib/bib-lots";
 import { computeRegistrationAmounts } from "@/lib/bcv";
 import {
   DISCAPACIDAD_CATEGORY_NAME,
@@ -496,6 +496,35 @@ export async function POST(
             if (picked) {
               categoryId = picked.id;
               categoryName = picked.name;
+            } else {
+              // Pestaña VACÍA (cero filas propias y cero generales que
+              // heredar): puente por MODALIDAD — la fila del evento cuyas
+              // palabras clave casan con el snapshot ("CAMINATA 5K" →
+              // "15 - 99 CAMINATA"; "10K SILLA RUEDAS" → "15 - 99 SILLA"),
+              // aunque viva en otra pestaña, para que la inscripción nazca
+              // enlazada a la categoría de SU modalidad y su lote Desde–Hasta
+              // (la aprobación jamás queda "pendiente por asignación"). El
+              // snapshot del corredor NO se toca; si no hay fila puente queda
+              // categoryId null y la aprobación lo re-resuelve.
+              try {
+                const eventRows = await db.category.findMany({
+                  where: { eventId: event.id },
+                });
+                const isolated = eventRows.filter((c) => !c.isDiscapacidad);
+                const tokens = modalityTokens(categoryName);
+                const bridged =
+                  tokens.length > 0
+                    ? isolated.filter((c) =>
+                        modalityTokens(c.name).some((t) => tokens.includes(t))
+                      )
+                    : [];
+                const bridgedPick = sortCategoriesByLotPriority(
+                  bridged.length > 0 ? bridged : isolated
+                )[0];
+                if (bridgedPick) categoryId = bridgedPick.id;
+              } catch {
+                // categoryId null: la aprobación lo re-resuelve
+              }
             }
           }
         }
