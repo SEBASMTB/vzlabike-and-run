@@ -628,6 +628,13 @@ export function RegistrationWizard({
   const [lookupInfo, setLookupInfo] = useState<{ nombre: string } | null>(null);
   const lookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLookupCedula = useRef<string>("");
+  // Ronda de lookup vigente: cada búsqueda lanzada incrementa el contador y
+  // SOLO la última ronda puede escribir en el formulario. Al cambiar de
+  // modalidad o al borrar la cédula se incrementa SIN lanzar búsqueda, lo
+  // que invalida cualquier respuesta en vuelo de la persona anterior — así
+  // los datos del usuario logueado nunca reaparecen sobre «Para otra
+  // persona» ni se cruzan fichas tras un cambio rápido de modalidad.
+  const lookupSeq = useRef(0);
 
   // ── Modalidad DUPLA (2 integrantes que compiten juntos) ──
   // Con dupla activa: el integrante 2 se valida igual que el principal
@@ -638,6 +645,8 @@ export function RegistrationWizard({
   const [partnerLookupInfo, setPartnerLookupInfo] = useState<{ nombre: string } | null>(null);
   const partnerLookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPartnerLookupCedula = useRef<string>("");
+  // Ronda de lookup vigente del INTEGRANTE 2 (misma regla que lookupSeq)
+  const partnerLookupSeq = useRef(0);
 
   const [bcvRates, setBcvRates] = useState<{
     USD: number | null;
@@ -663,10 +672,12 @@ export function RegistrationWizard({
   // los datos guardados (los del atleta vinculado a esa cuenta) y SOLO
   // ENTONCES se despliegan los datos personales y se calcula la edad.
   // Nada se rellena antes: cero datos precargados en pantalla.
+  // Excepción: al REGRESAR a «Para mí» desde «Para otra persona» (o desde
+  // la dupla) los datos del usuario logueado se recargan automáticamente
+  // desde su ficha de sesión — el titular vuelve a ser el propio atleta.
   // (La sesión SÍ participa en la validación de identidad: con "Para mí"
   // el documento escrito debe coincidir con el de la ficha vinculada —
   // ver sessionIdentityDoc en la sección de Validation.)
-  void sessionRunner; // usado por sessionIdentityDoc (guard de identidad)
 
   // Cuentas de destino de pago configuradas por el organizador (Paso 3)
   const paymentAccounts = useMemo<PaymentAccount[]>(
@@ -732,11 +743,33 @@ export function RegistrationWizard({
     // 10K Silla de ruedas…): el participante cambia, la pestaña NO — si se
     // limpiara distanceId, la auto-selección devolvería al corredor a la
     // primera pestaña (Carrera 10K) y pisaría su elección.
-    setFormData((d) => ({
-      ...EMPTY_FORM,
-      registrationType: val,
-      distanceId: d.distanceId,
-    }));
+    //
+    // Además se cancela CUALQUIER búsqueda en vuelo (timer pendiente y
+    // respuesta ya enviada): sin esto, la respuesta tardía del lookup de la
+    // persona anterior rellenaba sus datos SOBRE el formulario ya limpio —
+    // el bug de los datos del usuario logueado que reaparecían al marcar
+    // «Para otra persona».
+    if (lookupTimer.current) clearTimeout(lookupTimer.current);
+    if (partnerLookupTimer.current) clearTimeout(partnerLookupTimer.current);
+    lookupSeq.current += 1;
+    partnerLookupSeq.current += 1;
+    if (val === "self" && sessionRunner) {
+      // Regreso a «Para mí»: recarga los datos del usuario logueado —
+      // cédula, nombres, contacto y resto de la ficha de su sesión.
+      setFormData((d) => ({
+        ...EMPTY_FORM,
+        registrationType: "self",
+        distanceId: d.distanceId,
+        cedula: sessionRunner.cedula || "",
+        ...runnerLookupToForm(sessionRunner),
+      }));
+    } else {
+      setFormData((d) => ({
+        ...EMPTY_FORM,
+        registrationType: val,
+        distanceId: d.distanceId,
+      }));
+    }
     setErrors({});
     setLookupInfo(null);
     setDuplaMode(false);
@@ -753,6 +786,9 @@ export function RegistrationWizard({
     const trimmed = value.trim();
     const digits = trimmed.replace(/\D/g, "");
     if (digits.length < 4) {
+      // Cédula borrada/incompleta: invalida cualquier búsqueda en vuelo para
+      // que una respuesta tardía no rellene datos de la persona anterior.
+      lookupSeq.current += 1;
       setLookupInfo(null);
       return;
     }
@@ -774,10 +810,12 @@ export function RegistrationWizard({
       const key = trimmed.toUpperCase();
       if (key === lastLookupCedula.current) return;
       lastLookupCedula.current = key;
+      const seq = ++lookupSeq.current; // esta ronda solo es válida si sigue siendo la última
       try {
         const res = await fetch(
           `/api/runners/lookup?cedula=${encodeURIComponent(trimmed)}`
         );
+        if (seq !== lookupSeq.current) return; // llegó tarde: ya cambió la modalidad/cédula
         if (!res.ok) return;
         const data = await res.json();
         if (data?.found && data.runner) {
@@ -787,6 +825,23 @@ export function RegistrationWizard({
           });
         } else {
           setLookupInfo(null);
+          // «Para otra persona» + cédula SIN datos guardados: limpiar todos
+          // los campos personales para llenarlos desde cero, conservando
+          // SOLO el documento escrito (y su tipo) y la pestaña/categoría
+          // elegida — nunca quedan restos de la persona anterior ni del
+          // usuario logueado.
+          setFormData((d) =>
+            d.registrationType === "other"
+              ? {
+                  ...EMPTY_FORM,
+                  registrationType: d.registrationType,
+                  documentType: d.documentType,
+                  cedula: d.cedula,
+                  distanceId: d.distanceId,
+                  categoryId: d.categoryId,
+                }
+              : d
+          );
         }
       } catch {
         // La búsqueda es una mejora: si falla continúa el flujo manual
@@ -804,6 +859,8 @@ export function RegistrationWizard({
     const trimmed = value.trim();
     const digits = trimmed.replace(/\D/g, "");
     if (digits.length < 4) {
+      // Cédula borrada/incompleta: invalida cualquier búsqueda en vuelo.
+      partnerLookupSeq.current += 1;
       setPartnerLookupInfo(null);
       return;
     }
@@ -824,10 +881,12 @@ export function RegistrationWizard({
       const key = trimmed.toUpperCase();
       if (key === lastPartnerLookupCedula.current) return;
       lastPartnerLookupCedula.current = key;
+      const seq = ++partnerLookupSeq.current; // solo la última ronda escribe
       try {
         const res = await fetch(
           `/api/runners/lookup?cedula=${encodeURIComponent(trimmed)}`
         );
+        if (seq !== partnerLookupSeq.current) return; // respuesta tardía de otra ronda
         if (!res.ok) return;
         const data = await res.json();
         if (data?.found && data.runner) {
@@ -848,6 +907,10 @@ export function RegistrationWizard({
   const handleDuplaModeChange = (value: boolean) => {
     setDuplaMode(value);
     if (!value) {
+      // Salida de dupla: cancela también la búsqueda del integrante 2 para
+      // que su respuesta tardía no rellene campos ya limpiados.
+      if (partnerLookupTimer.current) clearTimeout(partnerLookupTimer.current);
+      partnerLookupSeq.current += 1;
       setFormData((d) => ({
         ...d,
         partnerCedula: "",
