@@ -14,6 +14,7 @@ import {
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
+import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
 import { computeTakenByDistance } from "@/lib/distances";
 import { computeRegistrationAmounts } from "@/lib/bcv";
 
@@ -104,15 +105,26 @@ function validateMember(m: DuplaMember): { error: string } | { dob: Date } {
   return { dob: dobParsed };
 }
 
-/** Upsert del Runner por cédula (mismo criterio que /register) */
+/** Normaliza el tipo de documento de un integrante (CEDULA/EXTRANJERO/PASAPORTE/OTRO) */
+function docTypeFor(m: DuplaMember): string {
+  const raw = String(
+    (m as { documentType?: string }).documentType || ""
+  ).toUpperCase();
+  return raw === "PASAPORTE"
+    ? "PASAPORTE"
+    : raw === "EXTRANJERO"
+      ? "EXTRANJERO"
+      : raw === "OTRO"
+        ? "OTRO"
+        : "CEDULA";
+}
+
+/** Upsert del Runner por cédula (mismo criterio que /register): documento
+ * canónico con letra del tipo elegido y búsqueda tolerante por variantes */
 async function upsertRunner(m: DuplaMember, dob: Date): Promise<string | null> {
   try {
-    const cedulaNorm = (m.idNumber || "").toUpperCase().trim();
-    const docType =
-      String((m as { documentType?: string }).documentType || "").toUpperCase() ===
-      "PASAPORTE"
-        ? "PASAPORTE"
-        : "CEDULA";
+    const docType = docTypeFor(m);
+    const cedulaNorm = finalizeDocument(docType, m.idNumber || "");
     const payload = {
       cedula: cedulaNorm,
       documentType: docType,
@@ -124,7 +136,12 @@ async function upsertRunner(m: DuplaMember, dob: Date): Promise<string | null> {
       telefono: String(m.phone).trim(),
       tallaFranela: m.shirtSize ? String(m.shirtSize) : null,
     };
-    const existing = await db.runner.findUnique({ where: { cedula: cedulaNorm } });
+    const runnerVariants = cedulaVariants(cedulaNorm);
+    const existing = runnerVariants.length
+      ? await db.runner.findFirst({
+          where: { OR: runnerVariants.map((v) => ({ cedula: v })) },
+        })
+      : null;
     if (existing) {
       await db.runner.update({
         where: { id: existing.id },
@@ -602,16 +619,8 @@ export async function POST(
           ? String(paymentBank || "").trim()
           : "",
     };
-    const docType1 =
-      String((member as { documentType?: string }).documentType || "").toUpperCase() ===
-      "PASAPORTE"
-        ? "PASAPORTE"
-        : "CEDULA";
-    const docType2 =
-      String((partner as { documentType?: string }).documentType || "").toUpperCase() ===
-      "PASAPORTE"
-        ? "PASAPORTE"
-        : "CEDULA";
+    const docType1 = docTypeFor(member);
+    const docType2 = docTypeFor(partner);
 
     let registrationA;
     let registrationB;

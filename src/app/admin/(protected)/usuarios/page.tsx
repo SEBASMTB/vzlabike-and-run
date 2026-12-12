@@ -15,7 +15,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { TALLAS_FRANELA, PARENTESCOS } from "@/lib/venezuela-data";
+import { TALLAS_FRANELA, PARENTESCOS, PAISES_RESIDENCIA, CODIGOS_TELEFONO, CODIGO_DEFAULT, codigoParaPais, splitTelefono, joinTelefono, TIPOS_DOCUMENTO, placeholderDocumento } from "@/lib/venezuela-data";
+import { inferDocumentType } from "@/lib/cedula";
 
 /**
  * Panel: Usuarios (cuentas de la comunidad)
@@ -44,13 +45,16 @@ interface UserRow {
 
 interface EditForm {
   accountEmail: string;
+  documentType: string; // CEDULA (V) | EXTRANJERO (E) | PASAPORTE (P) | OTRO
   cedula: string;
   nombres: string;
   apellidos: string;
   fechaNacimiento: string; // YYYY-MM-DD
   genero: string; // "M" | "F" | ""
   emailContacto: string;
-  telefono: string;
+  pais: string;
+  phoneCode: string; // "" = Otro código
+  telefono: string; // COMPLETO con prefijo internacional
   tallaFranela: string;
   team: string;
   ciudad: string;
@@ -61,12 +65,15 @@ interface EditForm {
 
 const EMPTY_EDIT_FORM: EditForm = {
   accountEmail: "",
+  documentType: "CEDULA",
   cedula: "",
   nombres: "",
   apellidos: "",
   fechaNacimiento: "",
   genero: "",
   emailContacto: "",
+  pais: "Venezuela",
+  phoneCode: CODIGO_DEFAULT,
   telefono: "",
   tallaFranela: "",
   team: "",
@@ -221,14 +228,25 @@ export default function UsuariosPage() {
           : data?.user?.email || u.email;
       setEditTitle(titulo);
       setNoRunner(!data?.user?.runnerId);
+      const telSplit = splitTelefono(r?.telefono || "", "");
+      const docGuardado = r?.documentType || "";
       setForm({
         accountEmail: data?.user?.email || u.email,
+        documentType:
+          docGuardado === "CEDULA" ||
+          docGuardado === "EXTRANJERO" ||
+          docGuardado === "PASAPORTE" ||
+          docGuardado === "OTRO"
+            ? docGuardado
+            : inferDocumentType(r?.cedula || ""),
         cedula: r?.cedula || "",
         nombres: r?.nombres || "",
         apellidos: r?.apellidos || "",
         fechaNacimiento: isoToFecha(r?.fechaNacimiento),
         genero: r?.genero || "",
         emailContacto: r?.email || "",
+        pais: r?.pais || "Venezuela",
+        phoneCode: telSplit.codigo || codigoParaPais(r?.pais || "Venezuela"),
         telefono: r?.telefono || "",
         tallaFranela: r?.tallaFranela || "",
         team: r?.team || "",
@@ -562,15 +580,28 @@ export default function UsuariosPage() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="edit-cedula">Cédula / Pasaporte</Label>
+                    <Label htmlFor="edit-doctype">Tipo de documento</Label>
+                    <select
+                      id="edit-doctype"
+                      className={SELECT_CLS}
+                      value={form.documentType}
+                      onChange={(e) => setField("documentType", e.target.value)}
+                    >
+                      {TIPOS_DOCUMENTO.map((t) => (
+                        <option key={t.value} value={t.value}>{t.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-cedula">Número de documento</Label>
                     <Input
                       id="edit-cedula"
-                      placeholder="V12345678"
+                      placeholder={placeholderDocumento(form.documentType)}
                       value={form.cedula}
                       onChange={(e) => setField("cedula", e.target.value)}
                     />
                     <p className="text-[11px] text-muted-foreground">
-                      Se normaliza al guardar (sin puntos, espacios ni guiones).
+                      Se normaliza y se le aplica la letra del tipo al guardar.
                     </p>
                   </div>
                   <div className="space-y-1.5">
@@ -595,14 +626,64 @@ export default function UsuariosPage() {
                       <option value="F">Femenino (F)</option>
                     </select>
                   </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="edit-telefono">Teléfono / WhatsApp</Label>
+                    <div className="flex gap-2">
+                      <select
+                        aria-label="Código internacional"
+                        className={`${SELECT_CLS} w-[170px] shrink-0`}
+                        value={form.phoneCode || "__otro__"}
+                        onChange={(e) => {
+                          const cod = e.target.value === "__otro__" ? "" : e.target.value;
+                          const numero = splitTelefono(form.telefono, form.phoneCode).numero;
+                          setField("phoneCode", cod);
+                          setField("telefono", joinTelefono(cod, numero));
+                        }}
+                      >
+                        {CODIGOS_TELEFONO.map((c) => (
+                          <option key={c.label} value={c.codigo || "__otro__"}>{c.label}</option>
+                        ))}
+                      </select>
+                      <Input
+                        id="edit-telefono"
+                        placeholder="412-1234567"
+                        value={splitTelefono(form.telefono, form.phoneCode).numero}
+                        onChange={(e) =>
+                          setField(
+                            "telefono",
+                            joinTelefono(form.phoneCode, e.target.value)
+                          )
+                        }
+                      />
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Se guarda completo con su prefijo internacional: {""}
+                      {joinTelefono(form.phoneCode, splitTelefono(form.telefono, form.phoneCode).numero) || "+58 412-1234567"}.
+                    </p>
+                  </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="edit-telefono">Teléfono</Label>
-                    <Input
-                      id="edit-telefono"
-                      placeholder="0414-1234567"
-                      value={form.telefono}
-                      onChange={(e) => setField("telefono", e.target.value)}
-                    />
+                    <Label htmlFor="edit-pais">País</Label>
+                    <select
+                      id="edit-pais"
+                      className={SELECT_CLS}
+                      value={form.pais || "Venezuela"}
+                      onChange={(e) => {
+                        setField("pais", e.target.value);
+                        const nuevoCodigo = codigoParaPais(e.target.value);
+                        setField("phoneCode", nuevoCodigo);
+                        setField(
+                          "telefono",
+                          joinTelefono(
+                            nuevoCodigo,
+                            splitTelefono(form.telefono, form.phoneCode).numero
+                          )
+                        );
+                      }}
+                    >
+                      {PAISES_RESIDENCIA.map((p) => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
+                    </select>
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="edit-email-contacto">Correo de contacto</Label>

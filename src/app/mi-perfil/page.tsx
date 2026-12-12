@@ -27,7 +27,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ESTADOS_VENEZUELA, TALLAS_FRANELA, PARENTESCOS } from "@/lib/venezuela-data";
+import {
+  ESTADOS_VENEZUELA,
+  TALLAS_FRANELA,
+  PARENTESCOS,
+  PAISES_RESIDENCIA,
+  CODIGOS_TELEFONO,
+  CODIGO_DEFAULT,
+  codigoParaPais,
+  splitTelefono,
+  joinTelefono,
+  TIPOS_DOCUMENTO,
+  placeholderDocumento,
+} from "@/lib/venezuela-data";
+import { finalizeDocument, inferDocumentType } from "@/lib/cedula";
 import {
   Loader2,
   User,
@@ -66,6 +79,8 @@ interface SessionUser {
 interface RunnerProfile {
   id: string;
   cedula: string;
+  documentType?: string | null;
+  pais?: string | null;
   nombres: string;
   apellidos: string;
   fechaNacimiento: string;
@@ -302,7 +317,7 @@ export default function MiPerfilPage() {
                 <VinculacionBanner onLinked={loadSession} />
               )}
               {section === "personal" && (
-                <PersonalSection runner={runner} onSaved={loadSession} />
+                <PersonalSection runner={runner} user={user} onSaved={loadSession} />
               )}
               {section === "medica" && (
                 <MedicalSection runner={runner} onSaved={loadSession} />
@@ -434,9 +449,11 @@ function FichaCard({
 
 function PersonalSection({
   runner,
+  user,
   onSaved,
 }: {
   runner: RunnerProfile | null;
+  user: SessionUser | null;
   onSaved: () => void;
 }) {
   const [nombres, setNombres] = useState(runner?.nombres || "");
@@ -445,6 +462,28 @@ function PersonalSection({
     fechaToInput(runner?.fechaNacimiento || null)
   );
   const [genero, setGenero] = useState(runner?.genero || "");
+  // Documento editable: tipo (V/E/P/Otro) + número (se normaliza al guardar)
+  const [docType, setDocType] = useState(() => {
+    const t = runner?.documentType || "";
+    if (
+      t === "CEDULA" ||
+      t === "EXTRANJERO" ||
+      t === "PASAPORTE" ||
+      t === "OTRO"
+    ) {
+      return t;
+    }
+    return inferDocumentType(runner?.cedula);
+  });
+  const [documento, setDocumento] = useState(runner?.cedula || "");
+  // Correo de la CUENTA (acceso) — editable con unicidad validada en servidor
+  // (se llena con useEffect cuando el correo de la sesión llega del padre)
+  const [emailCuenta, setEmailCuenta] = useState<string>("");
+  const [pais, setPais] = useState(runner?.pais || "Venezuela");
+  const [phoneCode, setPhoneCode] = useState(() => {
+    const parts = splitTelefono(runner?.telefono || "", "");
+    return parts.codigo || codigoParaPais(runner?.pais || "Venezuela");
+  });
   const [telefono, setTelefono] = useState(runner?.telefono || "");
   const [estado, setEstado] = useState(runner?.estado || "");
   const [ciudad, setCiudad] = useState(runner?.ciudad || "");
@@ -455,11 +494,19 @@ function PersonalSection({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
 
+  // El correo de la sesión llega del padre (GET /api/auth/me): se refleja en
+  // el campo editable la primera vez que aparece
+  useEffect(() => {
+    setEmailCuenta((prev) => prev || user?.email || "");
+  }, [user?.email]);
+
   const guardar = async () => {
     setError("");
     setSaved(false);
     setSaving(true);
     try {
+      // Teléfono guardado COMPLETO con su prefijo internacional
+      const telParts = splitTelefono(telefono, phoneCode);
       const res = await fetch("/api/auth/me", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -468,7 +515,12 @@ function PersonalSection({
           apellidos,
           fechaNacimiento,
           genero,
-          telefono,
+          documentType: docType,
+          // Documento canónico: letra del tipo si escribió solo dígitos
+          cedula: finalizeDocument(docType, documento),
+          email: emailCuenta.trim(),
+          pais,
+          telefono: joinTelefono(telParts.codigo, telParts.numero),
           estado,
           ciudad,
           team,
@@ -497,31 +549,40 @@ function PersonalSection({
       icon={User}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {/* Cédula (solo lectura) */}
+        {/* Tipo de documento (V/E/P/Otro) */}
         <div className="space-y-1.5">
           <Label className="text-white/70 text-sm flex items-center gap-1.5">
-            <Hash className="size-3.5" /> Cédula
+            <Hash className="size-3.5" /> Tipo de documento
           </Label>
-          <div className="flex items-center h-10 px-3 rounded-md bg-black/40 border border-white/10 text-white/80 text-sm">
-            {runner ? (
-              <span className="flex items-center gap-2">
-                {runner.cedula}
-                <BadgeCheck className="size-4 text-emerald-400" />
-              </span>
-            ) : (
-              <span className="text-white/35">
-                Vincula tu cédula desde el aviso de arriba
-              </span>
-            )}
-          </div>
+          <Select value={docType} onValueChange={setDocType}>
+            <SelectTrigger className="bg-black/40 border-white/15 text-white">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="bg-zinc-900 border-white/15">
+              {TIPOS_DOCUMENTO.map((t) => (
+                <SelectItem key={t.value} value={t.value}>
+                  {t.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
-        {/* Email de la cuenta (solo lectura) */}
+        {/* Número de documento — editable y normalizado al guardar */}
         <div className="space-y-1.5">
-          <Label className="text-white/70 text-sm">Correo de la cuenta</Label>
-          <div className="flex items-center h-10 px-3 rounded-md bg-black/40 border border-white/10 text-white/80 text-sm truncate">
-            <SessionEmail />
-          </div>
+          <Label className="text-white/70 text-sm flex items-center gap-1.5">
+            <Hash className="size-3.5" /> Número de documento
+          </Label>
+          <Input
+            value={documento}
+            onChange={(e) => setDocumento(e.target.value)}
+            placeholder={placeholderDocumento(docType)}
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+          />
+          <p className="text-white/35 text-[11px]">
+            Se normaliza al guardar (sin puntos ni espacios). No puede coincidir
+            con el documento de otro atleta registrado.
+          </p>
         </div>
 
         <div className="space-y-1.5">
@@ -565,16 +626,87 @@ function PersonalSection({
             </SelectContent>
           </Select>
         </div>
-        <div className="space-y-1.5">
-          <Label className="text-white/70 text-sm">Teléfono / WhatsApp</Label>
-          <Input
-            value={telefono}
-            onChange={(e) => setTelefono(e.target.value)}
-            placeholder="0412-1234567"
-            inputMode="tel"
-            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
-          />
+        {/* Teléfono / WhatsApp con prefijo internacional — fila completa */}
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label className="text-white/70 text-sm flex items-center gap-1.5">
+            <Phone className="size-3.5" /> Teléfono / WhatsApp
+          </Label>
+          <div className="flex gap-2">
+            <Select
+              value={phoneCode || "__otro__"}
+              onValueChange={(v) => {
+                const cod = v === "__otro__" ? "" : v;
+                setPhoneCode(cod);
+                const numero = splitTelefono(telefono, phoneCode).numero;
+                setTelefono(joinTelefono(cod, numero));
+              }}
+            >
+              <SelectTrigger
+                className="w-[170px] shrink-0 bg-black/40 border-white/15 text-white"
+                aria-label="Código internacional"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="bg-zinc-900 border-white/15 max-h-64">
+                {CODIGOS_TELEFONO.map((c) => (
+                  <SelectItem
+                    key={c.label}
+                    value={c.codigo || "__otro__"}
+                  >
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              value={splitTelefono(telefono, phoneCode).numero}
+              onChange={(e) =>
+                setTelefono(joinTelefono(phoneCode, e.target.value))
+              }
+              placeholder="412-1234567"
+              inputMode="tel"
+              className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            />
+          </div>
+          {phoneCode === "" && (
+            <p className="text-white/35 text-[11px]">
+              Escribe el número completo con su código (+XX XXX…)
+            </p>
+          )}
+          <p className="text-white/35 text-[11px]">
+            Se guarda con su prefijo internacional: {""}
+            {joinTelefono(phoneCode, splitTelefono(telefono, phoneCode).numero) || "+58 412-1234567"}.
+          </p>
         </div>
+        {/* País — ajusta automáticamente el código internacional del teléfono */}
+        <div className="space-y-1.5">
+          <Label className="text-white/70 text-sm flex items-center gap-1.5">
+            <MapPin className="size-3.5" /> País
+          </Label>
+          <Select
+            value={pais || "Venezuela"}
+            onValueChange={(v) => {
+              setPais(v);
+              const nuevoCodigo = codigoParaPais(v);
+              setPhoneCode(nuevoCodigo);
+              setTelefono(
+                joinTelefono(nuevoCodigo, splitTelefono(telefono, phoneCode).numero)
+              );
+            }}
+          >
+            <SelectTrigger className="bg-black/40 border-white/15 text-white">
+              <SelectValue placeholder="Selecciona un país" />
+            </SelectTrigger>
+            <SelectContent className="bg-zinc-900 border-white/15 max-h-64">
+              {PAISES_RESIDENCIA.map((p) => (
+                <SelectItem key={p} value={p}>
+                  {p}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
         <div className="space-y-1.5">
           <Label className="text-white/70 text-sm flex items-center gap-1.5">
             <MapPin className="size-3.5" /> Estado
@@ -629,6 +761,22 @@ function PersonalSection({
             </SelectContent>
           </Select>
         </div>
+
+        {/* Correo de la CUENTA (acceso) — editable con unicidad en servidor */}
+        <div className="space-y-1.5">
+          <Label className="text-white/70 text-sm">Correo de la cuenta</Label>
+          <Input
+            type="email"
+            value={emailCuenta}
+            onChange={(e) => setEmailCuenta(e.target.value)}
+            placeholder="correo@ejemplo.com"
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+          />
+          <p className="text-white/35 text-[11px]">
+            Iniciarás sesión con este correo. No puede coincidir con el de otra
+            cuenta registrada.
+          </p>
+        </div>
       </div>
 
       {error && (
@@ -660,18 +808,6 @@ function PersonalSection({
       </div>
     </FichaCard>
   );
-}
-
-/** Lee el email de la cuenta desde /api/auth/me (cacheado en window) */
-function SessionEmail() {
-  const [email, setEmail] = useState<string>("");
-  useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setEmail(d?.user?.email || ""))
-      .catch(() => {});
-  }, []);
-  return <span className="truncate">{email || "—"}</span>;
 }
 
 // ============================================================

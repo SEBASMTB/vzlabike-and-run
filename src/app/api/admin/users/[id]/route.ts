@@ -1,9 +1,13 @@
 import { db, getDb } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { hashPassword, normalizeCedula } from "@/lib/user-auth";
+import { hashPassword } from "@/lib/user-auth";
 import { generateTemporaryPassword } from "@/lib/password-reset";
-import { cedulaVariants } from "@/lib/cedula";
+import {
+  cedulaVariants,
+  finalizeDocument,
+  inferDocumentType,
+} from "@/lib/cedula";
 
 /**
  * API: /api/admin/users/[id]  (solo admin)
@@ -58,6 +62,7 @@ const RUNNER_FICHA_SELECT = {
   genero: true,
   email: true,
   telefono: true,
+  pais: true,
   estado: true,
   ciudad: true,
   team: true,
@@ -171,9 +176,28 @@ export async function PUT(
       }
     }
 
-    // ── Ficha del atleta: cédula ──
+    // ── Ficha del atleta: tipo de documento y cédula ──
+    const docTypeReq =
+      typeof body.documentType === "string"
+        ? body.documentType.trim().toUpperCase()
+        : "";
+    const docTypeValido = [
+      "CEDULA",
+      "EXTRANJERO",
+      "PASAPORTE",
+      "OTRO",
+    ].includes(docTypeReq)
+      ? docTypeReq
+      : "";
+    // Documento canónico: normaliza y aplica la letra del tipo elegido si el
+    // admin escribió solo dígitos ("12345678" + V → "V12345678")
     const cedula =
-      typeof body.cedula === "string" ? normalizeCedula(body.cedula) : "";
+      typeof body.cedula === "string"
+        ? finalizeDocument(
+            docTypeValido || inferDocumentType(body.cedula),
+            body.cedula
+          )
+        : "";
     const willHaveRunner = Boolean(existingRunner) || Boolean(cedula);
 
     if (existingRunner && !cedula) {
@@ -282,6 +306,7 @@ export async function PUT(
     const emerNombre = clean(body.contactoEmergenciaNombre, 120);
     const emerTelefono = clean(body.contactoEmergenciaTelefono, 40);
     const emerParentesco = clean(body.contactoEmergenciaParentesco, 60);
+    const paisReq = clean(body.pais, 60);
 
     // ── Persistencia ──
     let runnerId = existingRunner?.id ?? null;
@@ -292,6 +317,8 @@ export async function PUT(
       const nombreParts = (user.nombre || "").trim().split(/\s+/);
       const createData: {
         cedula: string;
+        documentType: string;
+        pais?: string;
         nombres: string;
         apellidos: string;
         fechaNacimiento: Date;
@@ -306,6 +333,8 @@ export async function PUT(
         contactoEmergenciaParentesco?: string | null;
       } = {
         cedula,
+        documentType: docTypeValido || "CEDULA",
+        pais: paisReq || "Venezuela",
         nombres: nombres || nombreParts[0] || "Atleta",
         apellidos: apellidos || nombreParts.slice(1).join(" "),
         fechaNacimiento: fechaNac!,
@@ -355,6 +384,8 @@ export async function PUT(
       // Ficha existente: se actualizan solo los campos enviados
       const runnerData: {
         cedula?: string;
+        documentType?: string;
+        pais?: string;
         nombres?: string;
         apellidos?: string;
         fechaNacimiento?: Date;
@@ -369,6 +400,8 @@ export async function PUT(
         contactoEmergenciaParentesco?: string | null;
       } = {};
       if (cedula) runnerData.cedula = cedula;
+      if (docTypeValido) runnerData.documentType = docTypeValido;
+      if (paisReq !== undefined) runnerData.pais = paisReq || "Venezuela";
       if (nombres !== undefined) runnerData.nombres = nombres;
       if (apellidos !== undefined) runnerData.apellidos = apellidos;
       if (fechaNac) runnerData.fechaNacimiento = fechaNac;

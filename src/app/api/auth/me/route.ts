@@ -9,13 +9,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, getDb } from "@/lib/db";
 import { getSessionUser, normalizeCedula } from "@/lib/user-auth";
-import { cedulaVariants } from "@/lib/cedula";
+import { cedulaVariants, finalizeDocument, inferDocumentType } from "@/lib/cedula";
 
 // Campos seleccionables de la ficha Runner (son los del propio usuario,
 // mostrados en Mi Perfil y reutilizados para auto-completar inscripciones)
 const RUNNER_SELECT = {
   id: true,
   cedula: true,
+  documentType: true,
   nombres: true,
   apellidos: true,
   fechaNacimiento: true,
@@ -78,6 +79,19 @@ export async function PATCH(request: NextRequest) {
 
     // ── Vinculación de Runner por cédula (si la cuenta aún no tiene) ──
     let runnerCreated = false;
+    // Tipo de documento elegido (V/E/P/Otro) para el documento que se guarda
+    const docTypeReq =
+      typeof body.documentType === "string"
+        ? body.documentType.trim().toUpperCase()
+        : "";
+    const docTypeValido = [
+      "CEDULA",
+      "EXTRANJERO",
+      "PASAPORTE",
+      "OTRO",
+    ].includes(docTypeReq)
+      ? docTypeReq
+      : "";
     if (
       typeof body.cedula === "string" &&
       body.cedula.trim() &&
@@ -110,7 +124,10 @@ export async function PATCH(request: NextRequest) {
             const nombreParts = (session.nombre || "").trim().split(/\s+/);
             runner = await db.runner.create({
               data: {
-                cedula,
+                // Documento canónico con la letra del tipo elegido si el
+                // usuario escribió solo dígitos ("12345678" → "V12345678")
+                cedula: finalizeDocument(docTypeValido || "CEDULA", body.cedula),
+                documentType: docTypeValido || "CEDULA",
                 nombres: nombreParts[0] || "Atleta",
                 apellidos: nombreParts.slice(1).join(" "),
                 fechaNacimiento: new Date("1990-01-01T12:00:00.000Z"),
@@ -185,6 +202,109 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
+    // ── Correo de la cuenta (acceso) — editable con unicidad ──
+    // La sesión NO se rompe (la cookie guarda el id del usuario, no el
+    // correo) y se invalidan los enlaces de recuperación pendientes.
+    if (typeof body.email === "string" && body.email.trim()) {
+      const emailReq = body.email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailReq)) {
+        return NextResponse.json(
+          { error: "El correo no tiene un formato válido" },
+          { status: 400 }
+        );
+      }
+      if (emailReq !== session.email) {
+        const taken = await db.user.findFirst({
+          where: { email: emailReq, NOT: { id: session.id } },
+        });
+        if (taken) {
+          return NextResponse.json(
+            { error: "Ese correo ya pertenece a otra cuenta registrada." },
+            { status: 409 }
+          );
+        }
+        await db.user.update({
+          where: { id: session.id },
+          data: { email: emailReq },
+        });
+        await db.passwordResetToken.updateMany({
+          where: { userId: session.id, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+        session.email = emailReq; // respuesta fresca sin releer
+      }
+    }
+
+    // ── Edición del documento del atleta ya vinculado ──
+    // Unicidad tolerante por variantes + sincronización de inscripciones
+    // (mismo criterio que la ficha editable del panel admin): si el atleta
+    // cambia su cédula, sus inscripciones que la guardaron como texto
+    // (recipientCedula/idNumber) se actualizan para que "Mis inscripciones"
+    // y las búsquedas por cédula sigan funcionando.
+    if (
+      session.runnerId &&
+      typeof body.cedula === "string" &&
+      body.cedula.trim()
+    ) {
+      const runnerActual = await db.runner.findUnique({
+        where: { id: session.runnerId },
+        select: { id: true, cedula: true },
+      });
+      if (runnerActual) {
+        const cedulaFinal = finalizeDocument(
+          docTypeValido || inferDocumentType(body.cedula),
+          body.cedula
+        );
+        // Si lo escrito es la MISMA cédula en otro formato (variante), no es
+        // un cambio: no se toca nada (evita bloquear por gemelos históricos
+        // guardados con puntuación o sin letra)
+        const mismaVariante = cedulaVariants(body.cedula).includes(
+          runnerActual.cedula
+        );
+        if (cedulaFinal && !mismaVariante) {
+          if (cedulaFinal.length < 5) {
+            return NextResponse.json(
+              { error: "El documento debe tener al menos 5 caracteres" },
+              { status: 400 }
+            );
+          }
+          const variants = cedulaVariants(cedulaFinal);
+          const taken = variants.length
+            ? await db.runner.findFirst({
+                where: {
+                  OR: variants.map((v) => ({ cedula: v })),
+                  NOT: { id: runnerActual.id },
+                },
+              })
+            : null;
+          if (taken) {
+            return NextResponse.json(
+              {
+                error: `El documento ${cedulaFinal} ya pertenece a otro atleta registrado (${taken.nombres} ${taken.apellidos}).`,
+              },
+              { status: 409 }
+            );
+          }
+          await db.runner.update({
+            where: { id: runnerActual.id },
+            data: { cedula: cedulaFinal },
+          });
+          const scope = [
+            { runnerId: runnerActual.id },
+            { runnerId: null },
+          ];
+          await db.registration.updateMany({
+            where: { recipientCedula: runnerActual.cedula, OR: scope },
+            data: { recipientCedula: cedulaFinal },
+          });
+          await db.registration.updateMany({
+            where: { idNumber: runnerActual.cedula, OR: scope },
+            data: { idNumber: cedulaFinal },
+          });
+        }
+      }
+    }
+
     // ── Nombre a mostrar de la cuenta ──
     if (typeof body.nombre === "string" && body.nombre.trim()) {
       await db.user.update({
@@ -213,6 +333,7 @@ export async function PATCH(request: NextRequest) {
     const contactoEmergenciaParentesco = clean(body.contactoEmergenciaParentesco, 60);
     const genero = clean(body.genero, 1);
     const fechaNacimiento = clean(body.fechaNacimiento, 10);
+    const paisReq = clean(body.pais, 60);
 
     if (nombres) runnerData.nombres = nombres;
     if (apellidos) runnerData.apellidos = apellidos;
@@ -232,6 +353,9 @@ export async function PATCH(request: NextRequest) {
     if (contactoEmergenciaParentesco !== undefined)
       runnerData.contactoEmergenciaParentesco = contactoEmergenciaParentesco;
     if (genero === "M" || genero === "F") runnerData.genero = genero;
+    // Tipo de documento y país: se actualizan si el front los envió
+    if (docTypeValido) runnerData.documentType = docTypeValido;
+    if (paisReq) runnerData.pais = paisReq;
     if (fechaNacimiento && /^\d{4}-\d{2}-\d{2}$/.test(fechaNacimiento)) {
       // Prisma espera un Date real para el campo DateTime; mediodía UTC para
       // evitar corrimientos de zona horaria al guardar.

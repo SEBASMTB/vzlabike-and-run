@@ -6,6 +6,7 @@ import { calculateAge, parseEventCategories, validateMTBCategory, validateGeneri
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
+import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
 import { computeTakenByDistance } from "@/lib/distances";
 import { sortCategoriesByLotPriority, modalityTokens } from "@/lib/bib-lots";
 import { computeRegistrationAmounts } from "@/lib/bcv";
@@ -317,10 +318,18 @@ export async function POST(
       }
     }
 
-    // Check duplicate idNumber (cédula) for the same event
-    const existingReg = await db.registration.findFirst({
-      where: { eventId: event.id, idNumber: (idNumber || "").toUpperCase() },
-    });
+    // Check duplicate idNumber (cédula) for the same event — comparación
+    // tolerante por variantes de formato ("12345678" ≈ "V12345678" ≈
+    // "V-12.345.678" son la misma persona)
+    const idVariants = cedulaVariants(idNumber || "");
+    const existingReg = idVariants.length
+      ? await db.registration.findFirst({
+          where: {
+            eventId: event.id,
+            OR: idVariants.map((v) => ({ idNumber: v })),
+          },
+        })
+      : null;
     if (existingReg) {
       return NextResponse.json(
         { error: "Ya existe una inscripción con esta cédula de identidad para este evento" },
@@ -554,14 +563,23 @@ export async function POST(
 
     // ── Upsert del Runner por cédula (BD real de atletas) ──
     // El atleta queda registrado una sola vez; en inscripciones futuras se
-    // actualizan sus datos de contacto sin duplicar el perfil.
+    // actualizan sus datos de contacto sin duplicar el perfil. La cédula se
+    // guarda CANÓNICA: normalizeCedula + letra del tipo elegido si el usuario
+    // escribió solo dígitos ("12345678" + V → "V12345678") — y la búsqueda
+    // del atleta existente es tolerante por variantes de formato para nunca
+    // duplicar fichas históricas guardadas sin letra.
     let runnerId: string | null = null;
+    // Tipo de documento canónico para el Runner Y el snapshot de la Registration
+    const docTypeNorm =
+      String(documentType || "").toUpperCase() === "PASAPORTE"
+        ? "PASAPORTE"
+        : String(documentType || "").toUpperCase() === "EXTRANJERO"
+          ? "EXTRANJERO"
+          : String(documentType || "").toUpperCase() === "OTRO"
+            ? "OTRO"
+            : "CEDULA";
     try {
-      const cedulaNorm = (idNumber || "").toUpperCase().trim();
-      const docTypeNorm =
-        String(documentType || "").toUpperCase() === "PASAPORTE"
-          ? "PASAPORTE"
-          : "CEDULA";
+      const cedulaNorm = finalizeDocument(docTypeNorm, idNumber || "");
       const runnerPayload = {
         cedula: cedulaNorm,
         documentType: docTypeNorm,
@@ -586,9 +604,12 @@ export async function POST(
           ? String(emergRelation)
           : null,
       };
-      const existingRunner = await db.runner.findUnique({
-        where: { cedula: cedulaNorm },
-      });
+      const runnerVariants = cedulaVariants(cedulaNorm);
+      const existingRunner = runnerVariants.length
+        ? await db.runner.findFirst({
+            where: { OR: runnerVariants.map((v) => ({ cedula: v })) },
+          })
+        : null;
       if (existingRunner) {
         await db.runner.update({
           where: { id: existingRunner.id },
@@ -692,11 +713,9 @@ export async function POST(
         // Snapshot geográfico y de emergencia del wizard
         estado: estado || "",
         ciudad: ciudad || "",
-        // Documento y país (snapshot al inscribirse)
-        documentType:
-          String(documentType || "").toUpperCase() === "PASAPORTE"
-            ? "PASAPORTE"
-            : "CEDULA",
+        // Documento y país (snapshot al inscribirse) — mismos valores del
+        // selector (CEDULA/EXTRANJERO/PASAPORTE/OTRO) normalizados
+        documentType: docTypeNorm,
         pais: pais ? String(pais).trim() : "Venezuela",
         emergName: emergencyContact || "",
         emergPhone: emergencyPhone || "",

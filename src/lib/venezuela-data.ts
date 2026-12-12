@@ -131,6 +131,150 @@ export const CLUB_OPCIONES_ESPECIALES = [
 ] as const;
 
 // ============================================================
+// Países de residencia (misma lista en el wizard de inscripción,
+// Mi Perfil y la ficha editable del admin)
+// ============================================================
+
+export const PAISES_RESIDENCIA: string[] = [
+  "Venezuela", "Argentina", "Aruba", "Bahamas", "Barbados", "Belice",
+  "Bolivia", "Brasil", "Canadá", "Chile", "China", "Colombia",
+  "Corea del Sur", "Costa Rica", "Cuba", "Curaçao", "Dominica",
+  "Ecuador", "El Salvador", "España", "Estados Unidos", "Filipinas",
+  "Francia", "Granada", "Grecia", "Guatemala", "Guyana", "Haití",
+  "Honduras", "India", "Irlanda", "Italia", "Jamaica", "Japón",
+  "México", "Nicaragua", "Nueva Zelanda", "Panamá", "Paraguay",
+  "Perú", "Polonia", "Portugal", "Puerto Rico", "Reino Unido",
+  "República Dominicana", "Rusia", "San Cristóbal y Nieves", "San Vicente y las Granadinas",
+  "Santa Lucía", "Sint Maarten", "Surinam", "Trinidad y Tobago", "Turquía",
+  "Uruguay", "Otro país",
+];
+
+/** País → código telefónico internacional (para auto-seleccionar el código) */
+export const CODIGO_DEFAULT = "+58";
+
+const CODIGO_POR_PAIS: Record<string, string> = {
+  "Venezuela": "+58", "Colombia": "+57", "Estados Unidos": "+1",
+  "Canadá": "+1", "España": "+34", "Chile": "+56", "Argentina": "+54",
+  "Perú": "+51", "Ecuador": "+593", "Panamá": "+507", "México": "+52",
+  "Brasil": "+55", "Bolivia": "+591", "Uruguay": "+598", "Paraguay": "+595",
+  "Costa Rica": "+506", "Guatemala": "+502", "El Salvador": "+503",
+  "Honduras": "+504", "Nicaragua": "+505", "Cuba": "+53", "Haití": "+509",
+  "República Dominicana": "+1", "Puerto Rico": "+1", "Jamaica": "+1",
+  "Trinidad y Tobago": "+1", "Barbados": "+1", "Bahamas": "+1",
+  "Aruba": "+297", "Curaçao": "+599", "Sint Maarten": "+1",
+  "Francia": "+33", "Reino Unido": "+44", "Italia": "+39",
+  "Alemania": "+49", "Portugal": "+351", "Irlanda": "+353",
+  "Grecia": "+30", "Polonia": "+48", "Rusia": "+7", "Turquía": "+90",
+  "India": "+91", "China": "+86", "Japón": "+81", "Filipinas": "+63",
+  "Nueva Zelanda": "+64", "Corea del Sur": "+82", "Guyana": "+592",
+  "Surinam": "+597", "Belice": "+501",
+};
+
+export function codigoParaPais(pais: string | null | undefined): string {
+  if (!pais) return CODIGO_DEFAULT;
+  if (pais === "Otro país") return ""; // el usuario escribe el "+código" a mano
+  return CODIGO_POR_PAIS[pais] || CODIGO_DEFAULT;
+}
+
+/**
+ * Selector de código internacional del teléfono: códigos únicos ordenados por
+ * uso en la comunidad VBR (Venezuela primero). "" = Otro código (el usuario
+ * escribe el número completo con su "+código" a mano).
+ */
+export const CODIGOS_TELEFONO: { codigo: string; label: string }[] = [
+  { codigo: "+58", label: "+58 Venezuela" },
+  { codigo: "+57", label: "+57 Colombia" },
+  { codigo: "+1", label: "+1 EE. UU. / Canadá / Caribe" },
+  { codigo: "+34", label: "+34 España" },
+  { codigo: "+56", label: "+56 Chile" },
+  { codigo: "+54", label: "+54 Argentina" },
+  { codigo: "+51", label: "+51 Perú" },
+  { codigo: "+593", label: "+593 Ecuador" },
+  { codigo: "+507", label: "+507 Panamá" },
+  { codigo: "+52", label: "+52 México" },
+  { codigo: "+55", label: "+55 Brasil" },
+  { codigo: "+591", label: "+591 Bolivia" },
+  { codigo: "+598", label: "+598 Uruguay" },
+  { codigo: "+595", label: "+595 Paraguay" },
+  { codigo: "+506", label: "+506 Costa Rica" },
+  { codigo: "+502", label: "+502 Guatemala" },
+  { codigo: "+503", label: "+503 El Salvador" },
+  { codigo: "+504", label: "+504 Honduras" },
+  { codigo: "+505", label: "+505 Nicaragua" },
+  { codigo: "+509", label: "+509 Haití" },
+  { codigo: "+53", label: "+53 Cuba" },
+  { codigo: "+297", label: "+297 Aruba" },
+  { codigo: "+599", label: "+599 Curaçao" },
+  { codigo: "+44", label: "+44 Reino Unido" },
+  { codigo: "+33", label: "+33 Francia" },
+  { codigo: "+39", label: "+39 Italia" },
+  { codigo: "+49", label: "+49 Alemania" },
+  { codigo: "+351", label: "+351 Portugal" },
+  { codigo: "+91", label: "+91 India" },
+  { codigo: "+86", label: "+86 China" },
+  { codigo: "+81", label: "+81 Japón" },
+  { codigo: "+90", label: "+90 Turquía" },
+  { codigo: "", label: "Otro código" },
+];
+
+/**
+ * Divide un teléfono guardado en { codigo, numero }: si trae prefijo
+ * internacional ("+58 412-1234567") lo extrae; si no, usa el código indicado
+ * (default Venezuela). El numero queda listo para el input.
+ */
+export function splitTelefono(
+  tel: string | null | undefined,
+  fallbackCodigo: string = CODIGO_DEFAULT
+): { codigo: string; numero: string } {
+  const raw = (tel || "").trim();
+  if (!raw) return { codigo: fallbackCodigo, numero: "" };
+  const m = raw.match(/^\+(\d{1,4})\s*(.+)$/);
+  if (m) return { codigo: `+${m[1]}`, numero: m[2].trim() };
+  if (raw.startsWith("+")) return { codigo: "", numero: raw };
+  return { codigo: fallbackCodigo, numero: raw };
+}
+
+/**
+ * Une código + número en el teléfono completo que se guarda en BD:
+ * "+58 412-1234567". Sin número → "". Si el número ya trae "+", se respeta
+ * tal cual (código "Otro" escrito a mano).
+ */
+export function joinTelefono(codigo: string, numero: string): string {
+  const num = (numero || "").trim();
+  if (!num) return "";
+  if (num.startsWith("+")) return num;
+  const cod = (codigo || "").trim();
+  return cod ? `${cod} ${num}` : num;
+}
+
+// ============================================================
+// Tipos de documento de identidad (selector V/E/P/Otro)
+// ============================================================
+
+export interface TipoDocumento {
+  /** Valor que se guarda en documentType (Runner/Registration) */
+  value: "CEDULA" | "EXTRANJERO" | "PASAPORTE" | "OTRO";
+  label: string;
+  /** Letra que se antepone al número si el usuario escribe solo dígitos */
+  letra: string;
+}
+
+export const TIPOS_DOCUMENTO: TipoDocumento[] = [
+  { value: "CEDULA", label: "V Venezolano", letra: "V" },
+  { value: "EXTRANJERO", label: "E Extranjero", letra: "E" },
+  { value: "PASAPORTE", label: "P Pasaporte", letra: "P" },
+  { value: "OTRO", label: "Otro", letra: "" },
+];
+
+/** Placeholder del número de documento según el tipo elegido */
+export function placeholderDocumento(tipo: string): string {
+  if (tipo === "PASAPORTE") return "Ej. AB123456";
+  if (tipo === "EXTRANJERO") return "E-12345678";
+  if (tipo === "OTRO") return "Número de documento";
+  return "V-12345678";
+}
+
+// ============================================================
 // Tallas de franela
 // ============================================================
 

@@ -42,8 +42,17 @@ import {
   CLUB_OPCIONES_ESPECIALES,
   TALLAS_FRANELA,
   METODOS_PAGO,
+  PAISES_RESIDENCIA,
+  CODIGOS_TELEFONO,
+  CODIGO_DEFAULT,
+  codigoParaPais,
+  splitTelefono,
+  joinTelefono,
+  TIPOS_DOCUMENTO,
+  placeholderDocumento,
   type MetodoPago,
 } from "@/lib/venezuela-data";
+import { finalizeDocument, inferDocumentType } from "@/lib/cedula";
 import {
   accountLabel,
   accountLines,
@@ -187,13 +196,17 @@ interface RunnerProfile {
 
 interface RegFormData {
   registrationType: "self" | "other";
-  // Tipo de documento del titular: "CEDULA" | "PASAPORTE"
+  // Tipo de documento del titular: "CEDULA" (V) | "EXTRANJERO" (E) |
+  // "PASAPORTE" (P) | "OTRO"
   documentType: string;
   cedula: string;
   nombres: string;
   apellidos: string;
   fechaNacimiento: string;
   email: string;
+  // Teléfono COMPLETO con prefijo internacional ("+58 412-1234567") —
+  // phoneCode es el código elegido en el selector ("" = Otro código)
+  phoneCode: string;
   telefono: string;
   genero: string;
   // Ubicación internacional: país + estado/provincia + ciudad
@@ -280,11 +293,7 @@ const PAYMENT_ICONS: Record<string, LucideIcon> = {
   binance: Coins,
 };
 
-/** Tipos de documento de identidad aceptados */
-const DOC_TYPES = [
-  { value: "CEDULA", label: "Cédula" },
-  { value: "PASAPORTE", label: "Pasaporte" },
-];
+/** Tipos de documento de identidad aceptados (V/E/P/Otro — lib compartida) */
 
 // ── Validación de identidad (modalidad "Para mí" con sesión iniciada) ──
 // El documento escrito debe coincidir con el de la ficha vinculada a la
@@ -385,20 +394,9 @@ const BANCOS_USA: string[] = [
 /**
  * Países del selector de residencia (Venezuela primero; incluye toda América,
  * el Caribe y los principales países de Europa, Asia, África y Oceanía).
+ * La lista vive en @/lib/venezuela-data (PAISES_RESIDENCIA) para que Mi
+ * Perfil y la ficha del admin usen EXACTAMENTE la misma.
  */
-const PAISES: string[] = [
-  "Venezuela", "Argentina", "Aruba", "Bahamas", "Barbados", "Belice",
-  "Bolivia", "Brasil", "Canadá", "Chile", "China", "Colombia",
-  "Corea del Sur", "Costa Rica", "Cuba", "Curaçao", "Dominica",
-  "Ecuador", "El Salvador", "España", "Estados Unidos", "Filipinas",
-  "Francia", "Granada", "Grecia", "Guatemala", "Guyana", "Haití",
-  "Honduras", "India", "Irlanda", "Italia", "Jamaica", "Japón",
-  "México", "Nicaragua", "Nueva Zelanda", "Panamá", "Paraguay",
-  "Perú", "Polonia", "Portugal", "Puerto Rico", "Reino Unido",
-  "República Dominicana", "Rusia", "San Cristóbal y Nieves", "San Vicente y las Granadinas",
-  "Santa Lucía", "Sint Maarten", "Surinam", "Trinidad y Tobago", "Turquía",
-  "Uruguay", "Otro país",
-];
 
 const EMPTY_FORM: RegFormData = {
   registrationType: "self",
@@ -408,6 +406,7 @@ const EMPTY_FORM: RegFormData = {
   apellidos: "",
   fechaNacimiento: "",
   email: "",
+  phoneCode: CODIGO_DEFAULT,
   telefono: "",
   genero: "",
   pais: "Venezuela",
@@ -555,15 +554,23 @@ function mapClubToForm(team: string): { club: string; clubOtro: string } {
 /** Perfil guardado del atleta → campos del formulario (editable siempre) */
 function runnerLookupToForm(runner: RunnerProfile): Partial<RegFormData> {
   const clubMap = mapClubToForm(runner.team || "");
+  // Código telefónico: si el teléfono guardado trae prefijo "+" se extrae;
+  // si no, se deriva del país guardado del atleta
+  const telSplit = splitTelefono(runner.telefono, "");
   return {
     nombres: runner.nombres || "",
     apellidos: runner.apellidos || "",
-    // Tipo de documento y país guardados del perfil (default CEDULA/Venezuela)
-    documentType: runner.documentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
+    // Tipo de documento: PASAPORTE guardado manda; el resto se infiere de la
+    // letra de la cédula (V→CEDULA, E→EXTRANJERO, otra letra→OTRO)
+    documentType:
+      runner.documentType === "PASAPORTE"
+        ? "PASAPORTE"
+        : inferDocumentType(runner.cedula),
     pais: runner.pais || "Venezuela",
     fechaNacimiento: isoToInputDate(runner.fechaNacimiento || ""),
     email: runner.email || "",
     telefono: runner.telefono || "",
+    phoneCode: telSplit.codigo || codigoParaPais(runner.pais),
     genero:
       runner.genero === "F" ? "F" : runner.genero === "M" ? "M" : "",
     estado: ESTADOS_VENEZUELA.some((e) => e.nombre === runner.estado)
@@ -595,7 +602,9 @@ function runnerLookupToPartnerForm(
     partnerNombres: runner.nombres || "",
     partnerApellidos: runner.apellidos || "",
     partnerDocumentType:
-      runner.documentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
+      runner.documentType === "PASAPORTE"
+        ? "PASAPORTE"
+        : inferDocumentType(runner.cedula),
     partnerFechaNacimiento: isoToInputDate(runner.fechaNacimiento || ""),
     partnerEmail: runner.email || "",
     partnerTelefono: runner.telefono || "",
@@ -1387,7 +1396,10 @@ export function RegistrationWizard({
       if (!formData.email.trim()) newErrors.email = "Correo requerido";
       else if (!emailRegex.test(formData.email)) newErrors.email = "Correo inválido";
       if (!formData.telefono.trim()) newErrors.telefono = "Teléfono requerido";
-      else if (digitsOnly(formData.telefono).length < 7)
+      else if (
+        digitsOnly(splitTelefono(formData.telefono, formData.phoneCode).numero)
+          .length < 7
+      )
         newErrors.telefono = "Mínimo 7 dígitos";
       if (!formData.pais) newErrors.pais = "Selecciona un país";
       if (!formData.estado) newErrors.estado = "Estado requerido";
@@ -1557,26 +1569,39 @@ export function RegistrationWizard({
         finalTeam = "Independiente";
       }
 
+      // ── Documento y teléfono FINALES que se guardan en BD ──
+      // El documento canónico aplica la letra del tipo elegido cuando el
+      // usuario escribió solo dígitos ("12345678" + V → "V12345678").
+      // El teléfono se guarda COMPLETO con su prefijo internacional
+      // ("+58 412-1234567") para WhatsApp y contacto internacional.
+      const idNumberFinal = finalizeDocument(formData.documentType, formData.cedula);
+      const partnerIdNumberFinal = finalizeDocument(
+        formData.partnerDocumentType,
+        formData.partnerCedula
+      );
+      const telParts = splitTelefono(formData.telefono, formData.phoneCode);
+      const telefonoFinal = joinTelefono(telParts.codigo, telParts.numero);
+
       const payload = duplaMode
         ? {
             // ── DUPLA: dos integrantes, UN pago compartido, categoría única ──
             member: {
               firstName: formData.nombres.trim(),
               lastName: formData.apellidos.trim(),
-              idNumber: formData.cedula.trim(),
-              documentType: formData.documentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
+              idNumber: idNumberFinal,
+              documentType: formData.documentType,
               gender: formData.genero,
               dateOfBirth: dobStr,
               email: formData.email.trim(),
-              phone: formData.telefono.trim(),
+              phone: telefonoFinal,
               shirtSize: showGarmentSection ? formData.shirtSize : "",
               jerseySize: event.includesJersey ? formData.jerseySize : "",
             },
             partner: {
               firstName: formData.partnerNombres.trim(),
               lastName: formData.partnerApellidos.trim(),
-              idNumber: formData.partnerCedula.trim(),
-              documentType: formData.partnerDocumentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
+              idNumber: partnerIdNumberFinal,
+              documentType: formData.partnerDocumentType,
               gender: formData.partnerGenero,
               dateOfBirth: (() => {
                 const d = parseAnyDate(formData.partnerFechaNacimiento);
@@ -1607,9 +1632,9 @@ export function RegistrationWizard({
             firstName: formData.nombres.trim(),
             lastName: formData.apellidos.trim(),
             email: formData.email.trim(),
-            phone: formData.telefono.trim(),
-            idNumber: formData.cedula.trim(),
-            documentType: formData.documentType === "PASAPORTE" ? "PASAPORTE" : "CEDULA",
+            phone: telefonoFinal,
+            idNumber: idNumberFinal,
+            documentType: formData.documentType,
             gender: formData.genero,
             dateOfBirth: dobStr,
             shirtSize: showGarmentSection ? formData.shirtSize : "",
@@ -1733,7 +1758,7 @@ export function RegistrationWizard({
           ? formData.paymentBank.trim()
           : "",
         email: formData.email.trim(),
-        telefono: formData.telefono.trim(),
+        telefono: telefonoFinal,
         fechaNacimiento: dobStr,
         edad: calculatedAge,
         genero: formData.genero,
@@ -2764,7 +2789,7 @@ function renderStep1({
           <RequiredMark />
         </Label>
         <div className="grid grid-cols-2 gap-2">
-          {DOC_TYPES.map((t) => (
+          {TIPOS_DOCUMENTO.map((t) => (
             <button
               key={t.value}
               type="button"
@@ -2786,18 +2811,16 @@ function renderStep1({
           <Hash className="size-3.5" />{" "}
           {formData.documentType === "PASAPORTE"
             ? "Número de pasaporte"
-            : "Cédula de identidad"}
+            : formData.documentType === "OTRO"
+              ? "Número de documento"
+              : "Cédula de identidad"}
           <RequiredMark />
         </Label>
         <Input
           id="cedula"
           value={formData.cedula}
           onChange={(e) => handleCedulaChange(e.target.value)}
-          placeholder={
-            formData.documentType === "PASAPORTE"
-              ? "Ej. AB123456"
-              : "V-12345678"
-          }
+          placeholder={placeholderDocumento(formData.documentType)}
           autoComplete="off"
           aria-invalid={!!errors.cedula}
         />
@@ -2948,16 +2971,59 @@ function renderStep1({
 
         <div>
           <Label htmlFor="telefono" className="mb-1.5 block">
-            <Phone className="size-3.5" /> Teléfono
+            <Phone className="size-3.5" /> Teléfono / WhatsApp
             <RequiredMark />
           </Label>
-          <Input
-            id="telefono"
-            value={formData.telefono}
-            onChange={(e) => update("telefono", e.target.value)}
-            placeholder="0412-1234567"
-            aria-invalid={!!errors.telefono}
-          />
+          <div className="flex gap-2">
+            <Select
+              value={formData.phoneCode || "__otro__"}
+              onValueChange={(v) => {
+                const cod = v === "__otro__" ? "" : v;
+                update("phoneCode", cod);
+                const numero = splitTelefono(
+                  formData.telefono,
+                  formData.phoneCode
+                ).numero;
+                update("telefono", joinTelefono(cod, numero));
+              }}
+            >
+              <SelectTrigger
+                className="w-[150px] shrink-0"
+                aria-label="Código internacional"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="max-h-72 overflow-y-auto">
+                {CODIGOS_TELEFONO.map((c) => (
+                  <SelectItem
+                    key={c.label}
+                    value={c.codigo || "__otro__"}
+                  >
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              id="telefono"
+              value={
+                splitTelefono(formData.telefono, formData.phoneCode).numero
+              }
+              onChange={(e) =>
+                update(
+                  "telefono",
+                  joinTelefono(formData.phoneCode, e.target.value)
+                )
+              }
+              placeholder="412-1234567"
+              aria-invalid={!!errors.telefono}
+            />
+          </div>
+          {formData.phoneCode === "" && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Escribe el número completo con su código (+XX XXX…)
+            </p>
+          )}
           <FieldError message={errors.telefono} />
         </div>
 
@@ -2968,13 +3034,24 @@ function renderStep1({
           </Label>
           <Select
             value={formData.pais || "Venezuela"}
-            onValueChange={(v) => update("pais", v)}
+            onValueChange={(v) => {
+              update("pais", v);
+              // El código internacional acompaña al país elegido — y el
+              // teléfono guardado se recompone con el nuevo prefijo
+              const nuevoCodigo = codigoParaPais(v);
+              update("phoneCode", nuevoCodigo);
+              const numero = splitTelefono(
+                formData.telefono,
+                formData.phoneCode
+              ).numero;
+              update("telefono", joinTelefono(nuevoCodigo, numero));
+            }}
           >
             <SelectTrigger className="w-full" aria-invalid={!!errors.pais}>
               <SelectValue placeholder="Selecciona un país" />
             </SelectTrigger>
             <SelectContent className="max-h-72 overflow-y-auto">
-              {PAISES.map((p) => (
+              {PAISES_RESIDENCIA.map((p) => (
                 <SelectItem key={p} value={p}>
                   {p}
                 </SelectItem>
@@ -3063,7 +3140,7 @@ function renderStep1({
               <RequiredMark />
             </Label>
             <div className="grid grid-cols-2 gap-2">
-              {DOC_TYPES.map((t) => (
+              {TIPOS_DOCUMENTO.map((t) => (
                 <button
                   key={t.value}
                   type="button"
@@ -3085,18 +3162,16 @@ function renderStep1({
               <Hash className="size-3.5" />{" "}
               {formData.partnerDocumentType === "PASAPORTE"
                 ? "Número de pasaporte"
-                : "Cédula de identidad"}
+                : formData.partnerDocumentType === "OTRO"
+                  ? "Número de documento"
+                  : "Cédula de identidad"}
               <RequiredMark />
             </Label>
             <Input
               id="partnerCedula"
               value={formData.partnerCedula}
               onChange={(e) => handlePartnerCedulaChange(e.target.value)}
-              placeholder={
-                formData.partnerDocumentType === "PASAPORTE"
-                  ? "Ej. AB876543"
-                  : "V-87654321"
-              }
+              placeholder={placeholderDocumento(formData.partnerDocumentType)}
               autoComplete="off"
               aria-invalid={!!errors.partnerCedula}
             />
