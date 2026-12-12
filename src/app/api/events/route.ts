@@ -7,6 +7,7 @@ import {
   parseWindowValueToUtc,
 } from "@/lib/registration-window";
 import { serializeBibBoxCuts } from "@/lib/payment-accounts";
+import { normalizeCronograma } from "@/lib/cronograma";
 import { validateDistancesPayload } from "@/lib/distances";
 import {
   getEventsCache,
@@ -174,6 +175,8 @@ export async function POST(request: NextRequest) {
       registrationOpensAt, registrationClosesAt, registrationForceOpen,
       // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
       routeLinks,
+      // Cronograma del evento (programa del día): JSON [{hora, titulo, detalle}]
+      cronograma,
       // Pestañas de distancia (módulo de distancias 1–42 km / recreativa)
       distances,
     } = body;
@@ -257,6 +260,8 @@ export async function POST(request: NextRequest) {
         registrationForceOpen: registrationForceOpen === true || registrationForceOpen === 1,
         // Enlaces de recorrido (PlotARoute) — JSON array [{label, url}]
         routeLinks: normalizeRouteLinks(routeLinks),
+        // Cronograma del evento — JSON canónico validado [{hora, titulo, detalle}]
+        cronograma: normalizeCronograma(cronograma),
         },
       });
 

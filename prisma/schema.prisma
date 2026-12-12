@@ -172,6 +172,13 @@ model Event {
   // La página pública del evento muestra un botón por enlace (target="_blank").
   routeLinks String @default("[]")
 
+  // --- Cronograma del evento (programa del día) ---
+  // JSON array ordenado: [{ hora: '07:00 AM', titulo: 'Salida 10K',
+  //                         detalle: 'Punto de partida MangoCenter' }]
+  // La página pública muestra la sección SOLO si hay ítems; "[]" = no se
+  // pinta nada (compatibilidad total con eventos anteriores).
+  cronograma String @default("[]")
+
   // --- Requisitos ---
   requiresFederationLicense Boolean @default(false)
 

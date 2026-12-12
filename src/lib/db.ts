@@ -536,6 +536,12 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // Enlaces de recorrido (PlotARoute): JSON array [{label, url}];
     // ALTER TABLE la añade automáticamente a bases de datos antiguas.
     routeLinks: "TEXT NOT NULL DEFAULT '[]'",
+    // Cronograma del evento (programa del día): JSON array ordenado
+    // [{hora, titulo, detalle}]; "[]" = la página pública no pinta nada.
+    // OBLIGATORIA aquí (como bibBoxCuts): esta es la migración que corre en
+    // producción (Turso) al primer acceso — sin la columna aquí, Prisma cae
+    // con "no such column".
+    cronograma: "TEXT NOT NULL DEFAULT '[]'",
     // Moneda base de los precios del evento (tasa BCV): 'USD' | 'EUR'
     currency: "TEXT NOT NULL DEFAULT 'USD'",
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',

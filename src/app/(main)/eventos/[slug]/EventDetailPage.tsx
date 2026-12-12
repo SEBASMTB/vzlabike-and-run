@@ -59,6 +59,7 @@ import { generateReglamentoDocument } from "@/lib/reglamento";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { renderInfoGeneral } from "@/lib/info-general";
+import { parseCronograma } from "@/lib/cronograma";
 
 // ============================================================
 // Interfaces
@@ -107,6 +108,8 @@ interface EventData {
   registrationForceOpen?: boolean;
   // Enlaces de recorrido (PlotARoute): JSON array de {label, url}
   routeLinks?: string;
+  // Cronograma del evento (programa del día): JSON [{hora, titulo, detalle}]
+  cronograma?: string;
   // Pestañas de distancia (módulo de distancias 1–42 km / recreativa) con
   // cupos vivos y flag "agotada" por distancia — vacío = modo clásico
   distances?: Array<{
@@ -388,6 +391,11 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
       return [] as Array<{ label: string; url: string }>;
     }
   }, [event.routeLinks]);
+
+  // Cronograma del evento (programa del día): JSON [{hora, titulo, detalle}]
+  // → lista lista para renderizar EN EL ORDEN guardado. Vacío/corrupto = []
+  // → la sección no se pinta (compatibilidad con eventos anteriores).
+  const cronogramaItems = useMemo(() => parseCronograma(event.cronograma), [event.cronograma]);
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -702,6 +710,45 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       </motion.div>
                     ))}
                   </motion.div>
+                </motion.section>
+              )}
+
+              {/* ========== CRONOGRAMA DEL EVENTO (programa del día) ========== */}
+              {cronogramaItems.length > 0 && (
+                <motion.section
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.18 }}
+                >
+                  <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
+                    <Clock className="size-5 text-red-500" />
+                    Cronograma del Evento
+                  </h2>
+                  <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+                    <ol className="relative ml-3 border-l-2 border-red-100 space-y-6">
+                      {cronogramaItems.map((item, i) => (
+                        <li key={i} className="relative ml-4">
+                          {/* Punto rojo del timeline */}
+                          <span className="absolute -left-[26px] top-1 flex size-4 items-center justify-center rounded-full bg-red-500 ring-4 ring-red-50" />
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            {item.hora && (
+                              <span className="inline-flex items-center rounded-lg bg-red-50 px-2 py-0.5 text-xs font-mono font-bold text-red-600">
+                                {item.hora}
+                              </span>
+                            )}
+                            <p className="font-semibold text-foreground text-sm sm:text-base">
+                              {item.titulo || "Actividad"}
+                            </p>
+                          </div>
+                          {item.detalle && (
+                            <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
+                              {item.detalle}
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
                 </motion.section>
               )}
 
@@ -1146,7 +1193,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
             </div>
 
             {/* Right Column - Registration Sidebar */}
-            <div className="lg:col-span-1">
+            {/* En móvil la tarjeta de inscripción va ARRIBA (order-first) y
+                toda la información debajo; en tablet/PC vuelve a su columna
+                derecha fija (lg:order-none restaura el orden del DOM). */}
+            <div className="lg:col-span-1 order-first lg:order-none">
               <div className="sticky top-24 space-y-4">
                 {/* Price Card */}
                 <motion.div

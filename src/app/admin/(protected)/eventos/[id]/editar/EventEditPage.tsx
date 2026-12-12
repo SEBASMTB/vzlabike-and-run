@@ -106,6 +106,8 @@ export default function EventEditPage({
       eventData.registrationForceOpen === 1,
     // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
     routeLinks: String(eventData.routeLinks || "[]"),
+    // Cronograma del evento (programa del día): JSON [{hora, titulo, detalle}]
+    cronograma: String(eventData.cronograma || "[]"),
   };
 
   // Pestañas de distancia guardadas: la KEY de la pestaña es el ID real de BD

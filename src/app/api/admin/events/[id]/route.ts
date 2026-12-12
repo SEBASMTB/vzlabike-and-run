@@ -8,6 +8,7 @@ import {
   parseWindowValueToUtc,
 } from "@/lib/registration-window";
 import { serializeBibBoxCuts } from "@/lib/payment-accounts";
+import { normalizeCronograma } from "@/lib/cronograma";
 import { computeTakenByDistance } from "@/lib/distances";
 
 /**
@@ -177,6 +178,8 @@ export async function PUT(
       registrationForceOpen: "registrationForceOpen",
       // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
       routeLinks: "routeLinks",
+      // Cronograma del evento: JSON array [{hora, titulo, detalle}]
+      cronograma: "cronograma",
     };
 
     for (const [key, col] of Object.entries(fieldMap)) {
@@ -189,6 +192,10 @@ export async function PUT(
         // Enlaces de recorrido (PlotARoute): siempre JSON array válido
         if (key === "routeLinks") {
           val = normalizeRouteLinks(val);
+        }
+        // Cronograma del evento: siempre JSON canónico validado
+        if (key === "cronograma") {
+          val = normalizeCronograma(val);
         }
         // Cortes de caja: string/array → JSON canónico de enteros validados
         if (key === "bibBoxCuts") {

@@ -236,6 +236,7 @@ interface EventFormData {
   registrationClosesAt: string;    // datetime-local, hora America/Caracas
   registrationForceOpen: boolean;  // Abrir/forzar inscripción manualmente
   routeLinks: string;              // JSON array de {label, url} — enlaces de recorrido (PlotARoute)
+  cronograma: string;              // JSON array ordenado de {hora, titulo, detalle} — programa del día
 }
 
 interface EventFormPageProps {
@@ -296,6 +297,7 @@ const defaultFormData: EventFormData = {
   registrationClosesAt: "",
   registrationForceOpen: false,
   routeLinks: "[]",
+  cronograma: "[]",
 };
 
 /**
@@ -2306,6 +2308,8 @@ export default function EventFormPage({
         registrationForceOpen: formData.registrationForceOpen,
         // Enlaces de recorrido (PlotARoute) — el API sanea y persiste el JSON
         routeLinks: formData.routeLinks,
+        // Cronograma del evento — el API sanea y persiste el JSON ordenado
+        cronograma: formData.cronograma,
         category: formData.sportType,
         categories: "",
       };
@@ -5334,6 +5338,23 @@ export default function EventFormPage({
                 onChange={(json) => updateField("routeLinks", json)}
               />
             </div>
+
+            {/* === CRONOGRAMA DEL EVENTO (programa del día) === */}
+            <div className="space-y-3 border rounded-lg p-4 bg-purple-50/30">
+              <Label className="flex items-center gap-1 text-base font-semibold">
+                <Clock className="size-4 text-purple-600" /> Cronograma del evento
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Arma el programa del día: hora, actividad y una nota opcional
+                (ej. 07:00 AM — Salida 10K — Punto de partida MangoCenter).
+                Los ítems se muestran EN EL ORDEN cargado en la página pública
+                del evento; si no agregas ninguno, la sección no se muestra.
+              </p>
+              <CronogramaEditor
+                value={formData.cronograma}
+                onChange={(json) => updateField("cronograma", json)}
+              />
+            </div>
           </div>
         </FormSection>
       </motion.div>
@@ -5744,6 +5765,116 @@ function RouteLinksEditor({
       >
         <Plus className="size-4 mr-1" />
         Agregar enlace de recorrido
+      </Button>
+    </div>
+  );
+}
+
+// ============================================================
+// CronogramaEditor — Ítems dinámicos del programa del día
+// (hora + actividad + detalle opcional; JSON array ordenado)
+// ============================================================
+
+interface CronogramaRow {
+  hora: string;
+  titulo: string;
+  detalle: string;
+}
+
+function CronogramaEditor({
+  value,
+  onChange,
+}: {
+  value: string; // JSON array of CronogramaRow
+  onChange: (json: string) => void;
+}) {
+  const items: CronogramaRow[] = (() => {
+    try {
+      const parsed = JSON.parse(value || "[]");
+      return Array.isArray(parsed)
+        ? parsed.map((r: Partial<CronogramaRow>) => ({
+            hora: String(r?.hora || ""),
+            titulo: String(r?.titulo || ""),
+            detalle: String(r?.detalle || ""),
+          }))
+        : [];
+    } catch {
+      return [];
+    }
+  })();
+
+  const addItem = () => {
+    onChange(JSON.stringify([...items, { hora: "", titulo: "", detalle: "" }]));
+  };
+
+  const updateItem = (idx: number, field: keyof CronogramaRow, val: string) => {
+    const next = items.map((it, i) => (i === idx ? { ...it, [field]: val } : it));
+    onChange(JSON.stringify(next));
+  };
+
+  const removeItem = (idx: number) => {
+    onChange(JSON.stringify(items.filter((_, i) => i !== idx)));
+  };
+
+  return (
+    <div className="space-y-3">
+      {items.length > 0 && (
+        <div className="space-y-3">
+          {items.map((item, idx) => (
+            <div
+              key={idx}
+              className="border rounded-lg p-3 bg-white"
+            >
+              {/* Nº de orden visible: la página pública respeta este orden */}
+              <div className="flex items-center gap-2 mb-2">
+                <span className="inline-flex items-center justify-center size-5 rounded-full bg-purple-100 text-[10px] font-bold text-purple-700">
+                  {idx + 1}
+                </span>
+                <span className="text-xs font-medium text-muted-foreground">
+                  Ítem {idx + 1} del cronograma
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input
+                  placeholder="Hora (ej. 07:00 AM)"
+                  value={item.hora || ""}
+                  onChange={(e) => updateItem(idx, "hora", e.target.value)}
+                  className="h-8 text-sm sm:w-36 shrink-0"
+                />
+                <Input
+                  placeholder="Título / Actividad (ej. Salida 10K, Entrega de kits, Premiación)"
+                  value={item.titulo || ""}
+                  onChange={(e) => updateItem(idx, "titulo", e.target.value)}
+                  className="h-8 text-sm"
+                />
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2 mt-2">
+                <Input
+                  placeholder="Detalle / Nota (opcional, ej. Punto de partida MangoCenter)"
+                  value={item.detalle || ""}
+                  onChange={(e) => updateItem(idx, "detalle", e.target.value)}
+                  className="h-8 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeItem(idx)}
+                  className="text-xs text-red-600 hover:text-red-800 shrink-0 sm:mt-1"
+                >
+                  Eliminar
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        onClick={addItem}
+        className="w-full h-8 text-sm"
+      >
+        <Plus className="size-4 mr-1" />
+        Agregar ítem del cronograma
       </Button>
     </div>
   );
