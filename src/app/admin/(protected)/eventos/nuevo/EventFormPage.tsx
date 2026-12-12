@@ -40,6 +40,12 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  parseCronograma,
+  CRONOGRAMA_COLORES,
+  CRONOGRAMA_TIPOS,
+  type CronogramaVista,
+} from "@/lib/cronograma";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -5345,10 +5351,13 @@ export default function EventFormPage({
                 <Clock className="size-4 text-purple-600" /> Cronograma del evento
               </Label>
               <p className="text-xs text-muted-foreground">
-                Arma el programa del día: hora, actividad y una nota opcional
-                (ej. 07:00 AM — Salida 10K — Punto de partida MangoCenter).
-                Los ítems se muestran EN EL ORDEN cargado en la página pública
-                del evento; si no agregas ninguno, la sección no se muestra.
+                Arma el programa del día en BLOQUES/FASES (ej. «En sus marcas»,
+                «Fiesta y premiación» o un bloque único): cada bloque tiene
+                nombre, color y sus actividades con hora, tipo de ícono y una
+                nota opcional (ej. 6:00 a. m. — Salida 10K — Punto de partida
+                MangoCenter). La página pública muestra la fecha, una tarjeta
+                por bloque y la línea de tiempo EN EL ORDEN cargado aquí; si
+                no agregas ítems, la sección no se muestra.
               </p>
               <CronogramaEditor
                 value={formData.cronograma}
@@ -5771,110 +5780,306 @@ function RouteLinksEditor({
 }
 
 // ============================================================
-// CronogramaEditor — Ítems dinámicos del programa del día
-// (hora + actividad + detalle opcional; JSON array ordenado)
+// CronogramaEditor — Bloques/fases del programa del día con
+// línea de tiempo: fecha del cronograma, bloques con nombre y
+// color, e ítems con hora, tipo de ícono, actividad y detalle.
+// Guarda el formato nuevo { fecha, bloques } y acepta abrir
+// cronogramas del formato anterior (lista plana → un bloque).
 // ============================================================
 
 interface CronogramaRow {
   hora: string;
   titulo: string;
   detalle: string;
+  tipo: string;
 }
+
+const CRONO_SELECT_CLS =
+  "h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40";
 
 function CronogramaEditor({
   value,
   onChange,
 }: {
-  value: string; // JSON array of CronogramaRow
+  value: string; // JSON { fecha, bloques } (o array plano del formato anterior)
   onChange: (json: string) => void;
 }) {
-  const items: CronogramaRow[] = (() => {
-    try {
-      const parsed = JSON.parse(value || "[]");
-      return Array.isArray(parsed)
-        ? parsed.map((r: Partial<CronogramaRow>) => ({
-            hora: String(r?.hora || ""),
-            titulo: String(r?.titulo || ""),
-            detalle: String(r?.detalle || ""),
-          }))
-        : [];
-    } catch {
-      return [];
+  // Estado interno: el editor manda; value externo solo re-sincroniza si
+  // cambió desde fuera (initialData al abrir el modo edición)
+  const [doc, setDoc] = useState<CronogramaVista>(() => parseCronograma(value));
+  const lastEmitted = useRef(value);
+
+  useEffect(() => {
+    if (value !== lastEmitted.current) {
+      setDoc(parseCronograma(value));
+      lastEmitted.current = value;
     }
-  })();
+  }, [value]);
 
-  const addItem = () => {
-    onChange(JSON.stringify([...items, { hora: "", titulo: "", detalle: "" }]));
+  const emit = (next: CronogramaVista) => {
+    const json = JSON.stringify({ fecha: next.fecha, bloques: next.bloques });
+    lastEmitted.current = json;
+    setDoc(next);
+    onChange(json);
   };
 
-  const updateItem = (idx: number, field: keyof CronogramaRow, val: string) => {
-    const next = items.map((it, i) => (i === idx ? { ...it, [field]: val } : it));
-    onChange(JSON.stringify(next));
-  };
+  const updateBloque = (bi: number, patch: Partial<CronogramaVista["bloques"][number]>) =>
+    emit({
+      ...doc,
+      bloques: doc.bloques.map((b, i) => (i === bi ? { ...b, ...patch } : b)),
+    });
 
-  const removeItem = (idx: number) => {
-    onChange(JSON.stringify(items.filter((_, i) => i !== idx)));
+  const updateItem = (bi: number, ii: number, patch: Partial<CronogramaRow>) =>
+    emit({
+      ...doc,
+      bloques: doc.bloques.map((b, i) =>
+        i === bi
+          ? { ...b, items: b.items.map((it, j) => (j === ii ? { ...it, ...patch } : it)) }
+          : b
+      ),
+    });
+
+  const addItem = (bi: number) =>
+    emit({
+      ...doc,
+      bloques: doc.bloques.map((b, i) =>
+        i === bi
+          ? { ...b, items: [...b.items, { hora: "", titulo: "", detalle: "", tipo: "general" }] }
+          : b
+      ),
+    });
+
+  const removeItem = (bi: number, ii: number) =>
+    emit({
+      ...doc,
+      bloques: doc.bloques.map((b, i) =>
+        i === bi ? { ...b, items: b.items.filter((_, j) => j !== ii) } : b
+      ),
+    });
+
+  const moveItem = (bi: number, ii: number, dir: -1 | 1) =>
+    emit({
+      ...doc,
+      bloques: doc.bloques.map((b, i) => {
+        if (i !== bi) return b;
+        const j = ii + dir;
+        if (j < 0 || j >= b.items.length) return b;
+        const items = [...b.items];
+        [items[ii], items[j]] = [items[j], items[ii]];
+        return { ...b, items };
+      }),
+    });
+
+  const addBloque = () =>
+    emit({
+      ...doc,
+      bloques: [
+        ...doc.bloques,
+        {
+          id: `b${Date.now()}`,
+          titulo: "",
+          color: CRONOGRAMA_COLORES[doc.bloques.length % CRONOGRAMA_COLORES.length],
+          items: [{ hora: "", titulo: "", detalle: "", tipo: "general" }],
+        },
+      ],
+    });
+
+  const removeBloque = (bi: number) =>
+    emit({ ...doc, bloques: doc.bloques.filter((_, i) => i !== bi) });
+
+  const moveBloque = (bi: number, dir: -1 | 1) => {
+    const j = bi + dir;
+    if (j < 0 || j >= doc.bloques.length) return;
+    const bloques = [...doc.bloques];
+    [bloques[bi], bloques[j]] = [bloques[j], bloques[bi]];
+    emit({ ...doc, bloques });
   };
 
   return (
-    <div className="space-y-3">
-      {items.length > 0 && (
-        <div className="space-y-3">
-          {items.map((item, idx) => (
-            <div
-              key={idx}
-              className="border rounded-lg p-3 bg-white"
+    <div className="space-y-4">
+      {/* Fecha/día del cronograma */}
+      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+        <div className="w-full sm:w-52">
+          <Input
+            type="date"
+            value={doc.fecha}
+            onChange={(e) => emit({ ...doc, fecha: e.target.value })}
+            className="h-8 text-sm"
+            aria-label="Fecha del cronograma"
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Fecha/día que se muestra sobre las tarjetas en la página pública
+          (opcional).
+        </p>
+      </div>
+
+      {/* Bloques / fases */}
+      {doc.bloques.map((bloque, bi) => (
+        <div key={bloque.id} className="border rounded-lg overflow-hidden">
+          <div
+            className="flex flex-wrap items-center gap-2 p-3"
+            style={{
+              borderTop: `3px solid ${bloque.color}`,
+              backgroundColor: `${bloque.color}14`,
+            }}
+          >
+            <span
+              className="inline-flex items-center justify-center size-6 rounded-md text-white text-xs font-bold shrink-0"
+              style={{ backgroundColor: bloque.color }}
             >
-              {/* Nº de orden visible: la página pública respeta este orden */}
-              <div className="flex items-center gap-2 mb-2">
-                <span className="inline-flex items-center justify-center size-5 rounded-full bg-purple-100 text-[10px] font-bold text-purple-700">
-                  {idx + 1}
-                </span>
-                <span className="text-xs font-medium text-muted-foreground">
-                  Ítem {idx + 1} del cronograma
-                </span>
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Input
-                  placeholder="Hora (ej. 07:00 AM)"
-                  value={item.hora || ""}
-                  onChange={(e) => updateItem(idx, "hora", e.target.value)}
-                  className="h-8 text-sm sm:w-36 shrink-0"
+              {bi + 1}
+            </span>
+            <Input
+              value={bloque.titulo}
+              onChange={(e) => updateBloque(bi, { titulo: e.target.value })}
+              placeholder="Nombre del bloque (ej. En sus marcas, Fiesta y premiación)"
+              className="h-8 text-sm flex-1 min-w-[180px]"
+            />
+            {/* Color del bloque */}
+            <div className="flex items-center gap-1 shrink-0">
+              {CRONOGRAMA_COLORES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-label={`Color ${c}`}
+                  onClick={() => updateBloque(bi, { color: c })}
+                  className={`size-5 rounded-full transition-all ${
+                    bloque.color === c
+                      ? "ring-2 ring-gray-500 ring-offset-1"
+                      : "opacity-60 hover:opacity-100"
+                  }`}
+                  style={{ backgroundColor: c }}
                 />
-                <Input
-                  placeholder="Título / Actividad (ej. Salida 10K, Entrega de kits, Premiación)"
-                  value={item.titulo || ""}
-                  onChange={(e) => updateItem(idx, "titulo", e.target.value)}
-                  className="h-8 text-sm"
-                />
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2 mt-2">
+              ))}
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                aria-label="Subir bloque"
+                disabled={bi === 0}
+                onClick={() => moveBloque(bi, -1)}
+                className="p-1 rounded hover:bg-black/5 disabled:opacity-30"
+              >
+                <ArrowUp className="size-3.5 text-muted-foreground" />
+              </button>
+              <button
+                type="button"
+                aria-label="Bajar bloque"
+                disabled={bi === doc.bloques.length - 1}
+                onClick={() => moveBloque(bi, 1)}
+                className="p-1 rounded hover:bg-black/5 disabled:opacity-30"
+              >
+                <ArrowDown className="size-3.5 text-muted-foreground" />
+              </button>
+              <button
+                type="button"
+                onClick={() => removeBloque(bi)}
+                className="text-xs text-red-600 hover:text-red-800 px-1"
+              >
+                Eliminar bloque
+              </button>
+            </div>
+          </div>
+
+          {/* Ítems del bloque */}
+          <div className="p-3 space-y-2 bg-white">
+            {bloque.items.length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                Sin actividades — agrega la primera con el botón de abajo.
+              </p>
+            )}
+            {bloque.items.map((item, ii) => (
+              <div key={ii} className="border rounded-md p-2.5 bg-muted/30">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-[10px] font-bold text-muted-foreground">
+                    Actividad {ii + 1} — la pública respeta este orden
+                  </span>
+                  <div className="ml-auto flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="Subir actividad"
+                      disabled={ii === 0}
+                      onClick={() => moveItem(bi, ii, -1)}
+                      className="p-1 rounded hover:bg-black/5 disabled:opacity-30"
+                    >
+                      <ArrowUp className="size-3.5 text-muted-foreground" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Bajar actividad"
+                      disabled={ii === bloque.items.length - 1}
+                      onClick={() => moveItem(bi, ii, 1)}
+                      className="p-1 rounded hover:bg-black/5 disabled:opacity-30"
+                    >
+                      <ArrowDown className="size-3.5 text-muted-foreground" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Eliminar actividad"
+                      onClick={() => removeItem(bi, ii)}
+                      className="p-1 rounded hover:bg-red-50"
+                    >
+                      <Trash2 className="size-3.5 text-red-500" />
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-[1fr_130px_2fr] gap-2">
+                  <Input
+                    placeholder="Hora (ej. 6:00 a. m.)"
+                    value={item.hora || ""}
+                    onChange={(e) => updateItem(bi, ii, { hora: e.target.value })}
+                    className="h-8 text-sm"
+                  />
+                  <select
+                    aria-label="Tipo de ícono"
+                    className={CRONO_SELECT_CLS}
+                    value={item.tipo || "general"}
+                    onChange={(e) => updateItem(bi, ii, { tipo: e.target.value })}
+                  >
+                    {CRONOGRAMA_TIPOS.map((t) => (
+                      <option key={t.value} value={t.value}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    placeholder="Actividad (ej. Salida 10K, Entrega de kits, Premiación)"
+                    value={item.titulo || ""}
+                    onChange={(e) => updateItem(bi, ii, { titulo: e.target.value })}
+                    className="h-8 text-sm col-span-2 sm:col-span-1"
+                  />
+                </div>
                 <Input
                   placeholder="Detalle / Nota (opcional, ej. Punto de partida MangoCenter)"
                   value={item.detalle || ""}
-                  onChange={(e) => updateItem(idx, "detalle", e.target.value)}
-                  className="h-8 text-sm"
+                  onChange={(e) => updateItem(bi, ii, { detalle: e.target.value })}
+                  className="h-8 text-sm mt-2"
                 />
-                <button
-                  type="button"
-                  onClick={() => removeItem(idx)}
-                  className="text-xs text-red-600 hover:text-red-800 shrink-0 sm:mt-1"
-                >
-                  Eliminar
-                </button>
               </div>
-            </div>
-          ))}
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => addItem(bi)}
+              className="w-full h-8 text-sm"
+            >
+              <Plus className="size-4 mr-1" />
+              Agregar actividad a este bloque
+            </Button>
+          </div>
         </div>
-      )}
+      ))}
+
       <Button
         type="button"
         variant="outline"
-        onClick={addItem}
-        className="w-full h-8 text-sm"
+        onClick={addBloque}
+        className="w-full h-9 text-sm"
       >
         <Plus className="size-4 mr-1" />
-        Agregar ítem del cronograma
+        Agregar bloque / fase del cronograma
       </Button>
     </div>
   );

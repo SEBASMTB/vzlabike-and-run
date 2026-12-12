@@ -47,6 +47,9 @@ import {
   ExternalLink,
   FileDown,
   Route as RouteIcon,
+  Flag,
+  Music,
+  CalendarDays,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -108,7 +111,8 @@ interface EventData {
   registrationForceOpen?: boolean;
   // Enlaces de recorrido (PlotARoute): JSON array de {label, url}
   routeLinks?: string;
-  // Cronograma del evento (programa del día): JSON [{hora, titulo, detalle}]
+  // Cronograma del evento (programa del día): { fecha, bloques } con línea
+  // de tiempo — tolera el formato anterior (lista plana → un bloque único)
   cronograma?: string;
   // Pestañas de distancia (módulo de distancias 1–42 km / recreativa) con
   // cupos vivos y flag "agotada" por distancia — vacío = modo clásico
@@ -392,10 +396,35 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
     }
   }, [event.routeLinks]);
 
-  // Cronograma del evento (programa del día): JSON [{hora, titulo, detalle}]
-  // → lista lista para renderizar EN EL ORDEN guardado. Vacío/corrupto = []
-  // → la sección no se pinta (compatibilidad con eventos anteriores).
-  const cronogramaItems = useMemo(() => parseCronograma(event.cronograma), [event.cronograma]);
+  // Cronograma del evento (programa del día): { fecha, bloques } con línea
+  // de tiempo — tolera el formato anterior (lista plana → un bloque único).
+  // Vacío/corrupto → bloques [] → la sección no se pinta (compatibilidad).
+  const cronograma = useMemo(() => parseCronograma(event.cronograma), [event.cronograma]);
+  // Ícono por tipo de actividad (general/salida/música/premiación)
+  const cronogramaIcono = (tipo: string) => {
+    switch (tipo) {
+      case "salida":
+        return Flag;
+      case "musica":
+        return Music;
+      case "premiacion":
+        return Trophy;
+      default:
+        return Clock;
+    }
+  };
+  // Fecha del cronograma en texto largo es-VE: "domingo, 7 de junio de 2026"
+  const cronogramaFechaDisplay = (iso: string): string => {
+    const d = new Date(`${iso}T12:00:00.000Z`);
+    if (isNaN(d.getTime())) return iso;
+    const s = d.toLocaleDateString("es-VE", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -713,41 +742,93 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 </motion.section>
               )}
 
-              {/* ========== CRONOGRAMA DEL EVENTO (programa del día) ========== */}
-              {cronogramaItems.length > 0 && (
+              {/* ========== CRONOGRAMA DEL EVENTO — tarjetas por bloques con línea de tiempo ========== */}
+              {cronograma.bloques.length > 0 && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.18 }}
                 >
-                  <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
+                  <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-1">
                     <Clock className="size-5 text-red-500" />
                     Cronograma del Evento
                   </h2>
-                  <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
-                    <ol className="relative ml-3 border-l-2 border-red-100 space-y-6">
-                      {cronogramaItems.map((item, i) => (
-                        <li key={i} className="relative ml-4">
-                          {/* Punto rojo del timeline */}
-                          <span className="absolute -left-[26px] top-1 flex size-4 items-center justify-center rounded-full bg-red-500 ring-4 ring-red-50" />
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                            {item.hora && (
-                              <span className="inline-flex items-center rounded-lg bg-red-50 px-2 py-0.5 text-xs font-mono font-bold text-red-600">
-                                {item.hora}
-                              </span>
-                            )}
-                            <p className="font-semibold text-foreground text-sm sm:text-base">
-                              {item.titulo || "Actividad"}
-                            </p>
-                          </div>
-                          {item.detalle && (
-                            <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
-                              {item.detalle}
-                            </p>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
+                  {cronograma.fecha && (
+                    <p className="text-sm text-muted-foreground mb-4 flex items-center gap-1.5">
+                      <CalendarDays className="size-4 text-red-500" />
+                      {cronogramaFechaDisplay(cronograma.fecha)}
+                    </p>
+                  )}
+                  <div
+                    className={`grid gap-4 ${
+                      cronograma.bloques.length > 1 ? "md:grid-cols-2" : ""
+                    }`}
+                  >
+                    {cronograma.bloques.map((bloque) => (
+                      <div
+                        key={bloque.id}
+                        className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden"
+                      >
+                        {/* Encabezado del bloque con su color */}
+                        <div
+                          className="px-4 py-3"
+                          style={{ backgroundColor: bloque.color }}
+                        >
+                          <h3 className="text-white font-bold text-sm sm:text-base flex items-center gap-2">
+                            <span className="inline-block size-2 rounded-full bg-white/80" />
+                            {bloque.titulo}
+                          </h3>
+                        </div>
+                        {/* Línea de tiempo: hora a la izquierda, punto con ícono y actividad a la derecha */}
+                        <div className="p-4 sm:p-5">
+                          <ol>
+                            {bloque.items.map((item, i) => {
+                              const Icono = cronogramaIcono(item.tipo);
+                              const ultimo = i === bloque.items.length - 1;
+                              return (
+                                <li
+                                  key={i}
+                                  className="relative flex gap-3 sm:gap-4 pb-5 last:pb-0"
+                                >
+                                  {/* Hora destacada a la izquierda */}
+                                  <div className="w-16 sm:w-24 shrink-0 pt-1 text-right">
+                                    <span className="block font-mono font-bold text-[13px] sm:text-sm text-foreground leading-tight">
+                                      {item.hora || "—"}
+                                    </span>
+                                  </div>
+                                  {/* Punto con ícono + línea vertical de conexión */}
+                                  <div className="relative flex flex-col items-center shrink-0">
+                                    <span
+                                      className="relative z-10 flex size-7 sm:size-8 items-center justify-center rounded-full text-white shrink-0"
+                                      style={{ backgroundColor: bloque.color }}
+                                    >
+                                      <Icono className="size-3.5 sm:size-4" />
+                                    </span>
+                                    {!ultimo && (
+                                      <span
+                                        className="absolute top-8 sm:top-9 bottom-0 w-[2px]"
+                                        style={{ backgroundColor: `${bloque.color}33` }}
+                                      />
+                                    )}
+                                  </div>
+                                  {/* Actividad */}
+                                  <div className="flex-1 pt-1 min-w-0">
+                                    <p className="font-semibold text-foreground text-sm sm:text-base leading-snug">
+                                      {item.titulo || "Actividad"}
+                                    </p>
+                                    {item.detalle && (
+                                      <p className="mt-0.5 text-sm text-muted-foreground leading-relaxed">
+                                        {item.detalle}
+                                      </p>
+                                    )}
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ol>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </motion.section>
               )}
