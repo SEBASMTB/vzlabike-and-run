@@ -147,16 +147,21 @@ function pickForPool(
  *      con su lote configurado: la fila ES la correcta aunque el rango no
  *      contenga al corredor) — solo filas Discapacidad para quien declaró
  *      discapacidad, y viceversa;
- *   6. PESTAÑA VACÍA (cero filas propias y cero generales — el organizador
- *      no dejó categorías en la pestaña por la que se inscribió, ej.
- *      "CAMINATA 5K"): PUENTE POR MODALIDAD — la fila del evento cuyas
- *      palabras clave casan con el snapshot ("CAMINATA 5K" → "15 - 99
- *      CAMINATA"; "10K SILLA RUEDAS" → "15 - 99 SILLA") aunque viva en otra
- *      pestaña: es la excepción deliberada que CRUZA pestañas para dar el
- *      lote de SU modalidad; sin fila puente, la mejor del evento entero.
+ *   6. ÚLTIMO RECURSO INCONDICIONAL (llega aquí con pestaña vacía, aislamiento
+ *      Discapacidad sin filas que casen, o cualquier combinación sin
+ *      resolución): escalera a) filas de SU aislamiento si existen, b) PUENTE
+ *      POR MODALIDAD sobre todas las filas (palabras clave del snapshot O de
+ *      la distancia guardada — "CAMINATA 5K" → "15 - 99 CAMINATA"; "10K
+ *      Silla de Ruedas" → "15 - 99 SILLA"), c) la mejor del evento entero.
+ *      JAMÁS devuelve null con categorías configuradas: devolver null era lo
+ *      que dejaba la aprobación "pendiente por asignación" (correo "En
+ *      asignacion") con el lote Desde–Hasta configurado y sin motivo de
+ *      lote lleno.
  * Fuera de SU pestaña (pool de generales) quien declaró discapacidad no cae
  * en una categoría normal (y una fila Discapacidad de SU pestaña es válida
- * también sin casilla: es la categoría de esa modalidad).
+ * también sin casilla: es la categoría de esa modalidad); el último recurso
+ * (6) solo relaja ese aislamiento cuando NO existe fila que lo respete —
+ * mejor un dorsal de la modalidad más cercana que ninguno.
  */
 export function resolveMissingCategory(
   reg: {
@@ -165,6 +170,10 @@ export function resolveMissingCategory(
     discapacidad: boolean;
     dateOfBirth: string;
     gender: string;
+    // Etiqueta de distancia guardada en la inscripción (ej. "CAMINATA 5K",
+    // "10K Silla de Ruedas"): segunda fuente de palabras clave del puente
+    // por modalidad cuando el snapshot de categoría es genérico ("Discapacidad").
+    distanceLabel?: string | null;
   },
   eventCategories: ResolvableCategory[],
   event: { date?: Date | string | null; ageCalcMode?: string | null }
@@ -233,37 +242,48 @@ export function resolveMissingCategory(
     );
     if (byNameGlobal) return byNameGlobal;
   }
-  // 6) PESTAÑA VACÍA: su pestaña no tiene NI filas propias NI generales que
-  //    heredar (cero categorías en la pestaña por la que se inscribió — ej.
-  //    CAMINATA 5K / 10K Silla de Ruedas sin configurar) y el snapshot (la
-  //    etiqueta de la pestaña, categoría sintética del wizard) no casó con
-  //    ninguna fila. La aprobación JAMÁS se queda sin dorsal teniendo lotes
-  //    configurados: puente por MODALIDAD (fila del evento con las palabras
-  //    clave del snapshot — "CAMINATA 5K" → "15 - 99 CAMINATA") y, si no hay
-  //    fila puente, la mejor del evento entero. Aislamiento Discapacidad
-  //    intacto: quien la declaró solo matchea filas Discapacidad.
-  const ownTabEmpty =
-    !!reg.distanceId && tabRows.length === 0 && generalRows.length === 0;
-  if (ownTabEmpty) {
-    const isolated = eventCategories.filter(
-      (c) => (c.isDiscapacidad === true) === reg.discapacidad
-    );
-    if (isolated.length > 0) {
-      const tokens = modalityTokens(reg.category);
-      const bridged =
-        tokens.length > 0
-          ? isolated.filter((c) =>
-              modalityTokens(c.name).some((t) => tokens.includes(t))
-            )
-          : [];
-      const picked = pickForPool(
-        bridged.length > 0 ? bridged : isolated,
-        age,
-        runnerGender
-      );
-      if (picked) return picked;
-    }
-  }
+  // 6) ÚLTIMO RECURSO INCONDICIONAL — la aprobación JAMÁS se queda sin
+  //    dorsal teniendo lotes configurados. Llega aquí solo cuando ni las
+  //    filas de SU pestaña, ni las generales, ni el nombre exacto del
+  //    snapshot dieron categoría: pestaña vacía, aislamiento Discapacidad
+  //    sin filas que casen (las filas especiales "15 - 99 SILLA" /
+  //    "15 - 99 CAMINATA" casi siempre se crean como filas NORMALES aunque
+  //    el corredor haya declarado discapacidad), filas renombradas, etc.
+  //    Escalera en orden de preferencia:
+  //    a) filas de SU aislamiento Discapacidad SI existen (con casilla solo
+  //       filas Discapacidad; sin casilla solo normales);
+  //    b) PUENTE POR MODALIDAD sobre ese pool: filas cuyas palabras clave
+  //       casan con el snapshot O con la distancia guardada ("CAMINATA 5K"
+  //       → "15 - 99 CAMINATA"; "10K Silla de Ruedas" → "15 - 99 SILLA")
+  //       aunque vivan en OTRA pestaña — la excepción deliberada que cruza
+  //       pestañas para dar el lote de SU modalidad;
+  //    c) la mejor del pool entero (orden canónico Élite → Juvenil → menor
+  //       edad). Antes este puente solo corría con la pestaña COMPLETAMENTE
+  //       vacía y con el aislamiento poblado: si fallaban ambos quedaba
+  //       null → sin dorsal → correo "En asignacion" con lote Desde–Hasta
+  //       configurado (caso gladys albarran / Divina Pastora MangoCenter).
+  const tokens = [
+    ...new Set([
+      ...modalityTokens(reg.category),
+      ...modalityTokens(reg.distanceLabel),
+    ]),
+  ];
+  const isolatedRows = eventCategories.filter(
+    (c) => (c.isDiscapacidad === true) === reg.discapacidad
+  );
+  const basePool = isolatedRows.length > 0 ? isolatedRows : eventCategories;
+  const bridgedRows =
+    tokens.length > 0
+      ? basePool.filter((c) =>
+          modalityTokens(c.name).some((t) => tokens.includes(t))
+        )
+      : [];
+  const lastResort = pickForPool(
+    bridgedRows.length > 0 ? bridgedRows : basePool,
+    age,
+    runnerGender
+  );
+  if (lastResort) return lastResort;
   return null;
 }
 
