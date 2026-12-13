@@ -26,7 +26,8 @@ const serviceLinks = [
   { label: "footer.timingTags", href: "/", anchor: "#servicios" },
 ];
 
-// Redes sociales oficiales de Venezuela Bike and Run (íconos reales, enlaces oficiales)
+// Redes sociales oficiales de Venezuela Bike and Run + la marca aliada
+// Active Evolution (íconos reales, enlaces oficiales)
 const socialLinks = [
   {
     name: "Facebook",
@@ -39,8 +40,13 @@ const socialLinks = [
     icon: Twitter,
   },
   {
-    name: "Instagram",
+    name: "Instagram — Venezuela Bike and Run",
     href: "https://www.instagram.com/venezuelabikeandrun",
+    icon: Instagram,
+  },
+  {
+    name: "Instagram — Active Evolution (marca aliada en Colombia)",
+    href: "https://www.instagram.com/activeevolutions",
     icon: Instagram,
   },
 ];
@@ -220,10 +226,28 @@ export function Footer() {
               {t("footer.contacto")}
             </h3>
             <ul className="space-y-3">
+              {/* Sedes VBR — principal y sucursales */}
               <li className="flex items-start gap-2">
                 <MapPin className="size-4 text-red-400 shrink-0 mt-0.5" />
-                <span className="text-white/60 text-sm">
-                  Caracas, Venezuela
+                <span className="text-white/60 text-sm leading-relaxed">
+                  <span className="block">
+                    <span className="font-semibold text-white/80">
+                      Sede principal:
+                    </span>{" "}
+                    Mérida, estado Mérida, Venezuela.
+                  </span>
+                  <span className="block">
+                    <span className="font-semibold text-white/80">
+                      Sucursal dos:
+                    </span>{" "}
+                    Caracas.
+                  </span>
+                  <span className="block">
+                    <span className="font-semibold text-white/80">
+                      Sucursal tres:
+                    </span>{" "}
+                    Cúcuta, Colombia, Norte de Santander.
+                  </span>
                 </span>
               </li>
               <li>
@@ -233,6 +257,15 @@ export function Footer() {
                 >
                   <Phone className="size-4 text-red-400 shrink-0 mt-0.5" />
                   +58 412-016-2685
+                </a>
+              </li>
+              <li>
+                <a
+                  href="tel:+573502398984"
+                  className="flex items-start gap-2 whitespace-nowrap text-white/60 hover:text-red-400 text-sm transition-colors"
+                >
+                  <Phone className="size-4 text-red-400 shrink-0 mt-0.5" />
+                  +57 350 239 8984
                 </a>
               </li>
               <li>

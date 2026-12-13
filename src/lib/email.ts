@@ -1217,6 +1217,12 @@ function generateQuoteRequestHTML(data: QuoteRequestEmailData): string {
 
 /**
  * Copia del formulario "Solicitar Presupuesto" al correo del equipo.
+ *  - REMITENTE: exactamente el mismo canal verificado de los correos de
+ *    inscripción — FROM_NAME <QUOTE_FROM_EMAIL || FROM_EMAIL>. Definir
+ *    QUOTE_FROM_EMAIL solo si apunta a un remitente verificado en Resend;
+ *    vacío o ausente cae SIEMPRE al remitente de las inscripciones.
+ *  - DESTINO: QUOTE_EMAIL_TO (uno o varios separados por coma); vacío →
+ *    el propio remitente.
  *  - Sin RESEND_API_KEY → se salta (log) y devuelve {sent:false, skipped:true};
  *    la solicitud ya está guardada en BD, nada se pierde.
  *  - Sin destino válido (QUOTE_EMAIL_TO/FROM_EMAIL) → skipped.
@@ -1226,6 +1232,9 @@ export async function sendQuoteRequestEmail(
   data: QuoteRequestEmailData
 ): Promise<{ sent: boolean; skipped?: boolean; error?: string; to?: string[] }> {
   try {
+    // Misma resolución de remitente que los correos de inscripción:
+    // QUOTE_FROM_EMAIL si existe, si no FROM_EMAIL (process.env.FROM_EMAIL
+    // o el remitente por defecto del servidor).
     const fromEmail = (process.env.QUOTE_FROM_EMAIL || FROM_EMAIL).trim();
     const recipients = Array.from(
       new Set(
@@ -1268,7 +1277,7 @@ export async function sendQuoteRequestEmail(
 
     if (error) {
       console.error(
-        `Resend rechazó el aviso de presupuesto (${recipients.join(", ")}):`,
+        `Resend rechazó el aviso de presupuesto (${recipients.join(", ")}) desde ${FROM_NAME} <${fromEmail}>:`,
         error
       );
       return {
@@ -1279,7 +1288,7 @@ export async function sendQuoteRequestEmail(
     }
 
     console.log(
-      `Aviso de presupuesto enviado al equipo (${recipients.join(", ")}) — ${data.name} <${data.email}>`
+      `Aviso de presupuesto enviado al equipo (${recipients.join(", ")}) desde ${FROM_NAME} <${fromEmail}> — ${data.name} <${data.email}>`
     );
     return { sent: true, to: recipients };
   } catch (error) {

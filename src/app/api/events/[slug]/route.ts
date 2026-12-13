@@ -45,7 +45,16 @@ export async function GET(
     // Seguridad: los correos del cliente/organizador (notificationEmails)
     // JAMÁS se exponen por la API pública; solo el admin los lee vía
     // /api/admin/events/[id].
-    const { notificationEmails: _hiddenEmails, ...publicEvent } = event;
+    // Igualmente los patrocinadores (sponsors / sponsorsLogos): son la
+    // cartera de clientes y NO se exponen al público (ni en pantalla ni en
+    // el JSON). La base de datos y el panel admin siguen intactos — el
+    // editor lee/escribe vía /api/admin/events/[id] y la carga server-side.
+    const {
+      notificationEmails: _hiddenEmails,
+      sponsors: _hiddenSponsors,
+      sponsorsLogos: _hiddenSponsorsLogos,
+      ...publicEvent
+    } = event;
 
     // ── Pestañas de distancia (módulo de distancias 1–42 km / recreativa) ──
     // Solo activas, con cupos VIVOS por distancia (inscripciones directas +

@@ -183,10 +183,11 @@ export function Header() {
               {session ? (
                 // Con sesión: Mi Perfil + Cerrar sesión
                 <div className="flex items-center gap-2">
+                  {/* Mi Perfil: chip BLANCO sólido — alto contraste garantizado
+                      sobre el header negro, en móvil y escritorio */}
                   <Button
                     size="sm"
-                    variant="outline"
-                    className="border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white"
+                    className="bg-white text-gray-900 shadow-sm hover:bg-gray-100 hover:text-gray-900"
                     onClick={() => router.push("/mi-perfil")}
                   >
                     <UserCircle className="size-4" />
@@ -317,7 +318,7 @@ export function Header() {
                       </Button>
                       <Button
                         variant="outline"
-                        className="w-full border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white"
+                        className="w-full border-gray-300 bg-white text-gray-900 hover:bg-gray-50 hover:text-gray-900"
                         onClick={cerrarSesion}
                       >
                         <LogOut className="size-4" />
@@ -338,7 +339,7 @@ export function Header() {
                       </Button>
                       <Button
                         variant="outline"
-                        className="w-full border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white"
+                        className="w-full border-gray-300 bg-white text-gray-900 hover:bg-gray-50 hover:text-gray-900"
                         onClick={() => {
                           setMobileOpen(false);
                           router.push(loginHref);

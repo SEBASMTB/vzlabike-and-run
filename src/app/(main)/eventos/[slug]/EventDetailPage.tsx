@@ -144,6 +144,17 @@ interface EventDetailPageProps {
   categories: CategoryOption[];
 }
 
+// ── Patrocinadores (cartera de clientes) ──────────────────────────────────
+// OCULTO en la web pública: los logos y el texto de patrocinadores dejan de
+// mostrarse para no exponer la cartera de clientes a la competencia. La base
+// de datos y el panel admin siguen INTACTOS (el editor de patrocinadores del
+// formulario de eventos y los campos sponsors/sponsorsLogos no se tocan).
+// Para volver a mostrarlos: poner esta constante en true Y quitar
+// sponsors/sponsorsLogos de la lista de campos ocultos en
+// src/app/api/events/[slug]/route.ts (el endpoint público también los
+// oculta para que no viajen en el JSON).
+const MOSTRAR_PATROCINADORES_EN_PUBLICO = false;
+
 // ============================================================
 // Kit Visual Parser — auto-detect items and assign icons
 // ============================================================
@@ -1074,10 +1085,16 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 } catch { return null; }
               })()}
 
-              {/* Rules — Reglamento AUTOMÁTICO por disciplina (Running/Ciclismo)
-                  + cláusulas propias del organizador + descarga directa en PDF */}
+              {/* Rules — Reglamento SOLO cuando el organizador cargó contenido
+                  en la pestaña Reglamento del panel (texto y/o PDF). Si está
+                  vacía NO se pinta nada: ni textos por defecto ni botones
+                  fantasma. La Liberación de Responsabilidad NO se descarga
+                  aquí: llega por correo tras aprobar la inscripción. */}
               {(() => {
                 const customRules = (event.rules || "").trim();
+                // Pestaña Reglamento del panel vacía (sin texto ni PDF) →
+                // la sección desaparece por completo.
+                if (!customRules && !event.rulesFile) return null;
                 const reglamentoAuto = generateReglamentoDocument({
                   title: event.title,
                   date: event.date,
@@ -1102,7 +1119,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         {customRules ? `\n\n${customRules}` : ""}
                       </div>
 
-                      {/* Descarga directa en PDF — reglamento y liberación */}
+                      {/* ÚNICA descarga de la sección: el REGLAMENTO en PDF.
+                          La Liberación de Responsabilidad NO se descarga aquí
+                          — se envía automáticamente por correo al aprobar la
+                          inscripción. */}
                       <div className="mt-4 flex flex-wrap gap-3 pt-4 border-t border-gray-200/50">
                         <a
                           href={`/api/events/${event.slug}/reglamento/pdf`}
@@ -1111,14 +1131,6 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         >
                           <FileDown className="size-4" />
                           Descargar Reglamento (PDF)
-                        </a>
-                        <a
-                          href={`/api/events/${event.slug}/liberacion/pdf`}
-                          download={`liberacion-${event.slug}.pdf`}
-                          className="inline-flex items-center gap-2 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 px-5 py-2.5 rounded-lg text-sm font-medium transition-colors"
-                        >
-                          <FileDown className="size-4" />
-                          Liberación de Responsabilidad (PDF)
                         </a>
                         {/* Reglamento completo subido por el organizador (si hay) */}
                         {event.rulesFile && (
@@ -1140,8 +1152,11 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 );
               })()}
 
-              {/* Sponsors — Carrusel de logos + texto */}
-              {(event.sponsorsLogos || event.sponsors) && (
+              {/* Sponsors — Carrusel de logos + texto (OCULTO en público:
+                  la cartera de clientes no se expone; ver
+                  MOSTRAR_PATROCINADORES_EN_PUBLICO) */}
+              {MOSTRAR_PATROCINADORES_EN_PUBLICO &&
+                (event.sponsorsLogos || event.sponsors) && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}

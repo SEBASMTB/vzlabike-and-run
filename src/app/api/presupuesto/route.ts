@@ -23,7 +23,9 @@ import { sendQuoteRequestEmail } from "@/lib/email";
  * CONFIGURACIÓN DE CORREO (para cuando se indique el destinatario final):
  *  - QUOTE_EMAIL_TO   → correo(es) destino del aviso (separados por coma).
  *    Vacío → se usa FROM_EMAIL (el correo del servidor configurado).
- *  - QUOTE_FROM_EMAIL → remitente del aviso. Vacío → FROM_EMAIL.
+ *  - QUOTE_FROM_EMAIL → remitente del aviso. Vacío → FROM_EMAIL, el MISMO
+ *    remitente verificado que usan los correos de inscripción (definirlo
+ *    solo si apunta a un remitente verificado en Resend).
  *  - RESEND_API_KEY   → la misma clave de prueba que usan los demás correos.
  *
  * Respuestas:

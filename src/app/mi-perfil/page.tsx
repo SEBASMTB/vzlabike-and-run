@@ -292,11 +292,15 @@ export default function MiPerfilPage() {
                 Tu ficha de atleta, historial e inscripciones VBR
               </p>
             </div>
-            {/* Botón menú móvil */}
+            {/* Botón menú móvil — alto contraste: la variante "outline" pinta
+                el fondo blanco del tema (bloque blanco vacío con texto blanco
+                invisible sobre la página oscura), así que se fuerza un fondo
+                oscuro propio (incluida la variante dark) con borde y texto
+                blanco bien legibles. El desplegable en sí no cambia. */}
             <Button
               variant="outline"
               size="sm"
-              className="md:hidden border-white/15 text-white"
+              className="md:hidden border-white/25 bg-zinc-800 text-white shadow-md shadow-black/30 hover:bg-zinc-700 hover:text-white dark:border-white/25 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700 dark:hover:text-white"
               onClick={() => setMenuOpen(!menuOpen)}
             >
               <LayoutDashboard className="size-4 mr-1.5" />

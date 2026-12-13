@@ -42,7 +42,7 @@ export const STR: Record<string, Entry> = {
   "nav.toggleIdioma": { es: "Cambiar a inglés", en: "Cambiar a español" },
 
   // ─── TopBar ─────────────────────────────────────────────────────────────
-  "topbar.ubicacion": { es: "Caracas, Venezuela", en: "Caracas, Venezuela" },
+  "topbar.ubicacion": { es: "Mérida, Venezuela", en: "Merida, Venezuela" },
 
   // ─── Hero ───────────────────────────────────────────────────────────────
   "hero.h1": { es: "25 Años", en: "25 Years" },
@@ -342,6 +342,16 @@ export const STR: Record<string, Entry> = {
     es: "Como atleta, poder ver mis tiempos parciales y resultados en tiempo real durante la carrera es increíble. La tecnología que usan es de primer nivel mundial.",
     en: "As an athlete, being able to see my split times and real-time results during the race is amazing. The technology they use is world-class.",
   },
+  "clientes.t4.nombre": { es: "VzlaBike and Run", en: "VzlaBike and Run" },
+  "clientes.t4.rol": {
+    es: "Equipo organizador · Trayectoria internacional",
+    en: "Organizing team · International track record",
+  },
+  "clientes.t4.cita": {
+    es: "Más de dos décadas llevando eventos internacionales a Venezuela nos respaldan: del ciclismo y el running al triatlón, cada competencia cumple el estándar de las grandes citas del continente. En 2026 asumimos un nuevo reto con el Duatlón de las Américas, llevando nuestra experiencia y tecnología a una de las pruebas más exigentes de la región.",
+    en: "More than two decades bringing international events to Venezuela back us up: from cycling and running to triathlon, every race meets the standard of the continent's top events. In 2026 we took on a new challenge with the Duatlón de las Américas, bringing our experience and technology to one of the region's most demanding races.",
+  },
+  "clientes.t4.badge": { es: "Reseña destacada", en: "Featured review" },
   "clientes.testimonioAria": { es: "Testimonio", en: "Testimonial" },
 
   // ─── Contacto ───────────────────────────────────────────────────────────
@@ -385,12 +395,43 @@ export const STR: Record<string, Entry> = {
     es: "Error de conexión. Verifica tu internet e intenta de nuevo.",
     en: "Connection error. Check your internet and try again.",
   },
-  "contacto.ubicacion": { es: "Caracas, Venezuela", en: "Caracas, Venezuela" },
-  "contacto.ubicacion.desc": {
-    es: "Ubicación central para servicios en todo el país",
-    en: "Central location for services nationwide",
+  "contacto.sedeMerida": {
+    es: "Sede principal: Mérida, estado Mérida, Venezuela",
+    en: "Main office: Merida, Merida state, Venezuela",
+  },
+  "contacto.sedeCaracas": {
+    es: "Sucursal dos: Caracas, Venezuela",
+    en: "Branch 2: Caracas, Venezuela",
+  },
+  "contacto.sedeCucuta": {
+    es: "Sucursal tres: Cúcuta, Norte de Santander, Colombia",
+    en: "Branch 3: Cucuta, Norte de Santander, Colombia",
+  },
+  "contacto.zonasTitulo": { es: "Zonas de operación", en: "Operating regions" },
+  "contacto.zonaMerida": { es: "Mérida", en: "Mérida" },
+  "contacto.zonaMeridaDesc": {
+    es: "Sede principal · Operaciones en toda Venezuela",
+    en: "Main headquarters · Operations across Venezuela",
+  },
+  "contacto.zonaCaracas": { es: "Caracas", en: "Caracas" },
+  "contacto.zonaCaracasDesc": {
+    es: "Sucursal dos · Operaciones nacionales",
+    en: "Branch 2 · Nationwide operations",
+  },
+  "contacto.zonaColombia": { es: "Cúcuta, Colombia", en: "Cúcuta, Colombia" },
+  "contacto.zonaColombiaDesc": {
+    es: "Sucursal tres · Con nuestra marca aliada Active Evolution",
+    en: "Branch 3 · With our partner brand Active Evolution",
+  },
+  "contacto.zonaColombiaIg": {
+    es: "Instagram · Active Evolution",
+    en: "Instagram · Active Evolution",
   },
   "contacto.telefonoTitulo": { es: "Teléfono", en: "Phone" },
+  "contacto.telefonoColombiaTitulo": {
+    es: "Teléfono Colombia",
+    en: "Colombia Phone",
+  },
   "contacto.emailTitulo": { es: "Email", en: "Email" },
   "contacto.whatsapp": { es: "WhatsApp", en: "WhatsApp" },
   "contacto.direccion": { es: "Dirección", en: "Address" },

@@ -44,12 +44,31 @@ const contactSchema = z.object({
 
 type ContactForm = z.infer<typeof contactSchema>;
 
+// ── Zonas de operación (columna derecha de Contáctanos) ─────────────────
+// Instagram de la marca aliada Active Evolution (perfil oficial confirmado).
+const ACTIVE_EVOLUTION_IG_URL = "https://www.instagram.com/activeevolutions";
+const COLOMBIA_PHONE_DISPLAY = "+57 350 239 8984";
+const COLOMBIA_PHONE_TEL = "tel:+573502398984";
+
+const zonasOperacion = [
+  { ciudadKey: "contacto.zonaMerida", descKey: "contacto.zonaMeridaDesc" },
+  { ciudadKey: "contacto.zonaCaracas", descKey: "contacto.zonaCaracasDesc" },
+  { ciudadKey: "contacto.zonaColombia", descKey: "contacto.zonaColombiaDesc" },
+];
+
 const contactInfo = [
   {
     icon: Phone,
     title: "contacto.telefonoTitulo",
     details: ["+58 412-016-2685"],
     action: "tel:+584120162685",
+  },
+  {
+    // Teléfono de la sucursal Colombia (Cúcuta) — contacto adicional
+    icon: Phone,
+    title: "contacto.telefonoColombiaTitulo",
+    details: [COLOMBIA_PHONE_DISPLAY],
+    action: COLOMBIA_PHONE_TEL,
   },
   {
     icon: Mail,
@@ -66,7 +85,12 @@ const contactInfo = [
   {
     icon: MapPin,
     title: "contacto.direccion",
-    details: ["contacto.ubicacion"],
+    // Las 3 sedes de VBR (principal + sucursales), una por línea
+    details: [
+      "contacto.sedeMerida",
+      "contacto.sedeCaracas",
+      "contacto.sedeCucuta",
+    ],
     action: "#",
   },
   {
@@ -321,16 +345,44 @@ export function ContactSection() {
             transition={{ duration: 0.5 }}
             className="space-y-6"
           >
-            {/* Map placeholder */}
-            <div className="rounded-2xl overflow-hidden h-48 bg-gray-200 relative">
-              <div className="absolute inset-0 gradient-dark flex items-center justify-center">
-                <div className="text-center text-white">
-                  <MapPin className="size-10 mx-auto mb-2 text-red-400" />
-                  <p className="font-semibold">Caracas, Venezuela</p>
-                  <p className="text-sm text-white/60">
-                    Ubicación central para servicios en todo el país
-                  </p>
-                </div>
+            {/* Zonas de operación: Mérida (sede principal), Caracas y Colombia */}
+            <div className="rounded-2xl gradient-dark px-5 py-5 text-white">
+              <p className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-white/80">
+                <MapPin className="size-4 text-red-400" />
+                {t("contacto.zonasTitulo")}
+              </p>
+              <div className="mt-4 space-y-4">
+                {zonasOperacion.map((zona, i) => (
+                  <div key={zona.ciudadKey} className="flex items-start gap-3">
+                    <span className="mt-0.5 inline-flex shrink-0 items-center rounded-md bg-white/10 px-2 py-0.5 text-xs font-bold text-white">
+                      {t(zona.ciudadKey)}
+                    </span>
+                    <div className="min-w-0 text-sm leading-snug text-white/80">
+                      <p>{t(zona.descKey)}</p>
+                      {/* Colombia: marca aliada Active Evolution (Instagram + teléfono) */}
+                      {i === zonasOperacion.length - 1 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                          <a
+                            href={ACTIVE_EVOLUTION_IG_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 font-medium text-white transition-colors hover:text-red-300"
+                          >
+                            <Instagram className="size-4" />
+                            {t("contacto.zonaColombiaIg")}
+                          </a>
+                          <a
+                            href={COLOMBIA_PHONE_TEL}
+                            className="inline-flex items-center gap-1.5 font-medium text-white transition-colors hover:text-red-300"
+                          >
+                            <Phone className="size-4" />
+                            {COLOMBIA_PHONE_DISPLAY}
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -353,11 +405,11 @@ export function ContactSection() {
                   </div>
                   <div>
                     <p className="font-semibold text-sm text-foreground">
-                      {info.title}
+                      {t(info.title)}
                     </p>
                     {info.details.map((detail) => (
                       <p key={detail} className="text-xs text-muted-foreground">
-                        {detail}
+                        {t(detail)}
                       </p>
                     ))}
                   </div>
@@ -365,7 +417,8 @@ export function ContactSection() {
               ))}
             </div>
 
-            {/* Social media — solo las redes oficiales de Venezuela Bike and Run */}
+            {/* Social media — redes oficiales de Venezuela Bike and Run +
+                la marca aliada Active Evolution */}
             <div className="bg-card rounded-xl border p-4">
               <p className="font-semibold text-sm mb-3">{t("contacto.seguenos")}</p>
               <div className="flex gap-3">
@@ -383,10 +436,16 @@ export function ContactSection() {
                     color: "bg-gray-900",
                   },
                   {
-                    name: "Instagram",
+                    name: "Instagram — Venezuela Bike and Run",
                     href: "https://www.instagram.com/venezuelabikeandrun",
                     icon: Instagram,
                     color: "bg-gradient-to-br from-purple-500 to-pink-500",
+                  },
+                  {
+                    name: "Instagram — Active Evolution (marca aliada)",
+                    href: ACTIVE_EVOLUTION_IG_URL,
+                    icon: Instagram,
+                    color: "bg-gradient-to-br from-orange-500 to-amber-600",
                   },
                 ].map((social) => (
                   <a
