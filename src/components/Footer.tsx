@@ -6,6 +6,7 @@ import { MapPin, Phone, Mail, ArrowUp, Facebook, Twitter, Instagram } from "luci
 import { useLanguage } from "@/lib/i18n";
 import { LegalModal } from "./LegalModal";
 import type { LegalKind } from "@/lib/legal-content";
+import { BanderaVenezuela, BanderaColombia } from "./Banderas";
 
 const quickLinks = [
   { label: "nav.inicio", href: "/", anchor: "#inicio" },
@@ -230,23 +231,32 @@ export function Footer() {
               <li className="flex items-start gap-2">
                 <MapPin className="size-4 text-red-400 shrink-0 mt-0.5" />
                 <span className="text-white/60 text-sm leading-relaxed">
-                  <span className="block">
-                    <span className="font-semibold text-white/80">
-                      Sede principal:
-                    </span>{" "}
-                    Mérida, estado Mérida, Venezuela.
+                  <span className="flex items-center gap-1.5">
+                    <BanderaVenezuela className="h-3.5 w-[21px] shrink-0 rounded-[2px] ring-1 ring-white/25" />
+                    <span>
+                      <span className="font-semibold text-white/80">
+                        Sede principal:
+                      </span>{" "}
+                      Mérida, estado Mérida, Venezuela.
+                    </span>
                   </span>
-                  <span className="block">
-                    <span className="font-semibold text-white/80">
-                      Sucursal dos:
-                    </span>{" "}
-                    Caracas.
+                  <span className="mt-1.5 flex items-center gap-1.5">
+                    <BanderaVenezuela className="h-3.5 w-[21px] shrink-0 rounded-[2px] ring-1 ring-white/25" />
+                    <span>
+                      <span className="font-semibold text-white/80">
+                        Sucursal:
+                      </span>{" "}
+                      Caracas.
+                    </span>
                   </span>
-                  <span className="block">
-                    <span className="font-semibold text-white/80">
-                      Sucursal tres:
-                    </span>{" "}
-                    Cúcuta, Colombia, Norte de Santander.
+                  <span className="mt-1.5 flex items-center gap-1.5">
+                    <BanderaColombia className="h-3.5 w-[21px] shrink-0 rounded-[2px] ring-1 ring-white/25" />
+                    <span>
+                      <span className="font-semibold text-white/80">
+                        Sucursal:
+                      </span>{" "}
+                      Cúcuta, Colombia, Norte de Santander.
+                    </span>
                   </span>
                 </span>
               </li>

@@ -33,6 +33,7 @@ import {
 import { SectionHeading } from "./SectionHeading";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/i18n";
+import { BanderaVenezuela, BanderaColombia } from "./Banderas";
 
 const contactSchema = z.object({
   name: z.string().min(2, "Ingresa tu nombre"),
@@ -51,10 +52,30 @@ const COLOMBIA_PHONE_DISPLAY = "+57 350 239 8984";
 const COLOMBIA_PHONE_TEL = "tel:+573502398984";
 
 const zonasOperacion = [
-  { ciudadKey: "contacto.zonaMerida", descKey: "contacto.zonaMeridaDesc" },
-  { ciudadKey: "contacto.zonaCaracas", descKey: "contacto.zonaCaracasDesc" },
-  { ciudadKey: "contacto.zonaColombia", descKey: "contacto.zonaColombiaDesc" },
+  {
+    ciudadKey: "contacto.zonaMerida",
+    descKey: "contacto.zonaMeridaDesc",
+    flag: "ve" as const,
+  },
+  {
+    ciudadKey: "contacto.zonaCaracas",
+    descKey: "contacto.zonaCaracasDesc",
+    flag: "ve" as const,
+  },
+  {
+    ciudadKey: "contacto.zonaColombia",
+    descKey: "contacto.zonaColombiaDesc",
+    flag: "co" as const,
+  },
 ];
+
+// Bandera que acompaña a cada sede en la tarjeta Dirección (SVG inline,
+// nunca emoji: los emojis de bandera no se renderizan en Windows)
+const BANDERA_POR_SEDE: Record<string, "ve" | "co"> = {
+  "contacto.sedeMerida": "ve",
+  "contacto.sedeCaracas": "ve",
+  "contacto.sedeCucuta": "co",
+};
 
 const contactInfo = [
   {
@@ -355,6 +376,11 @@ export function ContactSection() {
                 {zonasOperacion.map((zona, i) => (
                   <div key={zona.ciudadKey} className="flex items-start gap-3">
                     <span className="mt-0.5 inline-flex shrink-0 items-center rounded-md bg-white/10 px-2 py-0.5 text-xs font-bold text-white">
+                      {zona.flag === "ve" ? (
+                        <BanderaVenezuela className="mr-1.5 h-3 w-[18px] shrink-0 rounded-[2px] ring-1 ring-white/25" />
+                      ) : (
+                        <BanderaColombia className="mr-1.5 h-3 w-[18px] shrink-0 rounded-[2px] ring-1 ring-white/25" />
+                      )}
                       {t(zona.ciudadKey)}
                     </span>
                     <div className="min-w-0 text-sm leading-snug text-white/80">
@@ -407,11 +433,24 @@ export function ContactSection() {
                     <p className="font-semibold text-sm text-foreground">
                       {t(info.title)}
                     </p>
-                    {info.details.map((detail) => (
-                      <p key={detail} className="text-xs text-muted-foreground">
-                        {t(detail)}
-                      </p>
-                    ))}
+                    {info.details.map((detail) => {
+                      // Las sedes llevan su bandera (VE/CO) como SVG inline
+                      const bandera = BANDERA_POR_SEDE[detail];
+                      return (
+                        <p
+                          key={detail}
+                          className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                        >
+                          {bandera === "ve" && (
+                            <BanderaVenezuela className="h-3 w-[18px] shrink-0 rounded-[2px] ring-1 ring-black/10" />
+                          )}
+                          {bandera === "co" && (
+                            <BanderaColombia className="h-3 w-[18px] shrink-0 rounded-[2px] ring-1 ring-black/10" />
+                          )}
+                          <span>{t(detail)}</span>
+                        </p>
+                      );
+                    })}
                   </div>
                 </a>
               ))}

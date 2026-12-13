@@ -397,15 +397,15 @@ export const STR: Record<string, Entry> = {
   },
   "contacto.sedeMerida": {
     es: "Sede principal: Mérida, estado Mérida, Venezuela",
-    en: "Main office: Merida, Merida state, Venezuela",
+    en: "Main headquarters: Mérida, Mérida State, Venezuela",
   },
   "contacto.sedeCaracas": {
-    es: "Sucursal dos: Caracas, Venezuela",
-    en: "Branch 2: Caracas, Venezuela",
+    es: "Sucursal: Caracas",
+    en: "Branch: Caracas",
   },
   "contacto.sedeCucuta": {
-    es: "Sucursal tres: Cúcuta, Norte de Santander, Colombia",
-    en: "Branch 3: Cucuta, Norte de Santander, Colombia",
+    es: "Sucursal: Cúcuta, Colombia, Norte de Santander",
+    en: "Branch: Cúcuta, Colombia, Norte de Santander",
   },
   "contacto.zonasTitulo": { es: "Zonas de operación", en: "Operating regions" },
   "contacto.zonaMerida": { es: "Mérida", en: "Mérida" },
@@ -415,13 +415,13 @@ export const STR: Record<string, Entry> = {
   },
   "contacto.zonaCaracas": { es: "Caracas", en: "Caracas" },
   "contacto.zonaCaracasDesc": {
-    es: "Sucursal dos · Operaciones nacionales",
-    en: "Branch 2 · Nationwide operations",
+    es: "Sucursal · Operaciones nacionales",
+    en: "Branch · Nationwide operations",
   },
   "contacto.zonaColombia": { es: "Cúcuta, Colombia", en: "Cúcuta, Colombia" },
   "contacto.zonaColombiaDesc": {
-    es: "Sucursal tres · Con nuestra marca aliada Active Evolution",
-    en: "Branch 3 · With our partner brand Active Evolution",
+    es: "Sucursal · Con nuestra marca aliada Active Evolution",
+    en: "Branch · With our partner brand Active Evolution",
   },
   "contacto.zonaColombiaIg": {
     es: "Instagram · Active Evolution",
