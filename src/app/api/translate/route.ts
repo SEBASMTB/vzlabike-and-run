@@ -14,8 +14,10 @@ export const dynamic = "force-dynamic";
  * Resp: { ok: true, out: { [clave]: textoTraducido | textoOriginal } }
  *
  * Garantías: los NOMBRES PROPIOS (Venezuela Bike and Run, Active Evolution,
- * MangoCenter, Divina Pastora…) se verifican tras traducir y cualquier campo
- * que los altere vuelve al original en español. Fallos de red → originales.
+ * MangoCenter, Divina Pastora…) se protegen ANTES de traducir (el servicio
+ * recibe tokens [[n]] y jamás ve el nombre — «Divina Pastora» nunca sale como
+ * «Divine Shepherdess») y se verifican tras traducir: cualquier campo que los
+ * altere vuelve al original en español. Fallos de red → originales.
  * No toca pagos, bancos, tasas, dorsales ni correos: solo lectura pública.
  */
 

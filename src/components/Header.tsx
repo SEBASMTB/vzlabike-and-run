@@ -168,15 +168,37 @@ export function Header() {
                 <span className="whitespace-nowrap">+58 412-016-2685</span>
               </a>
 
-              {/* ── Selector de idioma ES/EN ── */}
+              {/* ── Selector de idioma ES/EN ──
+                  Muestra el idioma ACTIVO resaltado (ES | EN): el visitante ve
+                  en qué idioma está navegando, no al que cambiaría al pulsar
+                  (antes se mostraba solo el idioma destino). El tooltip sigue
+                  describiendo la acción del clic (nav.toggleIdioma). */}
               <button
                 onClick={toggle}
                 title={t("nav.toggleIdioma")}
                 aria-label={t("nav.toggleIdioma")}
-                className="inline-flex items-center gap-1.5 rounded-md border border-white/25 bg-white/5 px-2.5 h-9 text-xs font-bold text-white/80 hover:bg-white/10 hover:text-white transition-colors shrink-0"
+                className="group inline-flex items-center gap-1.5 rounded-md border border-white/25 bg-white/5 px-2.5 h-9 text-xs font-bold hover:bg-white/10 transition-colors shrink-0"
               >
-                <Languages className="size-4" />
-                <span>{lang === "es" ? "EN" : "ES"}</span>
+                <Languages className="size-4 text-white/80 group-hover:text-white transition-colors" />
+                <span
+                  className={cn(
+                    "transition-colors",
+                    lang === "es" ? "text-white" : "text-white/40 group-hover:text-white/75"
+                  )}
+                >
+                  ES
+                </span>
+                <span className="text-white/25 font-normal" aria-hidden="true">
+                  |
+                </span>
+                <span
+                  className={cn(
+                    "transition-colors",
+                    lang === "en" ? "text-white" : "text-white/40 group-hover:text-white/75"
+                  )}
+                >
+                  EN
+                </span>
               </button>
 
               {/* ── Acceso de la comunidad ── */}
@@ -295,14 +317,31 @@ export function Header() {
                   );
                 })}
                 <div className="border-t mt-2 pt-3 space-y-2">
-                  {/* Selector de idioma ES/EN en móvil */}
+                  {/* Selector de idioma ES/EN en móvil — idioma ACTIVO resaltado
+                      (antes mostraba la transición «Español → English») */}
                   <button
                     onClick={toggle}
                     title={t("nav.toggleIdioma")}
-                    className="w-full flex items-center justify-center gap-2 rounded-md border bg-muted/40 px-4 py-2.5 text-sm font-bold text-foreground transition-colors"
+                    className="w-full flex items-center justify-center gap-2 rounded-md border bg-muted/40 px-4 py-2.5 text-sm font-bold transition-colors"
                   >
-                    <Languages className="size-4" />
-                    <span>{lang === "es" ? "Español → English" : "English → Español"}</span>
+                    <Languages className="size-4 text-muted-foreground" />
+                    <span
+                      className={
+                        lang === "es" ? "text-foreground" : "text-muted-foreground"
+                      }
+                    >
+                      Español
+                    </span>
+                    <span className="text-muted-foreground/50 font-normal" aria-hidden="true">
+                      |
+                    </span>
+                    <span
+                      className={
+                        lang === "en" ? "text-foreground" : "text-muted-foreground"
+                      }
+                    >
+                      English
+                    </span>
                   </button>
                   {session ? (
                     <>

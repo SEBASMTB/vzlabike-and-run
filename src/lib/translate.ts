@@ -14,12 +14,16 @@ import { db } from "@/lib/db";
  * 2. Lo que falta se traduce con el endpoint gratuito translate_a/t de Google
  *    (sin clave), en LOTES de varios q= por petición y con troceado por líneas
  *    para textos largos (los saltos de línea sobreviven intactos).
- * 3. Protección de NOMBRES PROPIOS: tras traducir se verifica que cada nombre
- *    de la lista (Venezuela Bike and Run, Active Evolution, MangoCenter,
- *    Divina Pastora, etc.) siga presente; si el servicio lo alteró o lo
- *    perdió, ese campo vuelve AL ORIGINAL en español (nunca se muestra roto).
- *    Igual con la estructura HTML: si el original tenía etiquetas y el
- *    resultado perdió, el campo cae al original.
+ * 3. Protección de NOMBRES PROPIOS: ANTES de traducir, cada nombre de la
+ *    lista (Venezuela Bike and Run, Active Evolution, MangoCenter, Divina
+ *    Pastora, etc.) se sustituye por un token [[n]] que el servicio copia tal
+ *    cual — el servicio JAMÁS ve el nombre, así que no puede traducirlo
+ *    («Divina Pastora» nunca puede salir como «Divine Shepherdess»). Tras
+ *    traducir se reinsertan las coincidencias EXACTAS del original (misma
+ *    caja) y se VERIFICA que cada nombre siga presente; si el servicio
+ *    dañara un token o lo perdiera, ese campo vuelve AL ORIGINAL en español
+ *    (nunca se muestra roto). Igual con la estructura HTML: si el original
+ *    tenía etiquetas y el resultado perdió, el campo cae al original.
  * 4. Degradación elegante: si el servicio no responde, la función devuelve el
  *    texto original (la página sigue mostrando español, como hasta ahora) y
  *    NADA se cachea de un fallo.
@@ -100,6 +104,77 @@ function looksLikeHtml(text: string): boolean {
 function containsName(haystack: string, name: string): boolean {
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
   return new RegExp(esc, "i").test(haystack);
+}
+
+// ── Protección PREVENTIVA de nombres propios ─────────────────────────────────
+
+/** Tokens [[n]] (o [n]) que el propio mecanismo usa — si el organizador
+ * escribió tokens así a mano, ese ítem NO se protege (evita colisiones). */
+const SELF_TOKEN_RE = /\[\[\s*\d+\s*\]\]|\[\s*\d+\s*\]/;
+
+interface NameGuard {
+  /** texto con los nombres ya sustituidos por tokens [[n]] (lo que se envía a traducir). */
+  text: string;
+  /** true si el texto ya traía tokens [[n]] propios → se tradujo SIN protección. */
+  skipped: boolean;
+  /** reinserta cada coincidencia exacta del original en el texto traducido. */
+  restore: (translated: string) => string;
+}
+
+const IDENTITY_RESTORE: NameGuard["restore"] = (translated) => translated;
+
+/**
+ * Sustituye cada nombre propio presente en el texto por un token [[0]], [[1]],
+ * … que el servicio de traducción copia TAL CUAL (verificado en vivo contra el
+ * endpoint translate_a/t): así el servicio JAMÁS ve el nombre y no puede
+ * traducirlo — «Divina Pastora» no puede salir como «Divine Shepherdess»
+ * porque nunca la recibe. restore() devuelve cada coincidencia EXACTA del
+ * original (misma caja y espaciado que escribió el organizador). Si el
+ * servicio dañara un token más allá de la tolerancia de restauración, el
+ * nombre no reaparece y la verificación namesOk de translateTexts manda el
+ * campo al original en español — nunca se muestra roto ni maltraducido.
+ */
+function protectNames(text: string): NameGuard {
+  if (SELF_TOKEN_RE.test(text)) {
+    return { text, skipped: true, restore: IDENTITY_RESTORE };
+  }
+  const table = new Map<number, string>(); // token → coincidencia exacta del original
+  let idx = 0;
+  let out = text;
+  for (const name of PROTECTED_NAMES) {
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    out = out.replace(new RegExp(esc, "gi"), (m) => {
+      const i = idx++;
+      table.set(i, m);
+      return `[[${i}]]`;
+    });
+  }
+  if (idx === 0) return { text, skipped: false, restore: IDENTITY_RESTORE };
+  const restore = (translated: string): string => {
+    let res = translated;
+    for (const [i, original] of table) {
+      // Tolerante: si el servicio altera los corchetes ([[ 0 ]] o [0]) también
+      // se restaura — un token irrecuperable deja el nombre ausente y namesOk
+      // manda el campo al original en español.
+      res = res.replace(
+        new RegExp(`\\[\\[\\s*${i}\\s*\\]\\]|\\[\\s*${i}\\s*\\]`, "g"),
+        () => original
+      );
+    }
+    return res;
+  };
+  return { text: out, skipped: false, restore };
+}
+
+/**
+ * Reparación dura de la mala traducción conocida del nombre propio: si el
+ * servicio llegó a producir «Divine Shepherdess» (solo posible en ítems con
+ * tokens propios del organizador, que se traducen sin protección), se repone
+ * el nombre oficial. Con la protección preventiva activa es inalcanzable —
+ * cinturón y tirantes para la garantía «Divina Pastora nunca se traduce».
+ */
+function repairNames(translated: string): string {
+  return translated.replace(/Divine\s+Shepherdess/gi, "Divina Pastora");
 }
 
 /**
@@ -297,8 +372,10 @@ export async function translateTexts(
   const keys = Object.keys(items).filter((k) => typeof items[k] === "string");
   if (keys.length === 0) return { out, cached: 0, translated: 0, failed: 0 };
 
-  // 1) Normalización + ítems elegibles (topes de tamaño)
-  const eligible = new Map<string, string>(); // key → texto normalizado
+  // 1) Normalización + ítems elegibles (topes de tamaño) + protección
+  //    PREVENTIVA de nombres propios: al servicio va a ir el texto con tokens
+  //    [[n]] en lugar de los nombres — jamás los ve, jamás los traduce.
+  const eligible = new Map<string, { orig: string; guard: NameGuard }>(); // key → original normalizado + guardián
   for (const k of keys) {
     const normalized = normalizeBefore(items[k]);
     if (!normalized.trim() || normalized.length > MAX_ITEM_CHARS) {
@@ -306,15 +383,16 @@ export async function translateTexts(
       failed += 0; // no cuenta como fallo: simplemente no se traduce
       continue;
     }
-    eligible.set(k, normalized);
+    eligible.set(k, { orig: normalized, guard: protectNames(normalized) });
   }
 
-  // 2) Buscar en caché
-  const missing: Array<{ key: string; text: string }> = [];
+  // 2) Buscar en caché (la clave se calcula sobre el ORIGINAL normalizado, no
+  //    sobre el texto tokenizado: las entradas ya guardadas siguen sirviendo)
+  const missing: Array<{ key: string; orig: string; guard: NameGuard }> = [];
   if (eligible.size > 0) {
-    const ids = Array.from(eligible.entries()).map(([k, text]) => ({
+    const ids = Array.from(eligible.entries()).map(([k, v]) => ({
       key: k,
-      id: cacheId(to, text),
+      id: cacheId(to, v.orig),
     }));
     const hits = await cacheGetMany(ids.map((x) => x.id));
     for (const { key, id } of ids) {
@@ -323,7 +401,8 @@ export async function translateTexts(
         out[key] = hit;
         cached++;
       } else {
-        missing.push({ key, text: eligible.get(key) as string });
+        const v = eligible.get(key)!;
+        missing.push({ key, orig: v.orig, guard: v.guard });
       }
     }
   }
@@ -332,8 +411,8 @@ export async function translateTexts(
   type Part = { itemKey: string; idx: number; text: string };
   const parts: Part[] = [];
   const itemChunks = new Map<string, string[]>(); // itemKey → [traducciones de trozos]
-  for (const { key, text } of missing) {
-    const chunks = splitChunks(text);
+  for (const { key, guard } of missing) {
+    const chunks = splitChunks(guard.text);
     itemChunks.set(key, new Array(chunks.length).fill(""));
     chunks.forEach((c, idx) => parts.push({ itemKey: key, idx, text: c }));
   }
@@ -366,29 +445,32 @@ export async function translateTexts(
     });
   }
 
-  // 4) Reensamblar + verificación de nombres propios y estructura HTML
-  for (const { key, text } of missing) {
+  // 4) Reensamblar + restaurar nombres propios + verificación (nombres y HTML)
+  for (const { key, orig, guard } of missing) {
     const chunks = itemChunks.get(key) as string[];
     const joined = chunks.every((c) => c.length > 0) ? chunks.join("") : "";
 
     let final = "";
     if (joined) {
-      const fixed = glossaryFix(joined, text);
+      // Glosario deportivo → restauración de los nombres tokenizados (el
+      // servicio nunca los vio: reaparecen EXACTOS como en el original) →
+      // reparación dura de la mala traducción conocida («Divine Shepherdess»).
+      const restored = repairNames(guard.restore(glossaryFix(joined, guard.text)));
       // Nombres propios: los presentes en el original DEBEN seguir en la salida
-      const namesOk = PROTECTED_NAMES.filter((n) => containsName(text, n)).every((n) =>
-        containsName(fixed, n)
+      const namesOk = PROTECTED_NAMES.filter((n) => containsName(orig, n)).every((n) =>
+        containsName(restored, n)
       );
       // Estructura HTML: si el original tenía etiquetas, no puede perderlas
-      const origTags = (text.match(/</g) || []).length;
-      const outTags = (fixed.match(/</g) || []).length;
-      const tagsOk = !looksLikeHtml(text) || origTags === 0 || outTags >= origTags;
-      final = namesOk && tagsOk ? fixed : "";
+      const origTags = (orig.match(/</g) || []).length;
+      const outTags = (restored.match(/</g) || []).length;
+      const tagsOk = !looksLikeHtml(orig) || origTags === 0 || outTags >= origTags;
+      final = namesOk && tagsOk ? restored : "";
     }
 
     if (final) {
       out[key] = final;
       translatedNow++;
-      await cachePut(cacheId(to, text), to, final);
+      await cachePut(cacheId(to, orig), to, final);
     } else {
       out[key] = items[key]; // fallback elegante → español original
       failed++;
