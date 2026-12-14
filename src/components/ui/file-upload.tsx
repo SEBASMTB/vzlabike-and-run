@@ -63,8 +63,12 @@ export function FileUpload({
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
 
-  const isImage = value && value.startsWith("data:image");
-  const isPdf = value && value.startsWith("data:application/pdf");
+  // El preview admite data URLs (base64) Y URLs http(s) — antes solo
+  // data:image|pdf y un valor http dejaba la caja vacía ("no se refleja").
+  const isImage =
+    !!value &&
+    (value.startsWith("data:image") || /^https?:\/\//i.test(value));
+  const isPdf = !!value && value.startsWith("data:application/pdf");
 
   const handleFile = useCallback(
     (file: File) => {
@@ -137,6 +141,35 @@ export function FileUpload({
     [handleFile]
   );
 
+  // PEGAR (Ctrl+V): la ranura es enfocable (tabIndex) y reacciona al paste
+  // SOLO cuando está enfocada — cada ranura de banner maneja su propio
+  // pegado y dos ranuras nunca se pisan entre sí. Cubre clipboardData.files
+  // y el caso de navegadores que exponen la imagen solo en items.
+  const handlePaste = useCallback(
+    (e: React.ClipboardEvent) => {
+      const files = e.clipboardData?.files;
+      if (files && files.length > 0) {
+        e.preventDefault();
+        handleFile(files[0]);
+        return;
+      }
+      const items = e.clipboardData?.items;
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].kind === "file") {
+            const f = items[i].getAsFile();
+            if (f) {
+              e.preventDefault();
+              handleFile(f);
+              return;
+            }
+          }
+        }
+      }
+    },
+    [handleFile]
+  );
+
   const aspectClass =
     aspectRatio === "square"
       ? "aspect-square"
@@ -147,7 +180,23 @@ export function FileUpload({
       : "min-h-[120px]";
 
   return (
-    <div className={cn("w-full", className)}>
+    // Envoltorio enfocable + PEGADO + ARRATRE en AMBOS estados (con y sin
+    // imagen): antes la zona con preview no aceptaba soltar otra imagen y
+    // Ctrl+V no hacía nada — la ranura "no respondía".
+    <div
+      tabIndex={0}
+      onPaste={handlePaste}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={handleDrop}
+      className={cn(
+        "w-full rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-red-400/60",
+        className
+      )}
+    >
       {value ? (
         <div className="relative group">
           {isImage ? (
@@ -173,6 +222,12 @@ export function FileUpload({
               </p>
             </div>
           ) : null}
+          {/* Resaltado al arrastrar ENCIMA del preview (reemplazo directo) */}
+          {dragging && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-red-400 bg-red-50/80 text-sm font-semibold text-red-600">
+              Suelta para reemplazar
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -191,15 +246,12 @@ export function FileUpload({
           >
             Cambiar
           </button>
+          <p className="mt-1.5 text-center text-[11px] text-gray-400">
+            Arrastra otra imagen aquí o pega (Ctrl+V) para reemplazar
+          </p>
         </div>
       ) : (
         <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
           onClick={() => inputRef.current?.click()}
           className={cn(
             "w-full flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed cursor-pointer transition-all",
@@ -218,6 +270,9 @@ export function FileUpload({
             <p className="text-sm font-medium text-gray-600">{label}</p>
             {hint && <p className="text-xs text-gray-400">{hint}</p>}
             <p className="text-xs text-gray-400">Máximo {maxSize}MB</p>
+            <p className="text-xs text-gray-400">
+              o pega una imagen con Ctrl+V
+            </p>
           </div>
         </div>
       )}

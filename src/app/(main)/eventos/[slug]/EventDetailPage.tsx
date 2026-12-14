@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { formatEventDateLong } from "@/lib/date-utils";
+import { useLanguage } from "@/lib/i18n";
 import {
   evaluateRegistrationWindow,
   type RegistrationWindowInfo,
@@ -339,8 +340,8 @@ const detailIcons: Record<string, { icon: React.ReactNode; color: string }> = {
   ageCalc: { icon: <Calendar className="size-5" />, color: "text-teal-500" },
 };
 
-function formatDateFull(dateStr: string): string {
-  return formatEventDateLong(dateStr);
+function formatDateFull(dateStr: string, lang?: "es" | "en"): string {
+  return formatEventDateLong(dateStr, lang);
 }
 
 // ============================================================
@@ -365,6 +366,7 @@ const item = {
 // ============================================================
 
 export function EventDetailPage({ event, categories }: EventDetailPageProps) {
+  const { t, lang } = useLanguage();
   const spotsLeft = event.maxParticipants - event.registrationCount;
 
   // Ventana de inscripción: se evalúa en el cliente (post-mount) para evitar
@@ -374,16 +376,20 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
   useEffect(() => {
     const evaluate = () =>
       setWin(
-        evaluateRegistrationWindow({
-          registrationOpensAt: event.registrationOpensAt,
-          registrationClosesAt: event.registrationClosesAt,
-          registrationForceOpen: event.registrationForceOpen,
-        })
+        evaluateRegistrationWindow(
+          {
+            registrationOpensAt: event.registrationOpensAt,
+            registrationClosesAt: event.registrationClosesAt,
+            registrationForceOpen: event.registrationForceOpen,
+          },
+          new Date(),
+          lang // el aviso se muestra en el idioma activo (solo el mensaje)
+        )
       );
     evaluate();
     const t = setInterval(evaluate, 60_000);
     return () => clearInterval(t);
-  }, [event.registrationOpensAt, event.registrationClosesAt, event.registrationForceOpen]);
+  }, [event.registrationOpensAt, event.registrationClosesAt, event.registrationForceOpen, lang]);
 
   const windowClosed = Boolean(win && win.hasWindow && !win.isOpen);
 
@@ -424,11 +430,12 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
         return Clock;
     }
   };
-  // Fecha del cronograma en texto largo es-VE: "domingo, 7 de junio de 2026"
+  // Fecha del cronograma en texto largo según el idioma activo:
+  // es-VE "domingo, 7 de junio de 2026" · en-US "Sunday, June 7, 2026"
   const cronogramaFechaDisplay = (iso: string): string => {
     const d = new Date(`${iso}T12:00:00.000Z`);
     if (isNaN(d.getTime())) return iso;
-    const s = d.toLocaleDateString("es-VE", {
+    const s = d.toLocaleDateString(lang === "en" ? "en-US" : "es-VE", {
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -436,6 +443,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
     });
     return s.charAt(0).toUpperCase() + s.slice(1);
   };
+
+  // Etiqueta de disciplina traducida (caé en i18n con fallback al original)
+  const sportLabel = (s: string): string =>
+    sportTypeLabels[s] ? t(`detalle.sport.${s}`) : event.category || s;
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -469,16 +480,16 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
             >
               <div className="flex flex-wrap gap-2">
                 <Badge className={sportTypeColors[event.sportType] || sportTypeColors.other}>
-                  {sportTypeLabels[event.sportType] || event.category}
+                  {sportLabel(event.sportType)}
                 </Badge>
                 {event.featured && (
                   <Badge className="bg-red-500 text-white border-0">
-                    <Star className="size-3 mr-1" /> Destacado
+                    <Star className="size-3 mr-1" /> {t("eventos.destacado")}
                   </Badge>
                 )}
                 {event.status === "active" && (
                   <Badge className="bg-green-500 text-white border-0">
-                    Inscripciones Abiertas
+                    {t("detalle.inscripcionesAbiertas")}
                   </Badge>
                 )}
               </div>
@@ -490,7 +501,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               <div className="flex flex-wrap items-center gap-4 text-white/90">
                 <span className="flex items-center gap-1.5">
                   <Calendar className="size-4" />
-                  {formatDateFull(event.date)}
+                  {formatDateFull(event.date, lang)}
                 </span>
                 {event.eventTime && (
                   <span className="flex items-center gap-1.5">
@@ -521,7 +532,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 className="bg-gradient-to-br from-gray-50 to-gray-100/50 rounded-2xl p-6 border border-gray-200/50"
               >
                 <p className="text-sm font-medium text-muted-foreground mb-3">
-                  Cuenta Regresiva
+                  {t("detalle.cuentaRegresiva")}
                 </p>
                 <CountdownTimer targetDate={event.date} />
               </motion.div>
@@ -535,7 +546,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                     <Info className="size-5 text-red-500" />
-                    Información General
+                    {t("detalle.infoGeneral")}
                   </h2>
                   <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
                     <div
@@ -554,7 +565,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               >
                 <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                   <Calendar className="size-5 text-red-500" />
-                  Detalles del Evento
+                  {t("detalle.detallesTitulo")}
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow group">
@@ -563,7 +574,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         <Target className="size-5" />
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground mb-1">Distancia(s)</p>
+                        <p className="text-xs text-muted-foreground mb-1">{t("detalle.distancias")}</p>
                         <p className="font-semibold text-foreground">{event.distance}</p>
                       </div>
                     </div>
@@ -574,9 +585,9 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         <Flame className="size-5" />
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground mb-1">Disciplina</p>
+                        <p className="text-xs text-muted-foreground mb-1">{t("detalle.disciplina")}</p>
                         <p className="font-semibold text-foreground">
-                          {sportTypeLabels[event.sportType] || event.category}
+                          {sportLabel(event.sportType)}
                         </p>
                       </div>
                     </div>
@@ -587,7 +598,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         <MapPin className="size-5" />
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground mb-1">Lugar</p>
+                        <p className="text-xs text-muted-foreground mb-1">{t("detalle.lugar")}</p>
                         <p className="font-semibold text-foreground">{event.location}</p>
                       </div>
                     </div>
@@ -598,7 +609,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         <Users className="size-5" />
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground mb-1">Organizador</p>
+                        <p className="text-xs text-muted-foreground mb-1">{t("detalle.organizador")}</p>
                         <p className="font-semibold text-foreground">{event.organizer || "VzlaBike and Run®"}</p>
                       </div>
                     </div>
@@ -609,7 +620,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         <Users className="size-5" />
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground mb-1">Participantes</p>
+                        <p className="text-xs text-muted-foreground mb-1">{t("detalle.participantes")}</p>
                         <p className="font-semibold text-foreground">
                           {event.registrationCount} / {event.maxParticipants}
                         </p>
@@ -622,11 +633,11 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         <Calendar className="size-5" />
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground mb-1">Cálculo de Edad</p>
+                        <p className="text-xs text-muted-foreground mb-1">{t("detalle.calculoEdad")}</p>
                         <p className="font-semibold text-foreground">
                           {event.ageCalcMode === "calendar_year"
-                            ? "Año Calendario"
-                            : "Fecha del Día del Evento"}
+                            ? t("detalle.edadCalendario")
+                            : t("detalle.edadDiaEvento")}
                         </p>
                       </div>
                     </div>
@@ -644,12 +655,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                     <Target className="size-5 text-red-500" />
-                    Distancias y Cupos
+                    {t("detalle.distanciasCupos")}
                   </h2>
                   <p className="text-sm text-muted-foreground mb-4">
-                    Cada distancia tiene su propio cupo, precio y categorías —
-                    al inscribirte eliges una y el formulario aplica solo sus
-                    reglas.
+                    {t("detalle.distanciasNota")}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {event.distances.map((d) => {
@@ -675,17 +684,17 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                                 {d.label}
                                 {d.isRecreativa && (
                                   <span className="text-[10px] font-semibold uppercase text-purple-600 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
-                                    Recreativa
+                                    {t("detalle.recreativa")}
                                   </span>
                                 )}
                               </p>
                               <p className="text-xs text-muted-foreground mt-0.5">
-                                {d.distanceKm != null ? `${d.distanceKm} km` : "Caminata / recreativa"}
+                                {d.distanceKm != null ? `${d.distanceKm} km` : t("detalle.caminata")}
                               </p>
                             </div>
                             {soldOut ? (
                               <span className="shrink-0 text-[10px] font-bold uppercase text-white bg-red-600 rounded-full px-2.5 py-1">
-                                Agotada
+                                {t("detalle.agotada")}
                               </span>
                             ) : (
                               <p className="shrink-0 text-right">
@@ -706,10 +715,12 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                             }`}
                           >
                             {soldOut
-                              ? `Cupo completo (${d.maxParticipants} participantes)`
+                              ? t("detalle.cupoCompleto").replace("{n}", String(d.maxParticipants))
                               : remaining != null
-                                ? `${remaining} de ${d.maxParticipants} cupos disponibles`
-                                : "Cupo disponible · sin límite propio"}
+                                ? t("detalle.cuposRestantes")
+                                    .replace("{r}", String(remaining))
+                                    .replace("{m}", String(d.maxParticipants))
+                                : t("detalle.cupoSinLimite")}
                           </p>
                         </div>
                       );
@@ -727,11 +738,12 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                     <Tag className="size-5 text-red-500" />
-                    Categorías por Edad
+                    {t("detalle.categoriasTitulo")}
                   </h2>
                   <p className="text-sm text-muted-foreground mb-4">
-                    Las categorías se asignan automáticamente al momento de la inscripción según la disciplina{" "}
-                    <strong>{sportTypeLabels[event.sportType] || event.category}</strong>.
+                    {t("detalle.categoriasNota")}{" "}
+                    <strong>{sportLabel(event.sportType)}</strong>
+                    {t("detalle.categoriasNotaFin")}
                   </p>
                   <motion.div
                     className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"
@@ -762,7 +774,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-1">
                     <Clock className="size-5 text-red-500" />
-                    Cronograma del Evento
+                    {t("detalle.cronogramaTitulo")}
                   </h2>
                   {cronograma.fecha && (
                     <p className="text-sm text-muted-foreground mb-4 flex items-center gap-1.5">
@@ -825,7 +837,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                                   {/* Actividad */}
                                   <div className="flex-1 pt-1 min-w-0">
                                     <p className="font-semibold text-foreground text-sm sm:text-base leading-snug">
-                                      {item.titulo || "Actividad"}
+                                      {item.titulo || t("detalle.actividadDefault")}
                                     </p>
                                     {item.detalle && (
                                       <p className="mt-0.5 text-sm text-muted-foreground leading-relaxed">
@@ -853,7 +865,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                     <Shirt className="size-5 text-red-500" />
-                    Franela Oficial del Evento
+                    {t("detalle.franelaTitulo")}
                   </h2>
                   <div className="bg-white rounded-2xl border p-6 flex flex-col sm:flex-row gap-6 items-center">
                     <img
@@ -863,7 +875,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     />
                     {event.kitInfoDetails && (
                       <div className="flex-1">
-                        <h3 className="font-semibold text-foreground mb-2">Contenido del Kit</h3>
+                        <h3 className="font-semibold text-foreground mb-2">{t("detalle.kitContenido")}</h3>
                         <p className="text-sm text-muted-foreground whitespace-pre-line">
                           {event.kitInfoDetails}
                         </p>
@@ -894,7 +906,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                     <Package className="size-5 text-red-500" />
-                    Contenido del Kit
+                    {t("detalle.kitContenido")}
                   </h2>
                   <div className="bg-white rounded-2xl border p-6">
                     <p className="text-sm text-muted-foreground whitespace-pre-line">
@@ -913,10 +925,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-2">
                     <Shirt className="size-5 text-red-500" />
-                    Kit de Participante
+                    {t("detalle.kitTitulo")}
                   </h2>
                   <p className="text-sm text-muted-foreground mb-5">
-                    Todo lo que incluye tu inscripción
+                    {t("detalle.kitNota")}
                   </p>
                   <motion.div
                     className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4"
@@ -955,10 +967,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-2">
                     <Trophy className="size-5 text-yellow-500" />
-                    Premios
+                    {t("detalle.premiosTitulo")}
                   </h2>
                   <p className="text-sm text-muted-foreground mb-5">
-                    Reconocimiento a los mejores
+                    {t("detalle.premiosNota")}
                   </p>
 
                   {/* Podium for top 3 */}
@@ -1061,7 +1073,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     >
                       <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                         <Camera className="size-5 text-yellow-500" />
-                        Afiches de Premios
+                        {t("detalle.afichesTitulo")}
                       </h2>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {imgs.map((img: string, idx: number) => (
@@ -1095,13 +1107,16 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 // Pestaña Reglamento del panel vacía (sin texto ni PDF) →
                 // la sección desaparece por completo.
                 if (!customRules && !event.rulesFile) return null;
-                const reglamentoAuto = generateReglamentoDocument({
-                  title: event.title,
-                  date: event.date,
-                  location: event.location,
-                  organizer: event.organizer,
-                  sportType: event.sportType,
-                });
+                const reglamentoAuto = generateReglamentoDocument(
+                  {
+                    title: event.title,
+                    date: event.date,
+                    location: event.location,
+                    organizer: event.organizer,
+                    sportType: event.sportType,
+                  },
+                  lang // el PDF descargable sigue SIEMPRE en español
+                );
                 return (
                   <motion.section
                     id="reglamento"
@@ -1111,7 +1126,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                   >
                     <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                       <BookOpen className="size-5 text-red-500" />
-                      Reglas y Reglamento
+                      {t("detalle.reglasTitulo")}
                     </h2>
                     <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
                       <div className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-line leading-relaxed">
@@ -1130,7 +1145,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                           className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-medium transition-colors shadow-sm"
                         >
                           <FileDown className="size-4" />
-                          Descargar Reglamento (PDF)
+                          {t("detalle.descargarReglamento")}
                         </a>
                         {/* Reglamento completo subido por el organizador (si hay) */}
                         {event.rulesFile && (
@@ -1142,7 +1157,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                             className="inline-flex items-center gap-2 border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium transition-colors"
                           >
                             <FileText className="size-4" />
-                            Reglamento del organizador (archivo)
+                            {t("detalle.reglamentoArchivo")}
                             <ArrowRight className="size-4" />
                           </a>
                         )}
@@ -1195,7 +1210,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               >
                 <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                   <BarChart3 className="size-5 text-red-500" />
-                  Resultados del Evento
+                  {t("detalle.resultadosTitulo")}
                 </h2>
                 <div className="relative overflow-hidden rounded-2xl border border-white/10">
                   {/* Dark gradient background matching VBRWorks portal */}
@@ -1218,12 +1233,12 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                               <span className="text-white font-bold text-sm tracking-wide">VBRWorks</span>
                               <span className="text-white/30 font-light text-xs">®</span>
                             </div>
-                            <p className="text-white/40 text-xs">Plataforma de Resultados</p>
+                            <p className="text-white/40 text-xs">{t("detalle.plataformaResultados")}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 px-2.5 py-1 bg-green-500/10 border border-green-500/20 rounded-full">
                           <Activity className="size-3 text-green-400 animate-pulse" />
-                          <span className="text-[10px] font-medium text-green-400">EN LÍNEA</span>
+                          <span className="text-[10px] font-medium text-green-400">{t("detalle.enLinea")}</span>
                         </div>
                       </div>
 
@@ -1231,7 +1246,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       <div className="flex flex-wrap items-center gap-3 mb-6 text-xs">
                         <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-lg px-3 py-1.5">
                           <Calendar className="size-3.5 text-white/40" />
-                          <span className="text-white/60">{formatDateFull(event.date)}</span>
+                          <span className="text-white/60">{formatDateFull(event.date, lang)}</span>
                         </div>
                         <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-lg px-3 py-1.5">
                           <MapPin className="size-3.5 text-white/40" />
@@ -1240,7 +1255,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         {event.sportType && (
                           <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-lg px-3 py-1.5">
                             <Bike className="size-3.5 text-white/40" />
-                            <span className="text-white/60">{event.sportType === 'cycling' ? 'Ciclismo' : event.sportType === 'running' ? 'Running' : 'Multideporte'}</span>
+                            <span className="text-white/60">{event.sportType === 'cycling' ? t("detalle.sportCiclismo") : event.sportType === 'running' ? t("detalle.sportRunning") : t("detalle.sportMulti")}</span>
                           </div>
                         )}
                       </div>
@@ -1248,10 +1263,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       {/* Feature cards */}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
                         {[
-                          { icon: <Radio className="size-4" />, label: 'Cronometraje RFID', desc: 'Tiempos oficiales' },
-                          { icon: <Zap className="size-4" />, label: 'En Vivo', desc: 'Tiempo real' },
-                          { icon: <BarChart3 className="size-4" />, label: 'Estadísticas', desc: 'Data detallada' },
-                          { icon: <Users className="size-4" />, label: 'Clasificaciones', desc: 'Posiciones' },
+                          { icon: <Radio className="size-4" />, label: t("detalle.resCronoL"), desc: t("detalle.resCronoD") },
+                          { icon: <Zap className="size-4" />, label: t("detalle.resVivoL"), desc: t("detalle.resVivoD") },
+                          { icon: <BarChart3 className="size-4" />, label: t("detalle.resStatsL"), desc: t("detalle.resStatsD") },
+                          { icon: <Users className="size-4" />, label: t("detalle.resClasL"), desc: t("detalle.resClasD") },
                         ].map((f) => (
                           <div
                             key={f.label}
@@ -1275,11 +1290,11 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                           className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white font-semibold text-sm rounded-xl px-6 py-3 transition-all duration-300 hover:shadow-lg hover:shadow-red-500/25 hover:-translate-y-0.5"
                         >
                           <BarChart3 className="size-4" />
-                          Ver Resultados
+                          {t("detalle.verResultados")}
                           <ExternalLink className="size-3.5" />
                         </a>
                         <p className="text-white/25 text-[11px]">
-                          Resultados procesados por VBRWorks®
+                          {t("detalle.resultadosPor")}
                         </p>
                       </div>
                     </div>
@@ -1302,7 +1317,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 >
                   {/* Price Header */}
                   <div className="gradient-primary p-6 text-white text-center">
-                    <p className="text-sm opacity-90 mb-1">Inversión</p>
+                    <p className="text-sm opacity-90 mb-1">{t("detalle.inversion")}</p>
                     <div className="flex items-center justify-center gap-3">
                       <div>
                         <span className="text-4xl font-bold">{event.currency === "EUR" ? "€" : "$"}{event.price.toFixed(0)}</span>
@@ -1321,7 +1336,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     <div className="space-y-2 text-sm">
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <Calendar className="size-4 shrink-0" />
-                        <span>{formatDateFull(event.date)}</span>
+                        <span>{formatDateFull(event.date, lang)}</span>
                       </div>
                       {event.eventTime && (
                         <div className="flex items-center gap-2 text-muted-foreground">
@@ -1340,9 +1355,9 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     {/* Spots */}
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-sm">
-                        <span className="text-muted-foreground">Cupos disponibles</span>
+                        <span className="text-muted-foreground">{t("detalle.cuposDisponibles")}</span>
                         <span className={spotsLeft <= 10 ? "text-red-600 font-semibold" : "font-medium"}>
-                          {spotsLeft > 0 ? spotsLeft : 0} de {event.maxParticipants}
+                          {spotsLeft > 0 ? spotsLeft : 0} {t("detalle.de")} {event.maxParticipants}
                         </span>
                       </div>
                       <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
@@ -1353,12 +1368,12 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       </div>
                       {spotsLeft <= 10 && spotsLeft > 0 && (
                         <p className="text-xs text-red-500 font-medium">
-                          ¡Quedan pocos cupos!
+                          {t("detalle.pocosCupos")}
                         </p>
                       )}
                       {spotsLeft <= 0 && (
                         <p className="text-xs text-red-500 font-medium">
-                          Cupos agotados
+                          {t("detalle.cuposAgotados")}
                         </p>
                       )}
                       <Link
@@ -1366,7 +1381,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600 hover:text-red-700 mt-1"
                       >
                         <Users className="size-3.5" />
-                        Ver lista de inscritos ({event.registrationCount})
+                        {t("detalle.verInscritos")} ({event.registrationCount})
                       </Link>
 
                       {/* Consulta de dorsal + caja de retiro */}
@@ -1395,17 +1410,17 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     )}
                     {event.status === "cancelled" ? (
                       <Button disabled className="w-full" size="lg">
-                        Evento Cancelado
+                        {t("detalle.eventoCancelado")}
                       </Button>
                     ) : windowClosed ? (
                       <Button disabled className="w-full" size="lg">
                         {win?.state === "before"
-                          ? "Inscripciones Próximamente"
-                          : "Inscripciones Cerradas"}
+                          ? t("detalle.inscProximamente")
+                          : t("detalle.inscCerradas")}
                       </Button>
                     ) : spotsLeft <= 0 ? (
                       <Button disabled className="w-full" size="lg">
-                        Cupos Agotados
+                        {t("detalle.cuposAgotados")}
                       </Button>
                     ) : (
                       <Link href={`/eventos/${event.slug}/inscribirse`} className="block">
@@ -1413,7 +1428,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                           className="w-full gradient-primary text-white border-0 hover:opacity-90"
                           size="lg"
                         >
-                          Inscribirme Ahora
+                          {t("detalle.inscribirme")}
                           <ArrowRight className="size-4 ml-2" />
                         </Button>
                       </Link>
@@ -1432,7 +1447,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                             className="flex items-center justify-center gap-2 w-full rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-sm px-4 py-2.5 transition-colors"
                           >
                             <RouteIcon className="size-4 shrink-0" />
-                            <span className="truncate">{r.label || "Ver recorrido en PlotARoute"}</span>
+                            <span className="truncate">{r.label || t("detalle.verRecorrido")}</span>
                             <ExternalLink className="size-3.5 shrink-0" />
                           </a>
                         ))}
@@ -1440,7 +1455,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     )}
 
                     <p className="text-xs text-center text-muted-foreground">
-                      Acepta la liberación de responsabilidad al inscribirte
+                      {t("detalle.aceptaLiberacion")}
                     </p>
                   </div>
                 </motion.div>
@@ -1448,13 +1463,13 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 {/* Payment Methods Preview */}
                 <div className="bg-gray-50 rounded-xl p-4 border">
                   <p className="text-xs font-medium text-muted-foreground mb-2">
-                    Métodos de pago aceptados:
+                    {t("detalle.metodosPago")}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Badge variant="outline" className="text-xs">Binance</Badge>
                     <Badge variant="outline" className="text-xs">Zelle</Badge>
-                    <Badge variant="outline" className="text-xs">Pago Móvil</Badge>
-                    <Badge variant="outline" className="text-xs">Transferencia</Badge>
+                    <Badge variant="outline" className="text-xs">{t("detalle.pagoMovil")}</Badge>
+                    <Badge variant="outline" className="text-xs">{t("detalle.transferencia")}</Badge>
                   </div>
                 </div>
               </div>

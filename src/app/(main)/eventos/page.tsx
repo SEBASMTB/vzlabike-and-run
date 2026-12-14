@@ -27,6 +27,7 @@ import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { CountdownTimer } from "@/components/CountdownTimer";
 import { sportTypeToCategory } from "@/components/EventCard";
+import { useLanguage } from "@/lib/i18n";
 
 // ============================================================
 // Types
@@ -57,15 +58,24 @@ interface EventData {
 }
 
 // ============================================================
-// Sport type filters
+// Sport type filters (etiquetas vía i18n — labelKey)
 // ============================================================
 const sportFilters = [
-  { key: "all", label: "Todos", icon: Filter },
-  { key: "running", label: "Carreras", icon: Activity },
-  { key: "mtb", label: "MTB", icon: Bike },
-  { key: "triathlon", label: "Triatlón", icon: Zap },
-  { key: "virtual", label: "Virtual", icon: Radio },
+  { key: "all", labelKey: "eventos.filtros.todos", icon: Filter },
+  { key: "running", labelKey: "eventos.filtros.carreras", icon: Activity },
+  { key: "mtb", labelKey: "eventos.filtros.mtb", icon: Bike },
+  { key: "triathlon", labelKey: "eventos.filtros.triatlon", icon: Zap },
+  { key: "virtual", labelKey: "eventos.filtros.virtual", icon: Radio },
 ] as const;
+
+// Etiqueta de categoría traducida (el color se elige por el valor original)
+const CAT_LABEL_KEY: Record<string, string> = {
+  Carrera: "eventos.cat.carrera",
+  Triatlón: "eventos.cat.triatlon",
+  Triatlon: "eventos.cat.triatlon",
+  Virtual: "eventos.cat.virtual",
+  MTB: "eventos.cat.mtb",
+};
 
 const categoryColors: Record<string, string> = {
   Carrera: "bg-red-100 text-red-700 border-red-200",
@@ -86,8 +96,8 @@ const categoryGradients: Record<string, string> = {
 // ============================================================
 // Helpers
 // ============================================================
-function formatDate(dateStr: string): string {
-  return formatEventDateLong(dateStr);
+function formatDate(dateStr: string, lang?: "es" | "en"): string {
+  return formatEventDateLong(dateStr, lang);
 }
 
 function getEventStatus(date: string): "upcoming" | "past" {
@@ -98,6 +108,7 @@ function getEventStatus(date: string): "upcoming" | "past" {
 // Event List Card (compact version for listing page)
 // ============================================================
 function EventListCard({ event }: { event: EventData }) {
+  const { t, lang } = useLanguage();
   const gradientClass =
     categoryGradients[event.category] || "from-red-500 to-red-600";
   const colorClass =
@@ -141,21 +152,21 @@ function EventListCard({ event }: { event: EventData }) {
           <Badge
             className={`absolute top-3 left-3 ${colorClass} border font-medium`}
           >
-            {event.category}
+            {t(CAT_LABEL_KEY[event.category] || "eventos.cat.carrera")}
           </Badge>
 
           {/* Featured Badge (oculto en eventos finalizados) */}
           {event.featured && status !== "past" && (
             <Badge className="absolute top-3 right-3 bg-red-500 text-white border-0 font-medium">
               <Flame className="size-3 mr-1" />
-              Destacado
+              {t("eventos.destacado")}
             </Badge>
           )}
 
           {/* Cinta de evento finalizado sobre la imagen */}
           {status === "past" && (
             <div className="absolute top-3 -right-9 rotate-45 bg-gray-900 text-white text-[11px] font-bold uppercase tracking-widest px-10 py-1 shadow-lg">
-              Finalizado
+              {t("eventos.finalizado")}
             </div>
           )}
 
@@ -177,7 +188,7 @@ function EventListCard({ event }: { event: EventData }) {
           <div className="space-y-2 mb-4">
             <div className="flex items-center gap-2 text-muted-foreground">
               <Calendar className="size-4 shrink-0" />
-              <span className="text-sm">{formatDate(event.date)}</span>
+              <span className="text-sm">{formatDate(event.date, lang)}</span>
             </div>
             <div className="flex items-center gap-2 text-muted-foreground">
               <MapPin className="size-4 shrink-0" />
@@ -195,7 +206,9 @@ function EventListCard({ event }: { event: EventData }) {
           {/* Price & CTA */}
           <div className="flex items-center justify-between pt-4 border-t">
             <div>
-              <span className="text-sm text-muted-foreground">Desde</span>
+              <span className="text-sm text-muted-foreground">
+                {t("eventos.desde")}
+              </span>
               <div className="text-2xl font-bold text-foreground">
                 ${Number(event.price || 0).toFixed(0)}
                 <span className="text-sm font-normal text-muted-foreground ml-1">
@@ -207,7 +220,7 @@ function EventListCard({ event }: { event: EventData }) {
               size="lg"
               className="gradient-primary text-white border-0 hover:opacity-90"
             >
-              Ver Detalles
+              {t("eventos.verDetalles")}
               <ArrowRight className="size-4" />
             </Button>
           </div>
@@ -221,6 +234,7 @@ function EventListCard({ event }: { event: EventData }) {
 // Main Events Listing Page
 // ============================================================
 export default function EventosPage() {
+  const { t, lang } = useLanguage();
   const [events, setEvents] = useState<EventData[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -309,7 +323,7 @@ export default function EventosPage() {
               className="inline-flex items-center gap-2 text-sm text-white/60 hover:text-white transition-colors mb-6"
             >
               <ChevronLeft className="size-4" />
-              Volver al Inicio
+              {t("eventos.volver")}
             </Link>
             <motion.h1
               initial={{ opacity: 0, y: 20 }}
@@ -317,7 +331,7 @@ export default function EventosPage() {
               transition={{ duration: 0.5 }}
               className="text-4xl md:text-5xl font-bold text-white mb-4"
             >
-              Todos los Eventos
+              {t("eventos.paginaTitulo")}
             </motion.h1>
             <motion.p
               initial={{ opacity: 0, y: 20 }}
@@ -325,8 +339,7 @@ export default function EventosPage() {
               transition={{ duration: 0.5, delay: 0.1 }}
               className="text-lg text-white/80 max-w-2xl [text-shadow:0_1px_4px_rgba(0,0,0,0.7)]"
             >
-              Descubre todos los eventos deportivos organizados por VzlaBike
-              and Run. Carreras, MTB, Triatlones y más en Venezuela.
+              {t("eventos.paginaSubtitulo")}
             </motion.p>
 
             {/* Stats */}
@@ -340,14 +353,14 @@ export default function EventosPage() {
                 <Activity className="size-5 text-red-400" />
                 <span className="text-sm">
                   <strong className="text-white">{events.length}</strong>{" "}
-                  eventos totales
+                  {t("eventos.statTotal")}
                 </span>
               </div>
               <div className="flex items-center gap-2 text-white/80">
                 <Calendar className="size-5 text-red-400" />
                 <span className="text-sm">
                   <strong className="text-white">{upcomingEvents.length}</strong>{" "}
-                  próximos
+                  {t("eventos.statProximos")}
                 </span>
               </div>
               <div className="flex items-center gap-2 text-white/80">
@@ -356,9 +369,9 @@ export default function EventosPage() {
                   <strong className="text-white">
                     {events
                       .reduce((sum, e) => sum + (e._count?.registrations || e.registrationCount || 0), 0)
-                      .toLocaleString("es-VE")}
+                      .toLocaleString(lang === "en" ? "en-US" : "es-VE")}
                   </strong>{" "}
-                  inscripciones
+                  {t("eventos.statInscripciones")}
                 </span>
               </div>
             </motion.div>
@@ -385,7 +398,7 @@ export default function EventosPage() {
                       }`}
                     >
                       <Icon className="size-4" />
-                      {filter.label}
+                      {t(filter.labelKey)}
                     </button>
                   );
                 })}
@@ -395,7 +408,7 @@ export default function EventosPage() {
               <div className="relative w-full sm:w-72">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                 <Input
-                  placeholder="Buscar evento..."
+                  placeholder={t("eventos.buscarPh")}
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="pl-10"
@@ -412,7 +425,7 @@ export default function EventosPage() {
             <div className="mb-12">
               <h2 className="text-2xl font-bold text-foreground mb-6 flex items-center gap-2">
                 <Calendar className="size-6 text-red-500" />
-                Próximos Eventos
+                {t("eventos.proximosTitulo")}
                 <Badge
                   variant="secondary"
                   className="ml-2 bg-red-100 text-red-700"
@@ -444,7 +457,7 @@ export default function EventosPage() {
             <div>
               <h2 className="text-2xl font-bold text-foreground mb-6 flex items-center gap-2">
                 <Calendar className="size-6 text-gray-400" />
-                Eventos Pasados
+                {t("eventos.pasadosTitulo")}
                 <Badge variant="secondary" className="ml-2">
                   {pastEvents.length}
                 </Badge>
@@ -477,12 +490,12 @@ export default function EventosPage() {
             >
               <Calendar className="size-16 text-muted-foreground mx-auto mb-4" />
               <h3 className="text-xl font-semibold text-foreground mb-2">
-                No se encontraron eventos
+                {t("eventos.vacioTitulo")}
               </h3>
               <p className="text-muted-foreground mb-6">
                 {searchTerm || activeFilter !== "all"
-                  ? "Intenta con otros filtros o términos de búsqueda"
-                  : "Aún no hay eventos disponibles"}
+                  ? t("eventos.vacioFiltros")
+                  : t("eventos.vacioSinEventos")}
               </p>
               {(searchTerm || activeFilter !== "all") && (
                 <Button
@@ -492,7 +505,7 @@ export default function EventosPage() {
                     setActiveFilter("all");
                   }}
                 >
-                  Limpiar filtros
+                  {t("eventos.limpiarFiltros")}
                 </Button>
               )}
             </motion.div>

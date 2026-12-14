@@ -127,14 +127,15 @@ export function utcToCaracasDatetimeLocal(
   return `${map.year}-${map.month}-${map.day}T${hour}:${map.minute}`;
 }
 
-/** Fecha legible en hora de Venezuela: "20 dic 2026, 08:00 a. m." */
+/** Fecha legible en hora de Venezuela: "20 dic 2026, 08:00 a. m." · "Dec 20, 2026, 8:00 AM" (en) */
 export function formatCaracasDateTime(
-  dateLike: string | Date | null | undefined
+  dateLike: string | Date | null | undefined,
+  lang?: "es" | "en"
 ): string {
   if (!dateLike) return "";
   const d = typeof dateLike === "string" ? new Date(dateLike) : dateLike;
   if (isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("es-VE", {
+  return new Intl.DateTimeFormat(lang === "en" ? "en-US" : "es-VE", {
     timeZone: CARACAS_TZ,
     day: "numeric",
     month: "short",
@@ -178,8 +179,13 @@ interface WindowSourceEvent {
  */
 export function evaluateRegistrationWindow(
   event: WindowSourceEvent | null | undefined,
-  now: Date = new Date()
+  now: Date = new Date(),
+  // Idioma del MENSAJE público (la lógica/las fechas no cambian; los
+  // endpoints de inscripción siguen llamando sin lang → español)
+  lang: "es" | "en" = "es"
 ): RegistrationWindowInfo {
+  const en = lang === "en";
+  const tzLabel = en ? "Caracas time" : CARACAS_TZ_LABEL;
   const forced =
     event?.registrationForceOpen === true ||
     event?.registrationForceOpen === 1;
@@ -190,8 +196,12 @@ export function evaluateRegistrationWindow(
   const opensAt = parseWindowValueToUtc(event?.registrationOpensAt);
   const closesAt = parseWindowValueToUtc(event?.registrationClosesAt);
 
-  const opensAtLabel = opensAt ? formatCaracasDateTime(opensAt) : "";
-  const closesAtLabel = closesAt ? formatCaracasDateTime(closesAt) : "";
+  const opensAtLabel = opensAt
+    ? formatCaracasDateTime(opensAt, lang)
+    : "";
+  const closesAtLabel = closesAt
+    ? formatCaracasDateTime(closesAt, lang)
+    : "";
 
   const hasWindow = Boolean(opensAt || closesAt);
 
@@ -216,8 +226,12 @@ export function evaluateRegistrationWindow(
       isOpen: true,
       forced: true,
       message: closesAt
-        ? `Inscripciones abiertas (apertura manual del organizador) — cierran el ${closesAtLabel} (${CARACAS_TZ_LABEL}).`
-        : "Inscripciones abiertas (apertura manual del organizador).",
+        ? en
+          ? `Registration open (manually opened by the organizer) — closes ${closesAtLabel} (${tzLabel}).`
+          : `Inscripciones abiertas (apertura manual del organizador) — cierran el ${closesAtLabel} (${tzLabel}).`
+        : en
+          ? "Registration open (manually opened by the organizer)."
+          : "Inscripciones abiertas (apertura manual del organizador).",
       opensAtLabel,
       closesAtLabel,
       opensAtIso: opensAt ? opensAt.toISOString() : null,
@@ -231,7 +245,9 @@ export function evaluateRegistrationWindow(
       state: "before",
       isOpen: false,
       forced: false,
-      message: `Las inscripciones abren el ${opensAtLabel} (${CARACAS_TZ_LABEL}). ¡Prepárate!`,
+      message: en
+        ? `Registration opens on ${opensAtLabel} (${tzLabel}). Get ready!`
+        : `Las inscripciones abren el ${opensAtLabel} (${tzLabel}). ¡Prepárate!`,
       opensAtLabel,
       closesAtLabel,
       opensAtIso: opensAt.toISOString(),
@@ -245,7 +261,9 @@ export function evaluateRegistrationWindow(
       state: "after",
       isOpen: false,
       forced: false,
-      message: `Las inscripciones cerraron el ${closesAtLabel} (${CARACAS_TZ_LABEL}).`,
+      message: en
+        ? `Registration closed on ${closesAtLabel} (${tzLabel}).`
+        : `Las inscripciones cerraron el ${closesAtLabel} (${tzLabel}).`,
       opensAtLabel,
       closesAtLabel,
       opensAtIso: opensAt ? opensAt.toISOString() : null,
@@ -260,8 +278,12 @@ export function evaluateRegistrationWindow(
     isOpen: true,
     forced: false,
     message: closesAt
-      ? `¡Inscripciones abiertas! Cierran el ${closesAtLabel} (${CARACAS_TZ_LABEL}).`
-      : "¡Inscripciones abiertas!",
+      ? en
+        ? `Registration is open! It closes on ${closesAtLabel} (${tzLabel}).`
+        : `¡Inscripciones abiertas! Cierran el ${closesAtLabel} (${tzLabel}).`
+      : en
+        ? "Registration is open!"
+        : "¡Inscripciones abiertas!",
     opensAtLabel,
     closesAtLabel,
     opensAtIso: opensAt ? opensAt.toISOString() : null,

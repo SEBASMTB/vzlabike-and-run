@@ -354,6 +354,233 @@ export const STR: Record<string, Entry> = {
   "clientes.t4.badge": { es: "Reseña destacada", en: "Featured review" },
   "clientes.testimonioAria": { es: "Testimonio", en: "Testimonial" },
 
+  // ─── Eventos — listado público (/eventos) ───────────────────────────────
+  "eventos.volver": { es: "Volver al Inicio", en: "Back to Home" },
+  "eventos.paginaTitulo": { es: "Todos los Eventos", en: "All Events" },
+  "eventos.paginaSubtitulo": {
+    es: "Descubre todos los eventos deportivos organizados por VzlaBike and Run. Carreras, MTB, Triatlones y más en Venezuela.",
+    en: "Discover all the sports events organized by VzlaBike and Run. Road races, MTB, triathlons and more in Venezuela.",
+  },
+  "eventos.statTotal": { es: "eventos totales", en: "total events" },
+  "eventos.statProximos": { es: "próximos", en: "upcoming" },
+  "eventos.statInscripciones": { es: "inscripciones", en: "registrations" },
+  "eventos.filtros.todos": { es: "Todos", en: "All" },
+  "eventos.filtros.carreras": { es: "Carreras", en: "Road Races" },
+  "eventos.filtros.mtb": { es: "MTB", en: "MTB" },
+  "eventos.filtros.triatlon": { es: "Triatlón", en: "Triathlon" },
+  "eventos.filtros.virtual": { es: "Virtual", en: "Virtual" },
+  "eventos.buscarPh": { es: "Buscar evento...", en: "Search event..." },
+  "eventos.proximosTitulo": { es: "Próximos Eventos", en: "Upcoming Events" },
+  "eventos.pasadosTitulo": { es: "Eventos Pasados", en: "Past Events" },
+  "eventos.vacioTitulo": {
+    es: "No se encontraron eventos",
+    en: "No events found",
+  },
+  "eventos.vacioFiltros": {
+    es: "Intenta con otros filtros o términos de búsqueda",
+    en: "Try different filters or search terms",
+  },
+  "eventos.vacioSinEventos": {
+    es: "Aún no hay eventos disponibles",
+    en: "No events available yet",
+  },
+  "eventos.limpiarFiltros": { es: "Limpiar filtros", en: "Clear filters" },
+  "eventos.destacado": { es: "Destacado", en: "Featured" },
+  "eventos.finalizado": { es: "Finalizado", en: "Completed" },
+  "eventos.desde": { es: "Desde", en: "From" },
+  "eventos.verDetalles": { es: "Ver Detalles", en: "View Details" },
+  // Etiqueta de categoría en el badge de la tarjeta (derivada de sportType)
+  "eventos.cat.carrera": { es: "Carrera", en: "Race" },
+  "eventos.cat.triatlon": { es: "Triatlón", en: "Triathlon" },
+  "eventos.cat.virtual": { es: "Virtual", en: "Virtual" },
+  "eventos.cat.mtb": { es: "MTB", en: "MTB" },
+
+  // ─── Eventos — detalle del evento (/eventos/[slug]) ─────────────────────
+  "detalle.inscripcionesAbiertas": {
+    es: "Inscripciones Abiertas",
+    en: "Registration Open",
+  },
+  "detalle.cuentaRegresiva": { es: "Cuenta Regresiva", en: "Countdown" },
+  "detalle.infoGeneral": {
+    es: "Información General",
+    en: "General Information",
+  },
+  "detalle.detallesTitulo": {
+    es: "Detalles del Evento",
+    en: "Event Details",
+  },
+  "detalle.distancias": { es: "Distancia(s)", en: "Distance(s)" },
+  "detalle.disciplina": { es: "Disciplina", en: "Discipline" },
+  "detalle.lugar": { es: "Lugar", en: "Location" },
+  "detalle.organizador": { es: "Organizador", en: "Organizer" },
+  "detalle.participantes": { es: "Participantes", en: "Participants" },
+  "detalle.calculoEdad": { es: "Cálculo de Edad", en: "Age Calculation" },
+  "detalle.edadCalendario": { es: "Año Calendario", en: "Calendar Year" },
+  "detalle.edadDiaEvento": {
+    es: "Fecha del Día del Evento",
+    en: "Event Day Date",
+  },
+  "detalle.distanciasCupos": {
+    es: "Distancias y Cupos",
+    en: "Distances & Spots",
+  },
+  "detalle.distanciasNota": {
+    es: "Cada distancia tiene su propio cupo, precio y categorías — al inscribirte eliges una y el formulario aplica solo sus reglas.",
+    en: "Each distance has its own cap, price and categories — when you register you pick one and the form applies only its rules.",
+  },
+  "detalle.recreativa": { es: "Recreativa", en: "Recreational" },
+  "detalle.caminata": {
+    es: "Caminata / recreativa",
+    en: "Walk / recreational",
+  },
+  "detalle.agotada": { es: "Agotada", en: "Sold out" },
+  "detalle.cupoCompleto": {
+    es: "Cupo completo ({n} participantes)",
+    en: "Full ({n} participants)",
+  },
+  "detalle.cuposRestantes": {
+    es: "{r} de {m} cupos disponibles",
+    en: "{r} of {m} spots available",
+  },
+  "detalle.cupoSinLimite": {
+    es: "Cupo disponible · sin límite propio",
+    en: "Open capacity · no individual cap",
+  },
+  "detalle.categoriasTitulo": {
+    es: "Categorías por Edad",
+    en: "Age Categories",
+  },
+  "detalle.categoriasNota": {
+    es: "Las categorías se asignan automáticamente al momento de la inscripción según la disciplina",
+    en: "Categories are assigned automatically at registration based on the",
+  },
+  "detalle.categoriasNotaFin": { es: ".", en: " discipline." },
+  "detalle.cronogramaTitulo": {
+    es: "Cronograma del Evento",
+    en: "Event Schedule",
+  },
+  "detalle.actividadDefault": { es: "Actividad", en: "Activity" },
+  "detalle.franelaTitulo": {
+    es: "Franela Oficial del Evento",
+    en: "Official Event Shirt",
+  },
+  "detalle.kitContenido": { es: "Contenido del Kit", en: "Kit Contents" },
+  "detalle.kitTitulo": { es: "Kit de Participante", en: "Participant Kit" },
+  "detalle.kitNota": {
+    es: "Todo lo que incluye tu inscripción",
+    en: "Everything included with your registration",
+  },
+  "detalle.premiosTitulo": { es: "Premios", en: "Awards" },
+  "detalle.premiosNota": {
+    es: "Reconocimiento a los mejores",
+    en: "Recognition for the best",
+  },
+  "detalle.afichesTitulo": {
+    es: "Afiches de Premios",
+    en: "Prize Posters",
+  },
+  "detalle.reglasTitulo": {
+    es: "Reglas y Reglamento",
+    en: "Rules & Regulations",
+  },
+  "detalle.descargarReglamento": {
+    es: "Descargar Reglamento (PDF)",
+    en: "Download Regulations (PDF)",
+  },
+  "detalle.reglamentoArchivo": {
+    es: "Reglamento del organizador (archivo)",
+    en: "Organizer's regulations (file)",
+  },
+  "detalle.resultadosTitulo": {
+    es: "Resultados del Evento",
+    en: "Event Results",
+  },
+  "detalle.plataformaResultados": {
+    es: "Plataforma de Resultados",
+    en: "Results Platform",
+  },
+  "detalle.enLinea": { es: "EN LÍNEA", en: "ONLINE" },
+  "detalle.sportCiclismo": { es: "Ciclismo", en: "Cycling" },
+  "detalle.sportRunning": { es: "Running", en: "Running" },
+  "detalle.sportMulti": { es: "Multideporte", en: "Multisport" },
+  "detalle.resCronoL": { es: "Cronometraje RFID", en: "RFID Timing" },
+  "detalle.resCronoD": { es: "Tiempos oficiales", en: "Official times" },
+  "detalle.resVivoL": { es: "En Vivo", en: "Live" },
+  "detalle.resVivoD": { es: "Tiempo real", en: "Real time" },
+  "detalle.resStatsL": { es: "Estadísticas", en: "Statistics" },
+  "detalle.resStatsD": { es: "Data detallada", en: "Detailed data" },
+  "detalle.resClasL": { es: "Clasificaciones", en: "Standings" },
+  "detalle.resClasD": { es: "Posiciones", en: "Positions" },
+  "detalle.verResultados": { es: "Ver Resultados", en: "View Results" },
+  "detalle.resultadosPor": {
+    es: "Resultados procesados por VBRWorks®",
+    en: "Results processed by VBRWorks®",
+  },
+  "detalle.inversion": { es: "Inversión", en: "Entry Fee" },
+  "detalle.cuposDisponibles": {
+    es: "Cupos disponibles",
+    en: "Spots available",
+  },
+  "detalle.de": { es: "de", en: "of" },
+  "detalle.pocosCupos": {
+    es: "¡Quedan pocos cupos!",
+    en: "Only a few spots left!",
+  },
+  "detalle.cuposAgotados": { es: "Cupos agotados", en: "Sold out" },
+  "detalle.verInscritos": {
+    es: "Ver lista de inscritos",
+    en: "View registered athletes",
+  },
+  "detalle.eventoCancelado": {
+    es: "Evento Cancelado",
+    en: "Event Cancelled",
+  },
+  "detalle.inscProximamente": {
+    es: "Inscripciones Próximamente",
+    en: "Registration Coming Soon",
+  },
+  "detalle.inscCerradas": {
+    es: "Inscripciones Cerradas",
+    en: "Registration Closed",
+  },
+  "detalle.inscribirme": { es: "Inscribirme Ahora", en: "Register Now" },
+  "detalle.verRecorrido": {
+    es: "Ver recorrido en PlotARoute",
+    en: "View course on PlotARoute",
+  },
+  "detalle.aceptaLiberacion": {
+    es: "Acepta la liberación de responsabilidad al inscribirte",
+    en: "You accept the liability waiver when registering",
+  },
+  "detalle.metodosPago": {
+    es: "Métodos de pago aceptados:",
+    en: "Accepted payment methods:",
+  },
+  "detalle.pagoMovil": { es: "Pago Móvil", en: "Mobile Payment" },
+  "detalle.transferencia": { es: "Transferencia", en: "Bank Transfer" },
+  // Etiquetas de disciplina (badge del banner + tarjeta Disciplina)
+  "detalle.sport.running": { es: "Running / Carrera", en: "Running / Road Race" },
+  "detalle.sport.mtb": { es: "Ciclismo MTB", en: "MTB Cycling" },
+  "detalle.sport.triathlon": { es: "Triatlón", en: "Triathlon" },
+  "detalle.sport.trekking": { es: "Trekking", en: "Trekking" },
+  "detalle.sport.virtual": { es: "Virtual", en: "Virtual" },
+  "detalle.sport.duathlon": { es: "Duatlón", en: "Duathlon" },
+  "detalle.sport.aquathlon": { es: "Acuatlón", en: "Aquathlon" },
+  "detalle.sport.trail": { es: "Trail Running", en: "Trail Running" },
+  "detalle.sport.recreativo": {
+    es: "Recreativo (Tiempo Protegido)",
+    en: "Recreational (Protected Time)",
+  },
+  "detalle.sport.seguridad": {
+    es: "Organismos de Seguridad",
+    en: "Security Agencies",
+  },
+  "detalle.sport.other": { es: "Otro", en: "Other" },
+  "detalle.sport.mtb-ruta": {
+    es: "MTB + Ruta (Combinado)",
+    en: "MTB + Road (Combined)",
+  },
+
   // ─── Contacto ───────────────────────────────────────────────────────────
   "contacto.titulo": { es: "Contáctanos", en: "Contact Us" },
   "contacto.subtitulo": {

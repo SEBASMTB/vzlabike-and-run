@@ -38,24 +38,40 @@ export function normalizeEventDate(
   return new Date();
 }
 
+/** Idiomas soportados por los formateadores de fecha */
+export type DateLang = "es" | "en";
+
+/** Locale de formato según el idioma activo (es-VE por defecto) */
+function localeFor(lang?: DateLang): string {
+  return lang === "en" ? "en-US" : "es-VE";
+}
+
 /** Formatea con opciones personalizadas, siempre en UTC. */
 export function formatEventDate(
   dateLike: string | Date | null | undefined,
-  options?: Intl.DateTimeFormatOptions
+  options?: Intl.DateTimeFormatOptions,
+  lang?: DateLang
 ): string {
   const d = toDate(dateLike);
   if (!d) return "—";
-  return d.toLocaleDateString("es-VE", { ...TZ_UTC, ...options });
+  return d.toLocaleDateString(localeFor(lang), { ...TZ_UTC, ...options });
 }
 
-/** "sáb, 14 de febrero de 2027" */
-export function formatEventDateLong(dateLike: string | Date | null | undefined): string {
-  return formatEventDate(dateLike, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+/** "sáb, 14 de febrero de 2027" · "Sat, February 14, 2027" (lang="en") */
+export function formatEventDateLong(
+  dateLike: string | Date | null | undefined,
+  lang?: DateLang
+): string {
+  return formatEventDate(
+    dateLike,
+    {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    },
+    lang
+  );
 }
 
 /** "14 Feb 2027" */
