@@ -393,8 +393,25 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
 
   const windowClosed = Boolean(win && win.hasWindow && !win.isOpen);
 
-  const kitItems = useMemo(() => (event.kitInfo ? parseKitItems(event.kitInfo) : []), [event.kitInfo]);
-  const prizeItems = useMemo(() => (event.prizes ? parsePrizes(event.prizes) : []), [event.prizes]);
+  // Estado de la traducción EN del contenido authored (ver bloque completo
+  // más abajo). Declarado aquí porque las memos de kit/premios lo consumen.
+  const [tx, setTx] = useState<Record<string, string>>({});
+
+  /** Texto traducido (EN activo y traducción disponible) o el original. */
+  const txs = (key: string, original: string): string => tx[key] || original;
+
+  // Etiqueta de disciplina traducida (cae en i18n con fallback al original)
+  const sportLabel = (s: string): string =>
+    sportTypeLabels[s] ? t(`detalle.sport.${s}`) : txs("category", event.category) || s;
+
+  const kitItems = useMemo(
+    () => (event.kitInfo ? parseKitItems(txs("kit", event.kitInfo)) : []),
+    [event.kitInfo, tx]
+  );
+  const prizeItems = useMemo(
+    () => (event.prizes ? parsePrizes(txs("prizes", event.prizes)) : []),
+    [event.prizes, tx]
+  );
 
   // Enlaces de recorrido (PlotARoute): JSON [{label, url}] → un botón por
   // enlace (target="_blank"). Solo URL http(s); sin enlaces no se muestra nada.
@@ -444,9 +461,79 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
     return s.charAt(0).toUpperCase() + s.slice(1);
   };
 
-  // Etiqueta de disciplina traducida (caé en i18n con fallback al original)
-  const sportLabel = (s: string): string =>
-    sportTypeLabels[s] ? t(`detalle.sport.${s}`) : event.category || s;
+  // ============================================================
+  // Traducción EN del CONTENIDO REDACTADO del evento (cacheada/guardada)
+  // ============================================================
+  // La descripción, etapas, kit, premios, reglas, cronograma, recorridos,
+  // distancias y categorías son texto authored por el organizador en la BD:
+  // no viven en el diccionario. Cuando el idioma activo es EN se envían a
+  // /api/translate — traducción automática CACHEADA en la tabla
+  // TranslationCache (cada texto se traduce UNA vez y se sirve guardado) — y
+  // la salida se pinta en su lugar. Garantías del servicio: los nombres
+  // propios (Venezuela Bike and Run, Active Evolution, MangoCenter, Divina
+  // Pastora…) se verifican tras traducir y todo campo que los altere vuelve
+  // al original en español. Si la red falla, la página simplemente sigue en
+  // español (como hasta ahora). ES/idioma por defecto: NUNCA se traduce ni
+  // se llama al endpoint.
+
+  // Textos authored a traducir (claves estables por posición para cronograma/
+  // recorridos/distancias/categorías)
+  const txItems = useMemo(() => {
+    const items: Record<string, string> = {};
+    const add = (key: string, value?: string | null) => {
+      const s = String(value ?? "").trim();
+      if (s) items[key] = s;
+    };
+    add("desc", event.description);          // Información General (texto o HTML del editor)
+    add("kit", event.kitInfo);               // tarjetas visuales del kit
+    add("kitDet", event.kitInfoDetails);     // contenido detallado del kit
+    add("prizes", event.prizes);             // premios (líneas authored)
+    add("distance", event.distance);         // distancia principal
+    add("category", event.category);         // categoría authored (fallback de disciplina)
+    add("rules", (event.rules || "").trim()); // reglamento custom del panel
+    cronograma.bloques.forEach((b, bi) => {
+      add(`cro_b${bi}`, b.titulo);
+      b.items.forEach((it, ii) => {
+        add(`cro_b${bi}_i${ii}_t`, it.titulo);
+        add(`cro_b${bi}_i${ii}_d`, it.detalle);
+      });
+    });
+    routeLinks.forEach((r, i) => add(`route${i}`, r.label));
+    event.distances?.forEach((d, i) => add(`dist${i}`, d.label));
+    categories.forEach((c, i) => add(`cat${i}`, c.label));
+    return items;
+  }, [event, cronograma, routeLinks, categories]);
+
+  useEffect(() => {
+    if (lang !== "en") {
+      setTx({});
+      return;
+    }
+    const keys = Object.keys(txItems);
+    if (keys.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to: "en", items: txItems }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          out?: Record<string, string>;
+        } | null;
+        if (!cancelled && res.ok && data?.ok && data.out) {
+          setTx(data.out);
+        }
+      } catch {
+        // sin traducción → la página sigue en español (fallback elegante)
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [lang, txItems]);
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -551,7 +638,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                   <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
                     <div
                       className="max-w-none text-sm text-muted-foreground leading-relaxed [&_p]:my-2.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-2.5 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-2.5 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-1 [&_h2]:my-4 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-foreground [&_h3]:my-3 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-foreground [&_strong]:font-semibold [&_strong]:text-foreground [&_b]:font-semibold [&_b]:text-foreground [&_em]:italic [&_u]:underline"
-                      dangerouslySetInnerHTML={{ __html: renderInfoGeneral(event.description) }}
+                      dangerouslySetInnerHTML={{ __html: renderInfoGeneral(txs("desc", event.description)) }}
                     />
                   </div>
                 </motion.section>
@@ -575,7 +662,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       </div>
                       <div>
                         <p className="text-xs text-muted-foreground mb-1">{t("detalle.distancias")}</p>
-                        <p className="font-semibold text-foreground">{event.distance}</p>
+                        <p className="font-semibold text-foreground">{txs("distance", event.distance)}</p>
                       </div>
                     </div>
                   </div>
@@ -661,7 +748,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     {t("detalle.distanciasNota")}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {event.distances.map((d) => {
+                    {event.distances.map((d, di) => {
                       const remaining =
                         d.remaining != null
                           ? d.remaining
@@ -681,7 +768,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="font-bold text-foreground flex items-center gap-2 flex-wrap">
-                                {d.label}
+                                {txs(`dist${di}`, d.label)}
                                 {d.isRecreativa && (
                                   <span className="text-[10px] font-semibold uppercase text-purple-600 bg-purple-50 border border-purple-200 rounded px-1.5 py-0.5">
                                     {t("detalle.recreativa")}
@@ -751,14 +838,14 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     initial="hidden"
                     animate="show"
                   >
-                    {categories.map((cat) => (
+                    {categories.map((cat, ci) => (
                       <motion.div
                         key={cat.value}
                         variants={item}
                         className="bg-white rounded-xl border p-3 text-center hover:border-red-300 hover:shadow-md transition-all cursor-default"
                       >
                         <p className="text-[10px] font-mono text-red-500 font-bold">{cat.value}</p>
-                        <p className="font-semibold text-sm text-foreground mt-0.5">{cat.label}</p>
+                        <p className="font-semibold text-sm text-foreground mt-0.5">{txs(`cat${ci}`, cat.label)}</p>
                       </motion.div>
                     ))}
                   </motion.div>
@@ -787,7 +874,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       cronograma.bloques.length > 1 ? "md:grid-cols-2" : ""
                     }`}
                   >
-                    {cronograma.bloques.map((bloque) => (
+                    {cronograma.bloques.map((bloque, bi) => (
                       <div
                         key={bloque.id}
                         className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden"
@@ -799,7 +886,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                         >
                           <h3 className="text-white font-bold text-sm sm:text-base flex items-center gap-2">
                             <span className="inline-block size-2 rounded-full bg-white/80" />
-                            {bloque.titulo}
+                            {txs(`cro_b${bi}`, bloque.titulo)}
                           </h3>
                         </div>
                         {/* Línea de tiempo: hora a la izquierda, punto con ícono y actividad a la derecha */}
@@ -837,11 +924,11 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                                   {/* Actividad */}
                                   <div className="flex-1 pt-1 min-w-0">
                                     <p className="font-semibold text-foreground text-sm sm:text-base leading-snug">
-                                      {item.titulo || t("detalle.actividadDefault")}
+                                      {txs(`cro_b${bi}_i${i}_t`, item.titulo) || t("detalle.actividadDefault")}
                                     </p>
                                     {item.detalle && (
                                       <p className="mt-0.5 text-sm text-muted-foreground leading-relaxed">
-                                        {item.detalle}
+                                        {txs(`cro_b${bi}_i${i}_d`, item.detalle)}
                                       </p>
                                     )}
                                   </div>
@@ -877,7 +964,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       <div className="flex-1">
                         <h3 className="font-semibold text-foreground mb-2">{t("detalle.kitContenido")}</h3>
                         <p className="text-sm text-muted-foreground whitespace-pre-line">
-                          {event.kitInfoDetails}
+                          {txs("kitDet", event.kitInfoDetails)}
                         </p>
                       </div>
                     )}
@@ -910,7 +997,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                   </h2>
                   <div className="bg-white rounded-2xl border p-6">
                     <p className="text-sm text-muted-foreground whitespace-pre-line">
-                      {event.kitInfoDetails}
+                      {txs("kitDet", event.kitInfoDetails)}
                     </p>
                   </div>
                 </motion.section>
@@ -1131,7 +1218,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
                       <div className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-line leading-relaxed">
                         {reglamentoAuto}
-                        {customRules ? `\n\n${customRules}` : ""}
+                        {customRules ? `\n\n${txs("rules", customRules)}` : ""}
                       </div>
 
                       {/* ÚNICA descarga de la sección: el REGLAMENTO en PDF.
@@ -1447,7 +1534,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                             className="flex items-center justify-center gap-2 w-full rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-sm px-4 py-2.5 transition-colors"
                           >
                             <RouteIcon className="size-4 shrink-0" />
-                            <span className="truncate">{r.label || t("detalle.verRecorrido")}</span>
+                            <span className="truncate">{txs(`route${i}`, r.label) || t("detalle.verRecorrido")}</span>
                             <ExternalLink className="size-3.5 shrink-0" />
                           </a>
                         ))}

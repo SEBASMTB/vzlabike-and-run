@@ -580,6 +580,59 @@ export const STR: Record<string, Entry> = {
     es: "MTB + Ruta (Combinado)",
     en: "MTB + Road (Combined)",
   },
+  // Widget público de consulta de dorsal + caja de retiro (barra lateral del
+  // detalle). Solo TEXTOS de la interfaz: la consulta y los datos que devuelve
+  // la API no cambian.
+  "detalle.consultaTitulo": {
+    es: "¿Ya te inscribiste? Consulta tu dorsal y caja",
+    en: "Already registered? Check your bib number and pickup box",
+  },
+  "detalle.consultaPlaceholder": {
+    es: "Tu cédula (V-12345678)",
+    en: "Your ID (V-12345678)",
+  },
+  "detalle.consultaAria": {
+    es: "Cédula para consultar inscripción",
+    en: "ID number to look up your registration",
+  },
+  "detalle.consultaBoton": { es: "Consultar", en: "Look up" },
+  "detalle.consultaCedulaCorta": {
+    es: "Ingresa tu cédula completa",
+    en: "Enter your full ID",
+  },
+  "detalle.consultaError": {
+    es: "No se pudo consultar. Intenta de nuevo.",
+    en: "Could not look it up. Please try again.",
+  },
+  "detalle.consultaConfirmado": { es: "Confirmado", en: "Confirmed" },
+  "detalle.consultaRechazado": { es: "Rechazado", en: "Rejected" },
+  "detalle.consultaPendiente": {
+    es: "Pendiente de aprobación",
+    en: "Pending approval",
+  },
+  "detalle.consultaCategoria": { es: "Categoría:", en: "Category:" },
+  "detalle.consultaDorsal": { es: "Dorsal #{n}", en: "Bib #{n}" },
+  "detalle.consultaRetiro": {
+    es: "Retira tu kit, número y chip en esa caja",
+    en: "Pick up your kit, bib and chip at that box",
+  },
+  "detalle.consultaSinDorsal": {
+    es: "Tu dorsal y caja se asignan automáticamente cuando el organizador apruebe tu pago.",
+    en: "Your bib number and box are assigned automatically once the organizer approves your payment.",
+  },
+  "detalle.consultaMotivo": { es: "Motivo:", en: "Reason:" },
+  "detalle.consultaCorrige": {
+    es: "Corrige lo indicado y vuelve a reportar tu pago por WhatsApp para participar.",
+    en: "Fix the issue and re-report your payment via WhatsApp to take part.",
+  },
+  "detalle.consultaWhatsapp": {
+    es: "Corregir / reportar por WhatsApp",
+    en: "Fix / report via WhatsApp",
+  },
+  "detalle.consultaNoEncontrado": {
+    es: "No encontramos una inscripción con esa cédula en este evento.",
+    en: "We couldn't find a registration with that ID in this event.",
+  },
 
   // ─── Contacto ───────────────────────────────────────────────────────────
   "contacto.titulo": { es: "Contáctanos", en: "Contact Us" },

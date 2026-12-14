@@ -490,6 +490,20 @@ CREATE TABLE IF NOT EXISTS "QuoteRequest" (
     "emailError" TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS "QuoteRequest_createdAt_idx" ON "QuoteRequest"("createdAt");
+
+-- Caché PERSISTENTE de traducciones automáticas (contenido redactado de los
+-- eventos — descripción, etapas, kit, premios, reglas, cronograma — mostrado
+-- en inglés). Clave = "<lang>:<sha1 del texto>" (content-addressed): el mismo
+-- texto se traduce UNA sola vez aunque cambie de evento o recarga; el resto
+-- de lecturas se sirven desde aquí sin tocar el servicio de traducción.
+-- Solo lectura/escritura vía $queryRawUnsafe desde src/lib/translate.ts.
+CREATE TABLE IF NOT EXISTS "TranslationCache" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "lang" TEXT NOT NULL,
+    "text" TEXT NOT NULL DEFAULT '',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS "TranslationCache_lang_idx" ON "TranslationCache"("lang");
 `;
 
 // ── Expected schema per table (column name → SQLite type for ALTER TABLE) ──

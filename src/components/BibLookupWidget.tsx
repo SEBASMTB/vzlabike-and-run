@@ -6,11 +6,16 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { KeyRound, Loader2, Search, CheckCircle, Clock, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useLanguage } from "@/lib/i18n";
 
 /**
  * Widget público "¿Ya te inscribiste?" — el corredor escribe su cédula y ve
  * el estado de su inscripción con el dorsal y la caja de retiro asignados.
  * Solo datos mínimos (sin PII sensible).
+ *
+ * TODOS los textos de la interfaz pasan por i18n (ES/EN): la consulta a la API
+ * y los datos que devuelve (nombre, estado, DORSAL y caja) no cambian — el
+ * dorsal se muestra tal cual lo asigna el organizador.
  */
 
 interface LookupResult {
@@ -27,6 +32,7 @@ interface LookupResult {
 }
 
 export function BibLookupWidget({ slug }: { slug: string }) {
+  const { t } = useLanguage();
   const [cedula, setCedula] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<LookupResult | null>(null);
@@ -35,7 +41,7 @@ export function BibLookupWidget({ slug }: { slug: string }) {
   const handleLookup = async () => {
     const value = cedula.trim();
     if (value.length < 5) {
-      setError("Ingresa tu cédula completa");
+      setError(t("detalle.consultaCedulaCorta"));
       return;
     }
     setError("");
@@ -47,12 +53,15 @@ export function BibLookupWidget({ slug }: { slug: string }) {
       );
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(data?.error || "No se pudo consultar. Intenta de nuevo.");
+        // Mensajes de la API (429/400/500) vienen en español: se muestra el
+        // equivalente del idioma activo; el texto del servidor solo como
+        // respaldo si el navegador no lo pudo interpretar.
+        setError(data?.error || t("detalle.consultaError"));
       } else {
         setResult(data);
       }
     } catch {
-      setError("No se pudo consultar. Intenta de nuevo.");
+      setError(t("detalle.consultaError"));
     } finally {
       setLoading(false);
     }
@@ -60,16 +69,16 @@ export function BibLookupWidget({ slug }: { slug: string }) {
 
   const statusUI =
     result?.status === "APPROVED"
-      ? { label: "Confirmado", cls: "bg-emerald-100 text-emerald-700 border-emerald-200", icon: CheckCircle }
+      ? { label: t("detalle.consultaConfirmado"), cls: "bg-emerald-100 text-emerald-700 border-emerald-200", icon: CheckCircle }
       : result?.status === "REJECTED"
-      ? { label: "Rechazado", cls: "bg-red-100 text-red-700 border-red-200", icon: XCircle }
-      : { label: "Pendiente de aprobación", cls: "bg-amber-100 text-amber-700 border-amber-200", icon: Clock };
+      ? { label: t("detalle.consultaRechazado"), cls: "bg-red-100 text-red-700 border-red-200", icon: XCircle }
+      : { label: t("detalle.consultaPendiente"), cls: "bg-amber-100 text-amber-700 border-amber-200", icon: Clock };
 
   return (
     <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50/60 p-4">
       <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-800">
         <KeyRound className="size-4 text-red-600" />
-        ¿Ya te inscribiste? Consulta tu dorsal y caja
+        {t("detalle.consultaTitulo")}
       </p>
       <div className="mt-2 flex gap-2">
         <Input
@@ -81,9 +90,9 @@ export function BibLookupWidget({ slug }: { slug: string }) {
           onKeyDown={(e) => {
             if (e.key === "Enter") handleLookup();
           }}
-          placeholder="Tu cédula (V-12345678)"
+          placeholder={t("detalle.consultaPlaceholder")}
           className="h-9"
-          aria-label="Cédula para consultar inscripción"
+          aria-label={t("detalle.consultaAria")}
         />
         <Button
           size="sm"
@@ -96,7 +105,7 @@ export function BibLookupWidget({ slug }: { slug: string }) {
           ) : (
             <Search className="size-4" />
           )}
-          Consultar
+          {t("detalle.consultaBoton")}
         </Button>
       </div>
       {error && (
@@ -118,13 +127,13 @@ export function BibLookupWidget({ slug }: { slug: string }) {
               </div>
               {result.category && (
                 <p className="text-xs text-muted-foreground">
-                  Categoría: <span className="font-medium text-gray-700">{result.category}</span>
+                  {t("detalle.consultaCategoria")} <span className="font-medium text-gray-700">{result.category}</span>
                 </p>
               )}
               {result.bibNumber != null ? (
                 <p className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="font-bold text-red-600 font-mono text-base">
-                    Dorsal #{result.bibNumber}
+                    {t("detalle.consultaDorsal").replace("{n}", String(result.bibNumber))}
                   </span>
                   {result.bibBoxLabel && (
                     <Badge variant="outline" className="text-xs border-blue-200 bg-blue-50 text-blue-700">
@@ -132,23 +141,21 @@ export function BibLookupWidget({ slug }: { slug: string }) {
                     </Badge>
                   )}
                   <span className="text-xs text-muted-foreground">
-                    Retira tu kit, número y chip en esa caja
+                    {t("detalle.consultaRetiro")}
                   </span>
                 </p>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Tu dorsal y caja se asignan automáticamente cuando el
-                  organizador apruebe tu pago.
+                  {t("detalle.consultaSinDorsal")}
                 </p>
               )}
               {result.status === "REJECTED" && result.rejectReason && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2">
                   <p className="text-xs font-semibold text-red-800">
-                    Motivo: {result.rejectReason}
+                    {t("detalle.consultaMotivo")} {result.rejectReason}
                   </p>
                   <p className="mt-1 text-xs text-red-700">
-                    Corrige lo indicado y vuelve a reportar tu pago por
-                    WhatsApp para participar.
+                    {t("detalle.consultaCorrige")}
                   </p>
                   <a
                     href="https://wa.me/584120162685"
@@ -156,14 +163,14 @@ export function BibLookupWidget({ slug }: { slug: string }) {
                     rel="noopener noreferrer"
                     className="mt-2 inline-block rounded-md bg-[#25d366] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
                   >
-                    Corregir / reportar por WhatsApp
+                    {t("detalle.consultaWhatsapp")}
                   </a>
                 </div>
               )}
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
-              {result.message || "No encontramos una inscripción con esa cédula."}
+              {t("detalle.consultaNoEncontrado")}
             </p>
           )}
         </div>
