@@ -150,6 +150,10 @@ export async function PUT(
       // Moneda base de los precios (tasa BCV): 'USD' | 'EUR'
       currency: "currency",
       status: "status",
+      // Publicación (clonación): 1 = activo/visible al público, 0 = BORRADOR.
+      // El switch «Activo» del panel lo alterna con un clic; el borrador queda
+      // oculto en cartelera/detalle/registro públicos (404) sin borrarse nada.
+      published: "published",
       maxParticipants: "maxParticipants",
       featured: "featured",
       organizer: "organizer",

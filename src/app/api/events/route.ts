@@ -62,12 +62,19 @@ export async function GET(request: NextRequest) {
     const now = Date.now();
 
     if (fresh) {
+      // fresh=1 es la vista COMPLETA del panel (incluye BORRADOS de la
+      // clonación): requiere sesión admin. Sin esta autenticación, cualquiera
+      // podía listar los eventos en borrador (no publicados) con un simple
+      // ?fresh=1 — el panel la llama same-origin y ya envía la cookie.
+      const authError = requireAuth(request);
+      if (authError) return authError;
       const db = await getDb();
       const events = await db.$queryRawUnsafe(
         `SELECT id, title, slug, sportType, date, location, distance,
                 description, price, priceBs, currency, status, featured, hasShirt,
                 hasShirtOption, shirtPrice, categoryInterval, ageCalcMode,
                 organizer, maxParticipants, requiresFederationLicense,
+                published,
                 (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
                 (CASE WHEN COALESCE(imageUrl,'') LIKE 'data:%' OR COALESCE(bannerImage,'') LIKE 'data:%'
                       OR COALESCE(bannerHorizontalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasImage,
@@ -99,6 +106,11 @@ export async function GET(request: NextRequest) {
     const db = await getDb();
     // Use raw SQL to select ONLY lightweight fields (exclude base64 images)
     // This reduces response from 2.3MB to ~50KB
+    // SOLO eventos ACTIVOS (published=1): los clones nacen como BORRADOR
+    // (published=0) y NO aparecen en la cartelera pública hasta que el admin
+    // los active con el switch «Activo» del panel. COALESCE blinda eventos
+    // viejos aún sin columna rellenada. El panel admin (?fresh=1) sigue
+    // viéndolo TODO sin filtro.
     const events = await db.$queryRawUnsafe(
       `SELECT id, title, slug, sportType, date, location, distance,
               description, price, priceBs, currency, status, featured, hasShirt,
@@ -110,6 +122,7 @@ export async function GET(request: NextRequest) {
               (CASE WHEN COALESCE(bannerVerticalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasBannerVertical,
               createdAt, updatedAt
        FROM Event
+       WHERE COALESCE("published", 1) = 1
        ORDER BY date ASC`
     );
 

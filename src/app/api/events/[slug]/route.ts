@@ -28,6 +28,18 @@ export async function GET(
       );
     }
 
+    // ── BORRADOR (clonación de eventos): published = 0 → invisible al público ──
+    // El clon nace inactivo y NO se puede abrir por URL directa: el detalle
+    // responde exactamente igual que un evento inexistente (404, sin revelar
+    // que existe). El admin lo edita vía /api/admin/events/[id] y lo publica
+    // con el switch «Activo» del panel — en ese momento vuelve a servirse aquí.
+    if (!event.published) {
+      return NextResponse.json(
+        { error: "Evento no encontrado" },
+        { status: 404 }
+      );
+    }
+
     // Migración automática de eventos legacy (distancias en texto plano
     // "6K, 10K, 21K" sin pestañas): crea las pestañas la primera vez para
     // que el formulario público muestre el selector de distancia.

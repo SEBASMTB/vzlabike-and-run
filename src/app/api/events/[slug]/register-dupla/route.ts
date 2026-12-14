@@ -284,6 +284,13 @@ export async function POST(
       return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
     }
 
+    // ── BORRADOR (clonación de eventos): published = 0 → sin inscripciones ──
+    // Idéntico al guard del registro individual: el clon inactivo responde
+    // 404 (como un evento inexistente) hasta que el admin lo active.
+    if (!event.published) {
+      return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
+    }
+
     const windowInfo = evaluateRegistrationWindow(event);
     if (!windowInfo.isOpen) {
       return NextResponse.json(

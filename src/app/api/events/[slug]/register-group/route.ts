@@ -117,6 +117,16 @@ export async function POST(
       );
     }
 
+    // ── BORRADOR (clonación de eventos): published = 0 → sin inscripciones ──
+    // Idéntico al guard del registro individual: el clon inactivo responde
+    // 404 (como un evento inexistente) hasta que el admin lo active.
+    if (!event.published) {
+      return NextResponse.json(
+        { error: "Evento no encontrado" },
+        { status: 404 }
+      );
+    }
+
     // ── Ventana de inscripción (autoprogramación, hora America/Caracas) ──
     // Server-side: sin fechas configuradas queda abierta (compatibilidad);
     // el admin puede forzar con registrationForceOpen desde el panel.

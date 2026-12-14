@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS "Event" (
     "status" TEXT NOT NULL DEFAULT 'upcoming',
     "maxParticipants" INTEGER NOT NULL DEFAULT 500,
     "featured" BOOLEAN NOT NULL DEFAULT 0,
+    -- Publicación (clonación): 1 = activo/visible, 0 = BORRADOR oculto del público
+    "published" BOOLEAN NOT NULL DEFAULT 1,
     "organizer" TEXT NOT NULL DEFAULT '',
     "prizes" TEXT NOT NULL DEFAULT '',
     "rules" TEXT NOT NULL DEFAULT '',
@@ -386,6 +388,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     status: "TEXT NOT NULL DEFAULT 'upcoming'",
     maxParticipants: 'INTEGER NOT NULL DEFAULT 500',
     featured: 'BOOLEAN NOT NULL DEFAULT 0',
+    // Publicación (clonación): 1 = activo/visible, 0 = BORRADOR (oculto del público)
+    published: 'BOOLEAN NOT NULL DEFAULT 1',
     organizer: "TEXT NOT NULL DEFAULT ''",
     prizes: "TEXT NOT NULL DEFAULT ''",
     rules: "TEXT NOT NULL DEFAULT ''",

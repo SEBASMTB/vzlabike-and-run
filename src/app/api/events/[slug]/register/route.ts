@@ -180,6 +180,18 @@ export async function POST(
       );
     }
 
+    // ── BORRADOR (clonación de eventos): published = 0 → sin inscripciones ──
+    // El clon nace inactivo; aunque alguien conociera su slug y armara la
+    // petición a mano, el registro responde 404 (mismo tratamiento que un
+    // evento inexistente). Al activarlo con el switch «Activo» del panel,
+    // la inscripción funciona con normalidad.
+    if (!event.published) {
+      return NextResponse.json(
+        { error: "Evento no encontrado" },
+        { status: 404 }
+      );
+    }
+
     // ── Ventana de inscripción (autoprogramación, hora America/Caracas) ──
     // Server-side: aunque la UI publique avisos, aquí se refuerza. Sin fechas
     // configuradas la inscripción queda abierta (compatibilidad); el admin

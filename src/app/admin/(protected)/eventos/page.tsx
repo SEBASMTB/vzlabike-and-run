@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   Upload,
   X,
+  Copy,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   getCategoriesByGender,
   getCategoriesForSport,
@@ -96,6 +98,9 @@ interface Event {
   categoryInterval: string;
   hasShirt: boolean;
   _count?: { registrations: number };
+  // Publicación (clonación): 1/true = activo (visible al público);
+  // 0/false = BORRADOR (oculto del público, editable en el panel).
+  published?: boolean | number;
 }
 
 interface FormData {
@@ -215,6 +220,10 @@ export default function AdminEventosPage() {
   const [deleteTarget, setDeleteTarget] = useState<Event | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  // Clonación de eventos: id del evento en tránsito (spinner en su botón)
+  const [cloningId, setCloningId] = useState<string | null>(null);
+  // Switch Activo/Borrador: id del evento alternándose (switch deshabilitado)
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [formData, setFormData] = useState<FormData>(emptyForm);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
@@ -284,6 +293,78 @@ export default function AdminEventosPage() {
   const handleDelete = (event: Event) => {
     setDeleteTarget(event);
     setDeleteOpen(true);
+  };
+
+  // ── Clonar evento (estructura/configuración, sin inscritos ni pagos) ──
+  // Crea un BORRADOR independiente: «X (Copia)» / slug «x-copia», oculto al
+  // público hasta activarlo con el switch de la columna Activo.
+  const handleClone = async (event: Event) => {
+    if (cloningId) return;
+    if (
+      !confirm(
+        `¿Clonar "${event.title}"?\n\nSe duplicará su estructura y configuración (información general, distancias, categorías con sus lotes de dorsales/cajas, formularios, kits, banners y croquis).\nNO se copian inscritos, pagos ni resultados.\nEl clon se crea como BORRADOR inactivo, listo para editar y activar cuando quieras.`
+      )
+    )
+      return;
+
+    setCloningId(event.id);
+    try {
+      const res = await fetch(`/api/admin/events/${event.id}/clone`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || "No se pudo clonar el evento");
+        return;
+      }
+      // El clon aparece en la lista como borrador (switch Activo apagado)
+      await fetchEvents();
+    } catch {
+      alert("No se pudo clonar el evento");
+    } finally {
+      setCloningId(null);
+    }
+  };
+
+  // ── Switch Activo/Borrador (publicación) ──
+  // Activo = visible en la cartelera pública con inscripción normal.
+  // Borrador = oculto al público (listado/detalle/registro responden 404)
+  // sin perder NADA: sigue editable en el panel y se reactiva con un clic.
+  const handleTogglePublished = async (event: Event) => {
+    if (togglingId) return;
+    const next = !Boolean(event.published);
+    if (!next) {
+      if (
+        !confirm(
+          `¿Pasar "${event.title}" a BORRADOR?\n\nEl evento dejará de verse en el sitio público (oculto de la cartelera y sin inscripciones) hasta que lo actives de nuevo.\nInscritos, pagos y configuración NO se tocan.`
+        )
+      )
+        return;
+    }
+
+    setTogglingId(event.id);
+    try {
+      const res = await fetch(`/api/admin/events/${event.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ published: next }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || "No se pudo cambiar la publicación del evento");
+        return;
+      }
+      // Actualización optimista local + refresco consistente
+      setEvents((prev) =>
+        prev.map((e) => (e.id === event.id ? { ...e, published: next } : e))
+      );
+      await fetchEvents();
+    } catch {
+      alert("No se pudo cambiar la publicación del evento");
+    } finally {
+      setTogglingId(null);
+    }
   };
 
   const toggleSelect = (id: string) => {
@@ -673,13 +754,14 @@ export default function AdminEventosPage() {
                   <TableHead className="text-xs hidden sm:table-cell">Precio</TableHead>
                   <TableHead className="text-xs hidden lg:table-cell">Inscritos</TableHead>
                   <TableHead className="text-xs">Estado</TableHead>
+                  <TableHead className="text-xs text-center" title="Activo = visible al público · Borrador = oculto">Activo</TableHead>
                   <TableHead className="text-xs text-right">Acciones</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredEvents.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={11} className="text-center py-12 text-muted-foreground">
                       {search ? "No se encontraron eventos" : "No hay eventos registrados"}
                     </TableCell>
                   </TableRow>
@@ -731,15 +813,59 @@ export default function AdminEventosPage() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          variant="outline"
-                          className={cn("text-xs whitespace-nowrap", statusColors[event.status] || "")}
-                        >
-                          {statusLabels[event.status] || event.status}
-                        </Badge>
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge
+                            variant="outline"
+                            className={cn("text-xs whitespace-nowrap", statusColors[event.status] || "")}
+                          >
+                            {statusLabels[event.status] || event.status}
+                          </Badge>
+                          {Boolean(event.published) ? null : (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] leading-tight whitespace-nowrap border-amber-500/50 bg-amber-500/10 text-amber-600"
+                            >
+                              Borrador
+                            </Badge>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center justify-center">
+                          <Switch
+                            checked={Boolean(event.published)}
+                            disabled={togglingId === event.id}
+                            onCheckedChange={() => handleTogglePublished(event)}
+                            aria-label={
+                              Boolean(event.published)
+                                ? `Desactivar «${event.title}» (pasar a borrador)`
+                                : `Activar «${event.title}» (publicar)`
+                            }
+                            title={
+                              Boolean(event.published)
+                                ? "Activo — visible al público. Clic para pasar a borrador"
+                                : "Borrador — oculto al público. Clic para activarlo"
+                            }
+                          />
+                        </div>
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground hover:text-emerald-600"
+                            onClick={() => handleClone(event)}
+                            disabled={cloningId === event.id}
+                            aria-label="Clonar evento"
+                            title="Clonar evento (estructura y configuración, sin inscritos ni pagos)"
+                          >
+                            {cloningId === event.id ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <Copy className="size-4" />
+                            )}
+                          </Button>
                           <Link href={`/admin/eventos/${event.id}/editar`}>
                             <Button
                               variant="ghost"

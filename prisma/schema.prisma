@@ -190,6 +190,16 @@ model Event {
   // --- Estado y Metadata ---
   status    String   @default("upcoming") // upcoming, active, finished, cancelled
   featured  Boolean  @default(false)
+
+  // --- Publicación (clonación de eventos) ---
+  // true = activo: visible en la cartelera pública y con inscripción abierta.
+  // false = BORRADOR: oculto del sitio público (listado, detalle y registro
+  // responden como "no encontrado") pero 100% editable desde el panel admin,
+  // donde el switch de la columna "Activo" lo publica con un clic.
+  // El default true garantiza que los eventos existentes y los creados a mano
+  // NUNCA cambien de visibilidad (migración ALTER TABLE ... DEFAULT 1 los
+  // rellena con activo); SOLO los clones nacen en false (borrador).
+  published Boolean @default(true)
   organizer String   @default("")
   prizes    String   @default("")   // Texto de premios (editor)
   prizesImages String @default("[]") // JSON array de imágenes base64 de premios/afiches

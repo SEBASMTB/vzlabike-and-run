@@ -241,6 +241,10 @@ CREATE TABLE IF NOT EXISTS "Event" (
     "status" TEXT NOT NULL DEFAULT 'upcoming',
     "maxParticipants" INTEGER NOT NULL DEFAULT 500,
     "featured" BOOLEAN NOT NULL DEFAULT 0,
+    -- Publicación (clonación): 1 = activo/visible, 0 = BORRADOR oculto del
+    -- público. DEFAULT 1 → eventos existentes y creados a mano nunca cambian
+    -- de visibilidad — SOLO los clones nacen en 0.
+    "published" BOOLEAN NOT NULL DEFAULT 1,
     "organizer" TEXT NOT NULL DEFAULT '',
     "prizes" TEXT NOT NULL DEFAULT '',
     "rules" TEXT NOT NULL DEFAULT '',
@@ -494,7 +498,7 @@ CREATE INDEX IF NOT EXISTS "QuoteRequest_createdAt_idx" ON "QuoteRequest"("creat
 -- Caché PERSISTENTE de traducciones automáticas (contenido redactado de los
 -- eventos — descripción, etapas, kit, premios, reglas, cronograma — mostrado
 -- en inglés). Clave = "<lang>:<sha1 del texto>" (content-addressed): el mismo
--- texto se traduce UNA sola vez aunque cambie de evento o recarga; el resto
+-- texto se traduce UNA sola vez aunque cambie de evento o recarga y el resto
 -- de lecturas se sirven desde aquí sin tocar el servicio de traducción.
 -- Solo lectura/escritura vía $queryRawUnsafe desde src/lib/translate.ts.
 CREATE TABLE IF NOT EXISTS "TranslationCache" (
@@ -525,6 +529,13 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     status: "TEXT NOT NULL DEFAULT 'upcoming'",
     maxParticipants: 'INTEGER NOT NULL DEFAULT 500',
     featured: 'BOOLEAN NOT NULL DEFAULT 0',
+    // Publicación (clonación): 1 = activo/visible al público, 0 = BORRADOR
+    // (oculto de cartelera/detalle/registro, editable solo en el panel con el
+    // switch «Activo»). DEFAULT 1: la migración ALTER TABLE rellena los
+    // eventos existentes con activo — SIN breaking; SOLO los clones nacen en 0.
+    // OBLIGATORIA aquí (como bibBoxCuts/cronograma): esta es la migración que
+    // corre en producción (Turso) al primer acceso.
+    published: 'BOOLEAN NOT NULL DEFAULT 1',
     organizer: "TEXT NOT NULL DEFAULT ''",
     prizes: "TEXT NOT NULL DEFAULT ''",
     rules: "TEXT NOT NULL DEFAULT ''",
