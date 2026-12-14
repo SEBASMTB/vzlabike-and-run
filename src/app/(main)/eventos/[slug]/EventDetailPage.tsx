@@ -64,6 +64,7 @@ import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { renderInfoGeneral } from "@/lib/info-general";
 import { parseCronograma } from "@/lib/cronograma";
+import { parseRouteMaps } from "@/lib/route-maps";
 
 // ============================================================
 // Interfaces
@@ -116,6 +117,10 @@ interface EventData {
   registrationForceOpen?: boolean;
   // Enlaces de recorrido (PlotARoute): JSON array de {label, url}
   routeLinks?: string;
+  // Mapas / Recorridos (croquis por distancia o general del evento): JSON
+  // array de {id, distanceId, title, note, image} — sección propia de la
+  // ficha, NUNCA mezclada con los banners/hero
+  routeMaps?: string;
   // Cronograma del evento (programa del día): { fecha, bloques } con línea
   // de tiempo — tolera el formato anterior (lista plana → un bloque único)
   cronograma?: string;
@@ -438,6 +443,23 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
   // de tiempo — tolera el formato anterior (lista plana → un bloque único).
   // Vacío/corrupto → bloques [] → la sección no se pinta (compatibilidad).
   const cronograma = useMemo(() => parseCronograma(event.cronograma), [event.cronograma]);
+
+  // Mapas / Recorridos: JSON [{id, distanceId, title, note, image}] → filas
+  // saneadas (parseRouteMaps descarta JSON corrupto y filas sin imagen).
+  // Vacío → la sección no se pinta (compatibilidad con eventos anteriores).
+  const routeMaps = useMemo(
+    () => parseRouteMaps(event.routeMaps),
+    [event.routeMaps]
+  );
+  // Etiqueta de la pestaña de distancia asociada al mapa (traducida si EN;
+  // las claves dist{i} de txItems van por índice de event.distances).
+  const routeMapDistanceLabel = (distanceId: string | null): string => {
+    if (!distanceId) return "";
+    const dists = event.distances || [];
+    const idx = dists.findIndex((d) => d.id === distanceId);
+    if (idx < 0) return "";
+    return txs(`dist${idx}`, dists[idx].label);
+  };
   // Ícono por tipo de actividad (general/salida/música/premiación)
   const cronogramaIcono = (tipo: string) => {
     switch (tipo) {
@@ -503,10 +525,14 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
       });
     });
     routeLinks.forEach((r, i) => add(`route${i}`, r.label));
+    routeMaps.forEach((m, i) => {
+      add(`map${i}_t`, m.title);
+      add(`map${i}_n`, m.note);
+    });
     event.distances?.forEach((d, i) => add(`dist${i}`, d.label));
     categories.forEach((c, i) => add(`cat${i}`, c.label));
     return items;
-  }, [event, cronograma, routeLinks, categories]);
+  }, [event, cronograma, routeLinks, routeMaps, categories]);
 
   useEffect(() => {
     if (lang !== "en") {
@@ -871,6 +897,67 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       </motion.div>
                     ))}
                   </motion.div>
+                </motion.section>
+              )}
+
+              {/* ========== MAPAS / RECORRIDOS — croquis por distancia (o
+                  general) en una sección PROPIA de contenido: nunca mezclada
+                  con los banners/hero. Sin mapas → no se pinta nada. ========== */}
+              {routeMaps.length > 0 && (
+                <motion.section
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.16 }}
+                >
+                  <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-1">
+                    <RouteIcon className="size-5 text-red-500" />
+                    {t("detalle.mapasTitulo")}
+                  </h2>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    {t("detalle.mapasNota")}
+                  </p>
+                  <div
+                    className={`grid gap-4 ${
+                      routeMaps.length > 1 ? "sm:grid-cols-2" : ""
+                    }`}
+                  >
+                    {routeMaps.map((m, i) => {
+                      const distLabel = routeMapDistanceLabel(m.distanceId);
+                      const titulo =
+                        txs(`map${i}_t`, m.title) ||
+                        distLabel ||
+                        t("detalle.mapasGeneral");
+                      return (
+                        <figure
+                          key={m.id || i}
+                          className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden"
+                        >
+                          <img
+                            src={m.image}
+                            alt={titulo}
+                            className="w-full h-auto bg-gray-50"
+                            loading="lazy"
+                          />
+                          <figcaption className="p-4">
+                            <p className="font-semibold text-foreground text-sm sm:text-base flex items-center gap-1.5">
+                              <RouteIcon className="size-4 text-red-500 shrink-0" />
+                              <span className="truncate">{titulo}</span>
+                            </p>
+                            {m.note && (
+                              <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
+                                {txs(`map${i}_n`, m.note)}
+                              </p>
+                            )}
+                            {m.title && distLabel && (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {distLabel}
+                              </p>
+                            )}
+                          </figcaption>
+                        </figure>
+                      );
+                    })}
+                  </div>
                 </motion.section>
               )}
 

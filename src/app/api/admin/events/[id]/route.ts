@@ -9,6 +9,7 @@ import {
 } from "@/lib/registration-window";
 import { serializeBibBoxCuts } from "@/lib/payment-accounts";
 import { normalizeCronograma } from "@/lib/cronograma";
+import { normalizeRouteMaps } from "@/lib/route-maps";
 import { computeTakenByDistance } from "@/lib/distances";
 
 /**
@@ -184,6 +185,9 @@ export async function PUT(
       routeLinks: "routeLinks",
       // Cronograma del evento: JSON array [{hora, titulo, detalle}]
       cronograma: "cronograma",
+      // Mapas / Recorridos (croquis por distancia o general): JSON array
+      // [{id, distanceId, title, note, image}] — siempre JSON canónico validado
+      routeMaps: "routeMaps",
     };
 
     for (const [key, col] of Object.entries(fieldMap)) {
@@ -200,6 +204,11 @@ export async function PUT(
         // Cronograma del evento: siempre JSON canónico validado
         if (key === "cronograma") {
           val = normalizeCronograma(val);
+        }
+        // Mapas / Recorridos: siempre JSON array canónico (filas sin imagen
+        // descartadas, ids únicos, título/nota recortados)
+        if (key === "routeMaps") {
+          val = normalizeRouteMaps(val);
         }
         // Cortes de caja: string/array → JSON canónico de enteros validados
         if (key === "bibBoxCuts") {

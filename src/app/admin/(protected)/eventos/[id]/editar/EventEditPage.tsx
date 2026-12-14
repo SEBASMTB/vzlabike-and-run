@@ -106,6 +106,9 @@ export default function EventEditPage({
       eventData.registrationForceOpen === 1,
     // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
     routeLinks: String(eventData.routeLinks || "[]"),
+    // Mapas / Recorridos (croquis por distancia o general): JSON array
+    // [{id, distanceId, title, note, image}]
+    routeMaps: String(eventData.routeMaps || "[]"),
     // Cronograma del evento (programa del día): JSON [{hora, titulo, detalle}]
     cronograma: String(eventData.cronograma || "[]"),
   };

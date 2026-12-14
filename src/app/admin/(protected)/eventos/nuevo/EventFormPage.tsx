@@ -242,6 +242,7 @@ interface EventFormData {
   registrationClosesAt: string;    // datetime-local, hora America/Caracas
   registrationForceOpen: boolean;  // Abrir/forzar inscripción manualmente
   routeLinks: string;              // JSON array de {label, url} — enlaces de recorrido (PlotARoute)
+  routeMaps: string;               // JSON array de {id, distanceId, title, note, image} — mapas/recorridos (croquis por distancia o general)
   cronograma: string;              // JSON array ordenado de {hora, titulo, detalle} — programa del día
 }
 
@@ -303,6 +304,7 @@ const defaultFormData: EventFormData = {
   registrationClosesAt: "",
   registrationForceOpen: false,
   routeLinks: "[]",
+  routeMaps: "[]",
   cronograma: "[]",
 };
 
@@ -2314,6 +2316,10 @@ export default function EventFormPage({
         registrationForceOpen: formData.registrationForceOpen,
         // Enlaces de recorrido (PlotARoute) — el API sanea y persiste el JSON
         routeLinks: formData.routeLinks,
+        // Mapas / Recorridos (croquis por distancia o general) — el API sanea
+        // y persiste el JSON; los distanceId de pestañas nuevas se resuelven
+        // a IDs reales más abajo (distKeyToId) antes del PUT de edición
+        routeMaps: formData.routeMaps,
         // Cronograma del evento — el API sanea y persiste el JSON ordenado
         cronograma: formData.cronograma,
         category: formData.sportType,
@@ -2405,18 +2411,63 @@ export default function EventFormPage({
         }
       }
 
+      // ── Mapas / Recorridos: resolver pestaña temporal → ID real ──
+      // El editor guarda distanceId con la KEY de la pestaña (real para las
+      // guardadas, temporal "dist-…" para las nuevas). Tras el upsert de
+      // distancias, distKeyToId ya trae la correspondencia — los mapas viajan
+      // al PUT/POST con IDs reales y la ficha pública etiqueta correctamente.
+      const resolveRouteMaps = (json: string): string => {
+        try {
+          const arr = JSON.parse(json || "[]");
+          if (!Array.isArray(arr)) return json;
+          return JSON.stringify(
+            arr.map((m: Record<string, unknown>) => ({
+              ...m,
+              distanceId: m.distanceId
+                ? distKeyToId.get(String(m.distanceId)) || m.distanceId
+                : "",
+            }))
+          );
+        } catch {
+          return json;
+        }
+      };
+
       if (mode === "edit" && eventId) {
         // Update event (campos del evento; las distancias ya se guardaron
         // arriba con su endpoint dedicado de upsert/borrado protegido)
         const res = await fetch(`/api/admin/events/${eventId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            ...payload,
+            // Mapas / Recorridos con pestañas resueltas a IDs reales
+            routeMaps: resolveRouteMaps(payload.routeMaps),
+          }),
         });
 
         if (!res.ok) {
           const err = await res.json();
           throw new Error(err.error || "Error al actualizar evento");
+        }
+      }
+
+      // CREATE con pestañas: el POST inicial llevó los mapas con keys
+      // temporales — distKeyToId ya quedó resuelto (GET del evento creado),
+      // así que un PUT ligero reescribe SOLO los distanceId de los mapas
+      // (nunca toca otra configuración). Sin pestañas ni mapas → no-op.
+      if (mode === "create" && savedEventId && distKeyToId.size > 0) {
+        try {
+          const arr = JSON.parse(payload.routeMaps || "[]");
+          if (Array.isArray(arr) && arr.some((m: Record<string, unknown>) => m.distanceId)) {
+            await fetch(`/api/admin/events/${savedEventId}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ routeMaps: resolveRouteMaps(payload.routeMaps) }),
+            });
+          }
+        } catch {
+          // no-op: los mapas generales y el resto del evento ya están guardados
         }
       }
 
@@ -5143,10 +5194,37 @@ export default function EventFormPage({
         </FormSection>
       </motion.div>
 
+      {/* ─── 6 · Mapas / Recorridos (acordeón) ──────────── */}
+      <motion.div {...fadeUp} transition={{ delay: 0.09 }}>
+        <FormSection
+          id="mapas"
+          title="6 · Mapas / Recorridos"
+          icon={<RouteIcon className="size-5 text-red-500" />}
+        >
+          <div className="space-y-3 border rounded-lg p-4 bg-emerald-50/30">
+            <Label className="flex items-center gap-1 text-base font-semibold">
+              <RouteIcon className="size-4 text-emerald-600" /> Croquis de los recorridos
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              Sube una imagen o croquis del trazado POR DISTANCIA (o un mapa
+              general del evento) con título y nota corta. La vista previa se
+              muestra aquí antes de guardar; la ficha pública lo presenta en una
+              sección propia «Mapas / Recorridos» — NUNCA mezclada con los
+              banners/hero. Si no agregas mapas, la sección no aparece.
+            </p>
+            <RouteMapsEditor
+              value={formData.routeMaps}
+              onChange={(json) => updateField("routeMaps", json)}
+              distances={distances.map((d) => ({ key: d.key, label: d.label }))}
+            />
+          </div>
+        </FormSection>
+      </motion.div>
+
       <motion.div {...fadeUp} transition={{ delay: 0.1 }}>
         <FormSection
           id="kit"
-          title="6 · Configuración del kit"
+          title="7 · Configuración del kit"
           icon={<Shirt className="size-5 text-red-500" />}
         >
 
@@ -5278,11 +5356,11 @@ export default function EventFormPage({
         </FormSection>
       </motion.div>
 
-      {/* ─── 7 · Información del evento (acordeón) ──────────── */}
+      {/* ─── 8 · Información del evento (acordeón) ──────────── */}
       <motion.div {...fadeUp} transition={{ delay: 0.12 }}>
         <FormSection
           id="info-evento"
-          title="7 · Información del evento"
+          title="8 · Información del evento"
           icon={<Trophy className="size-5 text-red-500" />}
         >
           <div className="space-y-6">
@@ -5368,11 +5446,11 @@ export default function EventFormPage({
         </FormSection>
       </motion.div>
 
-      {/* ─── 8 · Reglamento (acordeón) ──────────────────────── */}
+      {/* ─── 9 · Reglamento (acordeón) ──────────────────────── */}
       <motion.div {...fadeUp} transition={{ delay: 0.14 }}>
         <FormSection
           id="reglamento"
-          title="8 · Reglamento"
+          title="9 · Reglamento"
           icon={<FileText className="size-5 text-red-500" />}
         >
             {/* === MÓDULO DE REGLAS / REGLAMENTO === */}
@@ -5402,11 +5480,11 @@ export default function EventFormPage({
         </FormSection>
       </motion.div>
 
-      {/* ─── 9 · Patrocinantes (acordeón) ──────────────────── */}
+      {/* ─── 10 · Patrocinantes (acordeón) ─────────────────── */}
       <motion.div {...fadeUp} transition={{ delay: 0.16 }}>
         <FormSection
           id="patrocinantes"
-          title="9 · Patrocinantes"
+          title="10 · Patrocinantes"
           icon={<Users className="size-5 text-red-500" />}
         >
             {/* === MÓDULO DE PATROCINADORES === */}
@@ -5774,6 +5852,151 @@ function RouteLinksEditor({
       >
         <Plus className="size-4 mr-1" />
         Agregar enlace de recorrido
+      </Button>
+    </div>
+  );
+}
+
+// ============================================================
+// RouteMapsEditor — Mapas / Recorridos: croquis por distancia
+// (o general del evento) con título y nota corta. Edita un JSON
+// array [{id, distanceId, title, note, image}]; filas sin imagen
+// no se publican (el API las descarta al guardar). Cada fila lleva
+// FileUpload con VISTA PREVIA inmediata (y compresión automática)
+// antes de guardar.
+// ============================================================
+interface RouteMapItem {
+  id: string;
+  distanceId: string | null; // ""/null = mapa GENERAL del evento
+  title: string;
+  note: string;
+  image: string;
+}
+
+function RouteMapsEditor({
+  value,
+  onChange,
+  distances,
+}: {
+  value: string; // JSON array of RouteMapItem
+  onChange: (json: string) => void;
+  distances?: Array<{ key: string; label: string }>; // pestañas disponibles
+}) {
+  const maps: RouteMapItem[] = (() => {
+    try {
+      const parsed = JSON.parse(value || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  })();
+
+  const addMap = () => {
+    let id = "";
+    try {
+      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        id = crypto.randomUUID().slice(0, 12);
+      }
+    } catch {}
+    if (!id) id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    onChange(
+      JSON.stringify([
+        ...maps,
+        { id, distanceId: "", title: "", note: "", image: "" },
+      ])
+    );
+  };
+
+  const updateMap = (idx: number, field: keyof RouteMapItem, val: string) => {
+    const next = maps.map((m, i) => (i === idx ? { ...m, [field]: val } : m));
+    onChange(JSON.stringify(next));
+  };
+
+  const removeMap = (idx: number) => {
+    onChange(JSON.stringify(maps.filter((_, i) => i !== idx)));
+  };
+
+  return (
+    <div className="space-y-3">
+      {maps.length > 0 && (
+        <div className="space-y-3">
+          {maps.map((m, idx) => (
+            <div
+              key={m.id || idx}
+              className="border rounded-lg p-3 bg-white space-y-3"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* Vista previa antes de guardar (FileUpload trae preview,
+                    arrastrar/soltar, Ctrl+V y compresión automática) */}
+                <FileUpload
+                  value={m.image || ""}
+                  onChange={(base64) => updateMap(idx, "image", base64)}
+                  accept="image/*"
+                  maxSize={5}
+                  label="Subir croquis del recorrido"
+                  hint="Recomendado: imagen horizontal legible (PNG/JPG)"
+                  aspectRatio="auto"
+                />
+                <div className="space-y-2">
+                  <Input
+                    placeholder="Título (opcional): Ruta 21K — Recorrido oficial"
+                    value={m.title || ""}
+                    onChange={(e) => updateMap(idx, "title", e.target.value)}
+                    className="h-8 text-sm"
+                  />
+                  <Input
+                    placeholder="Nota corta (opcional): Salida 6:00 a. m. · Asfalto · 21 km"
+                    value={m.note || ""}
+                    onChange={(e) => updateMap(idx, "note", e.target.value)}
+                    className="h-8 text-sm"
+                  />
+                  <Select
+                    value={m.distanceId || "__general__"}
+                    onValueChange={(v) =>
+                      updateMap(idx, "distanceId", v === "__general__" ? "" : v)
+                    }
+                  >
+                    <SelectTrigger className="h-8 text-sm">
+                      <SelectValue placeholder="Mapa general del evento" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__general__">
+                        Mapa general del evento (sin distancia)
+                      </SelectItem>
+                      {(distances || []).map((d) => (
+                        <SelectItem key={d.key} value={d.key}>
+                          {d.label || "Pestaña sin nombre"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    El mapa se muestra en la ficha pública junto a la etiqueta de
+                    la distancia elegida (o como mapa general del evento).
+                  </p>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => removeMap(idx)}
+                  className="text-xs text-red-600 hover:text-red-800"
+                >
+                  Eliminar mapa
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        onClick={addMap}
+        className="w-full h-8 text-sm"
+      >
+        <Plus className="size-4 mr-1" />
+        Añadir mapa de recorrido
       </Button>
     </div>
   );

@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS "Event" (
     "categoryInterval" TEXT NOT NULL DEFAULT '10',
     "hasShirt" BOOLEAN NOT NULL DEFAULT 1,
     "routeLinks" TEXT NOT NULL DEFAULT '[]',
+    -- Mapas / Recorridos (croquis por distancia o general del evento):
+    -- JSON array [{id, distanceId, title, note, image}]; "[]" = sin mapas
+    "routeMaps" TEXT NOT NULL DEFAULT '[]',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -401,6 +404,9 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     hasShirt: 'BOOLEAN NOT NULL DEFAULT 1',
     // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
     routeLinks: "TEXT NOT NULL DEFAULT '[]'",
+    // Mapas / Recorridos (croquis de rutas por distancia o general):
+    // JSON array [{id, distanceId, title, note, image}]; "[]" = sin mapas
+    routeMaps: "TEXT NOT NULL DEFAULT '[]'",
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },

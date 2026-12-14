@@ -256,6 +256,9 @@ CREATE TABLE IF NOT EXISTS "Event" (
     "hasShirt" BOOLEAN NOT NULL DEFAULT 1,
     "includesJersey" BOOLEAN NOT NULL DEFAULT 0,
     "hasJerseyGuide" BOOLEAN NOT NULL DEFAULT 0,
+    -- Mapas / Recorridos (croquis por distancia o general del evento):
+    -- JSON array [{id, distanceId, title, note, image}]; "[]" = sin mapas
+    "routeMaps" TEXT NOT NULL DEFAULT '[]',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -586,6 +589,12 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // producción (Turso) al primer acceso — sin la columna aquí, Prisma cae
     // con "no such column".
     cronograma: "TEXT NOT NULL DEFAULT '[]'",
+    // Mapas / Recorridos (croquis de rutas por distancia o general):
+    // JSON array [{id, distanceId, title, note, image}]; "[]" = sin mapas.
+    // OBLIGATORIA aquí (como cronograma): esta es la migración que corre en
+    // producción al primer acceso — sin la columna, Prisma cae con
+    // "no such column".
+    routeMaps: "TEXT NOT NULL DEFAULT '[]'",
     // Moneda base de los precios del evento (tasa BCV): 'USD' | 'EUR'
     currency: "TEXT NOT NULL DEFAULT 'USD'",
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',

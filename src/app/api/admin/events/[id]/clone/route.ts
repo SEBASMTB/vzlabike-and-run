@@ -146,6 +146,9 @@ export async function POST(
           // --- Contenido redactado ---
           cronograma: source.cronograma,
           routeLinks: source.routeLinks,
+          // Mapas / Recorridos (croquis por distancia o general): parte de la
+          // CONFIGURACIÓN del evento — se clonan junto con banners/croquis
+          routeMaps: source.routeMaps,
           prizes: source.prizes,
           prizesImages: source.prizesImages,
           rules: source.rules,
@@ -210,6 +213,38 @@ export async function POST(
               : null,
           },
         });
+      }
+
+      // --- Mapas / Recorridos: remapear distanceId a las pestañas del CLON ---
+      // Los croquis del ORIGINAL apuntan a sus pestañas por ID; el clon crea
+      // pestañas NUEVAS (distanceIdMap), así que cada mapa asociado a una
+      // distancia se reenlaza a la pestaña homónima del clon — mismo remapeo
+      // que reciben las categorías. Sin esto, los mapas del clon quedarían
+      // huérfanos y la ficha los mostraría como «mapa general» (perdería la
+      // etiqueta de distancia). Los mapas generales (null) quedan como están.
+      try {
+        const original = JSON.parse(source.routeMaps || "[]");
+        if (Array.isArray(original) && original.length > 0) {
+          const remapped = JSON.stringify(
+            original.map((m: Record<string, unknown>) => ({
+              ...m,
+              distanceId: m.distanceId
+                ? distanceIdMap.get(String(m.distanceId)) || null
+                : null,
+            }))
+          );
+          if (remapped !== (source.routeMaps || "[]")) {
+            const safeCloneId = event.id.replace(/'/g, "''");
+            await tx.$executeRawUnsafe(
+              `UPDATE Event SET "routeMaps" = '${remapped.replace(/'/g, "''")}' WHERE id = '${safeCloneId}'`
+            );
+          }
+        }
+      } catch {
+        // JSON corrupto en la fuente → el clon no copia basura: queda "[]"
+        await tx.$executeRawUnsafe(
+          `UPDATE Event SET "routeMaps" = '[]' WHERE id = '${event.id.replace(/'/g, "''")}'`
+        );
       }
 
       return event;

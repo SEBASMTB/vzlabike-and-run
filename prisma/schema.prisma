@@ -172,6 +172,14 @@ model Event {
   // La página pública del evento muestra un botón por enlace (target="_blank").
   routeLinks String @default("[]")
 
+  // --- Mapas / Recorridos (croquis de rutas por distancia o general) ---
+  // JSON array: [{ id, distanceId: null|<EventDistance.id>, title, note,
+  //               image: 'data:image/…' | 'https://…' }]
+  // distanceId null = mapa GENERAL del evento. La ficha pública pinta una
+  // sección propia "Mapas / Recorridos" (separada de los banners/hero) con la
+  // imagen, el título y la nota de cada recorrido; "[]" = no se pinta nada.
+  routeMaps String @default("[]")
+
   // --- Cronograma del evento (programa del día) ---
   // JSON array ordenado: [{ hora: '07:00 AM', titulo: 'Salida 10K',
   //                         detalle: 'Punto de partida MangoCenter' }]

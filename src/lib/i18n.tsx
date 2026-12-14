@@ -459,6 +459,19 @@ export const STR: Record<string, Entry> = {
     es: "Cronograma del Evento",
     en: "Event Schedule",
   },
+  // Mapas / Recorridos (croquis por distancia o general del evento)
+  "detalle.mapasTitulo": {
+    es: "Mapas / Recorridos",
+    en: "Route Maps",
+  },
+  "detalle.mapasNota": {
+    es: "Croquis y trazados oficiales de las rutas por distancia",
+    en: "Official course maps for each distance",
+  },
+  "detalle.mapasGeneral": {
+    es: "Mapa general del evento",
+    en: "General event map",
+  },
   "detalle.actividadDefault": { es: "Actividad", en: "Activity" },
   "detalle.franelaTitulo": {
     es: "Franela Oficial del Evento",
