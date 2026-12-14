@@ -80,6 +80,10 @@ interface EventData {
   category: string;
   imageUrl: string;
   bannerImage: string;
+  /** Banner VERTICAL (móvil) guardado desde el panel (data: o http(s)) — la
+      API pública del detalle envía el valor completo; en pantallas < md el
+      hero lo muestra en lugar del banner principal. */
+  bannerVerticalUrl?: string | null;
   price: number;
   priceBs: number;
   /** Moneda base del evento (tasa BCV): 'USD' | 'EUR' */
@@ -535,19 +539,37 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
     };
   }, [lang, txItems]);
 
+  // Banners del hero: el VERTICAL (móvil) guardado en el panel y el principal
+  // (bannerImage/imageUrl, con el vertical como último respaldo). Normalizados
+  // a string una sola vez: <img src> no acepta null/undefined tipados.
+  const verticalBanner = event.bannerVerticalUrl || "";
+  const mainBannerSrc = event.bannerImage || event.imageUrl || verticalBanner;
+
   return (
     <div className="min-h-screen flex flex-col bg-white">
       {/* Header — mismo que la página principal */}
       <Header />
 
-      {/* Banner */}
+      {/* Banner — en móvil (< md) muestra el banner VERTICAL guardado del
+          evento (si existe); en md+ el principal. Dos <img> con visibilidad
+          responsiva en vez de <source srcSet>: los data: URLs llevan comas
+          que rompen el parser de srcset, y así cada src es directo. */}
       <div className="relative pt-16 md:pt-20">
-        {event.bannerImage || event.imageUrl ? (
+        {mainBannerSrc ? (
           <div className="relative h-[280px] sm:h-[350px] md:h-[420px] w-full overflow-hidden">
+            {verticalBanner && (
+              <img
+                src={verticalBanner}
+                alt={event.title}
+                className="absolute inset-0 w-full h-full object-cover object-top md:hidden"
+              />
+            )}
             <img
-              src={event.bannerImage || event.imageUrl}
+              src={mainBannerSrc}
               alt={event.title}
-              className="w-full h-full object-cover"
+              className={`w-full h-full object-cover ${
+                verticalBanner ? "hidden md:block" : ""
+              }`}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
           </div>

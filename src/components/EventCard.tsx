@@ -32,6 +32,10 @@ export interface EventCardProps {
       pero marca hasImage=1 cuando el evento tiene imagen/banner subido en el
       admin; la tarjeta la sirve /api/events/[slug]/image. */
   hasImage?: boolean | number;
+  /** El evento tiene banner VERTICAL (móvil) guardado — la lista lo marca con
+      hasBannerVertical y en pantallas < md la tarjeta lo muestra vía
+      /api/events/[slug]/image?variant=vertical. */
+  hasBannerVertical?: boolean | number;
   /** updatedAt del evento para invalidar la caché de la imagen al editarla */
   imageVersion?: string;
   onRegister?: (event: EventCardProps) => void;
@@ -96,6 +100,7 @@ export function EventCard({
   categories,
   hasShirt,
   hasImage,
+  hasBannerVertical,
   imageVersion,
   onRegister,
 }: EventCardProps) {
@@ -128,6 +133,7 @@ export function EventCard({
     categories,
     hasShirt,
     hasImage,
+    hasBannerVertical,
     imageVersion,
   };
 
@@ -139,6 +145,13 @@ export function EventCard({
     : hasImage
     ? `/api/events/${slug}/image?v=${encodeURIComponent(imageVersion || "")}`
     : null;
+  // Banner VERTICAL (móvil): en pantallas < md la tarjeta lo muestra (si la
+  // lista lo marcó) en lugar del principal — mismo endpoint, ?variant=vertical.
+  const verticalSrc = hasBannerVertical
+    ? `/api/events/${slug}/image?variant=vertical&v=${encodeURIComponent(
+        imageVersion || ""
+      )}`
+    : null;
 
   return (
     <motion.div
@@ -147,14 +160,26 @@ export function EventCard({
       className="group bg-card rounded-2xl overflow-hidden border shadow-sm hover:shadow-xl transition-all duration-300 cursor-pointer"
       onClick={() => router.push(`/eventos/${slug}`)}
     >
-      {/* Image Header */}
+      {/* Image Header — en móvil (< md) muestra el banner VERTICAL del evento
+          cuando está guardado (hasBannerVertical); en md+ el principal. */}
       <div className="relative h-48 overflow-hidden">
-        {cardImageSrc ? (
-          <img
-            src={cardImageSrc}
-            alt={title}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-          />
+        {cardImageSrc || verticalSrc ? (
+          <picture>
+            {verticalSrc && cardImageSrc && (
+              <source media="(max-width: 767px)" srcSet={verticalSrc} />
+            )}
+            <img
+              src={(cardImageSrc || verticalSrc) as string}
+              alt={title}
+              className={`w-full h-full object-cover ${
+                verticalSrc
+                  ? cardImageSrc
+                    ? "object-top md:object-center"
+                    : "object-top"
+                  : ""
+              } group-hover:scale-105 transition-transform duration-500`}
+            />
+          </picture>
         ) : (
           <div className={`w-full h-full bg-gradient-to-br ${gradientClass}`} />
         )}

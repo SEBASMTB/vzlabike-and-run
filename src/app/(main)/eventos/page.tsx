@@ -53,6 +53,10 @@ interface EventData {
       marca hasImage=1 y la imagen la sirve /api/events/[slug]/image
       (mismo mecanismo que la tarjeta de la portada). */
   hasImage?: boolean | number;
+  /** El evento tiene banner VERTICAL (móvil) subido en el admin — la lista
+      lo marca sin enviar el base64; en pantallas < md la tarjeta lo sirve
+      vía /api/events/[slug]/image?variant=vertical. */
+  hasBannerVertical?: boolean | number;
   /** updatedAt del evento para invalidar la caché de la imagen al editarla */
   imageVersion?: string;
 }
@@ -125,6 +129,14 @@ function EventListCard({ event }: { event: EventData }) {
         event.imageVersion || ""
       )}`
     : null;
+  // Banner VERTICAL (móvil): la lista lo marca con hasBannerVertical (sin
+  // enviar el base64) y lo sirve el mismo endpoint con ?variant=vertical —
+  // en pantallas < md la tarjeta muestra el vertical en lugar del principal.
+  const verticalSrc = event.hasBannerVertical
+    ? `/api/events/${event.slug}/image?variant=vertical&v=${encodeURIComponent(
+        event.imageVersion || ""
+      )}`
+    : null;
 
   return (
     <motion.div
@@ -133,14 +145,27 @@ function EventListCard({ event }: { event: EventData }) {
       className="group bg-card rounded-2xl overflow-hidden border shadow-sm hover:shadow-xl transition-all duration-300"
     >
       <Link href={`/eventos/${event.slug}`} className="block">
-        {/* Image Header */}
+        {/* Image Header — en móvil (< md) muestra el banner VERTICAL del
+            evento cuando está guardado (hasBannerVertical); en md+ el
+            principal. <picture> descarga SOLO la fuente elegida. */}
         <div className="relative h-48 overflow-hidden">
-          {cardImageSrc ? (
-            <img
-              src={cardImageSrc}
-              alt={event.title}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-            />
+          {cardImageSrc || verticalSrc ? (
+            <picture>
+              {verticalSrc && cardImageSrc && (
+                <source media="(max-width: 767px)" srcSet={verticalSrc} />
+              )}
+              <img
+                src={(cardImageSrc || verticalSrc) as string}
+                alt={event.title}
+                className={`w-full h-full object-cover ${
+                  verticalSrc
+                    ? cardImageSrc
+                      ? "object-top md:object-center"
+                      : "object-top"
+                    : ""
+                } group-hover:scale-105 transition-transform duration-500`}
+              />
+            </picture>
           ) : (
             <div
               className={`w-full h-full bg-gradient-to-br ${gradientClass}`}
@@ -257,6 +282,7 @@ export default function EventosPage() {
                 // derivar la etiqueta evita el Badge vacío en la tarjeta.
                 category: sportTypeToCategory(e.sportType as string),
                 hasImage: Boolean(e.hasImage),
+                hasBannerVertical: Boolean(e.hasBannerVertical),
                 imageVersion:
                   typeof e.updatedAt === "string"
                     ? e.updatedAt

@@ -71,6 +71,7 @@ export async function GET(request: NextRequest) {
                 (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
                 (CASE WHEN COALESCE(imageUrl,'') LIKE 'data:%' OR COALESCE(bannerImage,'') LIKE 'data:%'
                       OR COALESCE(bannerHorizontalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasImage,
+                (CASE WHEN COALESCE(bannerVerticalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasBannerVertical,
                 createdAt, updatedAt
          FROM Event
          ORDER BY date ASC`
@@ -106,6 +107,7 @@ export async function GET(request: NextRequest) {
               (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
               (CASE WHEN COALESCE(imageUrl,'') LIKE 'data:%' OR COALESCE(bannerImage,'') LIKE 'data:%'
                     OR COALESCE(bannerHorizontalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasImage,
+              (CASE WHEN COALESCE(bannerVerticalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasBannerVertical,
               createdAt, updatedAt
        FROM Event
        ORDER BY date ASC`

@@ -31,6 +31,7 @@ export function EventsSection() {
                 // derivar la etiqueta evita el Badge vacío en la tarjeta.
                 category: sportTypeToCategory(e.sportType as string),
                 hasImage: Boolean(e.hasImage),
+                hasBannerVertical: Boolean(e.hasBannerVertical),
                 imageVersion:
                   typeof e.updatedAt === "string"
                     ? e.updatedAt
