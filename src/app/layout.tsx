@@ -3,6 +3,7 @@ import { Figtree } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { LanguageProvider } from "@/lib/i18n";
+import { SitePopup } from "@/components/SitePopup";
 
 // Figtree — alternativa libre a "GP Commerce" (la tipografía de activenetwork.com)
 // Rango 300–900 variable: body ligero (300), botones (600), títulos Black (900)
@@ -63,6 +64,10 @@ export default function RootLayout({
       <body className="antialiased bg-background text-foreground">
         <LanguageProvider>{children}</LanguageProvider>
         <Toaster />
+        {/* Pop-ups gestionados desde el panel admin: solo páginas públicas
+            (el propio componente se excluye en /admin y en el flujo de
+            inscripción / consulta de dorsal) */}
+        <SitePopup />
       </body>
     </html>
   );

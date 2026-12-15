@@ -234,7 +234,7 @@ export function FileUpload({
               onChange("");
               setError("");
             }}
-            className="absolute top-2 right-2 bg-red-500 hover:bg-red-600 text-white rounded-full p-1.5 shadow-lg transition-colors opacity-0 group-hover:opacity-100"
+            className="absolute top-2 right-2 bg-red-500 hover:bg-red-600 text-white rounded-full p-1.5 shadow-lg transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
             aria-label="Eliminar"
           >
             <X className="size-4" />
@@ -242,7 +242,7 @@ export function FileUpload({
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="absolute bottom-2 right-2 bg-white/90 hover:bg-white text-gray-700 rounded-lg px-3 py-1.5 text-xs font-medium shadow-lg transition-colors opacity-0 group-hover:opacity-100"
+            className="absolute bottom-2 right-2 bg-white/90 hover:bg-white text-gray-700 rounded-lg px-3 py-1.5 text-xs font-medium shadow-lg transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
           >
             Cambiar
           </button>

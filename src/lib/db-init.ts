@@ -162,6 +162,44 @@ CREATE TABLE IF NOT EXISTS "ProductOrder" (
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
+
+-- Pop-ups del sitio (panel admin → Pop-ups): promociones/avisos con vigencia
+-- programada y audiencia (all | guests). El visitante que lo cierra no lo
+-- re-ve hasta que el pop-up se EDITE (id + updatedAt en localStorage).
+CREATE TABLE IF NOT EXISTS "Popup" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "title" TEXT NOT NULL,
+    "message" TEXT NOT NULL DEFAULT '',
+    "imageUrl" TEXT NOT NULL DEFAULT '',
+    "primaryText" TEXT NOT NULL DEFAULT '',
+    "primaryUrl" TEXT NOT NULL DEFAULT '',
+    "secondaryText" TEXT NOT NULL DEFAULT '',
+    "secondaryUrl" TEXT NOT NULL DEFAULT '',
+    "audience" TEXT NOT NULL DEFAULT 'all',
+    "active" BOOLEAN NOT NULL DEFAULT 0,
+    "startAt" DATETIME,
+    "endAt" DATETIME
+);
+
+-- Lotes de importación masiva (Excel/CSV) de inscripciones por evento con
+-- reversión segura (borra SOLO las filas del lote vía importBatchId).
+CREATE TABLE IF NOT EXISTS "ImportBatch" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "eventId" TEXT NOT NULL,
+    "filename" TEXT NOT NULL DEFAULT '',
+    "totalRows" INTEGER NOT NULL DEFAULT 0,
+    "insertedRows" INTEGER NOT NULL DEFAULT 0,
+    "skippedRows" INTEGER NOT NULL DEFAULT 0,
+    "status" TEXT NOT NULL DEFAULT 'APPLIED',
+    "notes" TEXT NOT NULL DEFAULT '',
+    "revertedAt" DATETIME,
+    FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "ImportBatch_eventId_idx" ON "ImportBatch"("eventId");
+CREATE INDEX IF NOT EXISTS "Registration_importBatchId_idx" ON "Registration"("importBatchId");
 `;
 
 // ── Seed data (8 events, NEVER modify) ──────────────────────────────────────
@@ -446,6 +484,33 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     hasShirt: 'BOOLEAN NOT NULL DEFAULT 1',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     mtbProfile: "TEXT NOT NULL DEFAULT ''",
+    // Lote de importación masiva (Excel/CSV) que creó esta inscripción
+    importBatchId: 'TEXT',
+  },
+  // Pop-ups del sitio (panel admin → Pop-ups)
+  Popup: {
+    title: 'TEXT NOT NULL',
+    message: "TEXT NOT NULL DEFAULT ''",
+    imageUrl: "TEXT NOT NULL DEFAULT ''",
+    primaryText: "TEXT NOT NULL DEFAULT ''",
+    primaryUrl: "TEXT NOT NULL DEFAULT ''",
+    secondaryText: "TEXT NOT NULL DEFAULT ''",
+    secondaryUrl: "TEXT NOT NULL DEFAULT ''",
+    audience: "TEXT NOT NULL DEFAULT 'all'",
+    active: 'BOOLEAN NOT NULL DEFAULT 0',
+    startAt: 'DATETIME',
+    endAt: 'DATETIME',
+  },
+  // Lotes de importación masiva (Excel/CSV) por evento
+  ImportBatch: {
+    eventId: 'TEXT NOT NULL',
+    filename: "TEXT NOT NULL DEFAULT ''",
+    totalRows: 'INTEGER NOT NULL DEFAULT 0',
+    insertedRows: 'INTEGER NOT NULL DEFAULT 0',
+    skippedRows: 'INTEGER NOT NULL DEFAULT 0',
+    status: "TEXT NOT NULL DEFAULT 'APPLIED'",
+    notes: "TEXT NOT NULL DEFAULT ''",
+    revertedAt: 'DATETIME',
   },
   Runner: {
     id: 'TEXT NOT NULL PRIMARY KEY',
@@ -686,6 +751,32 @@ export async function ensureDbInitialized(): Promise<void> {
         console.log("[db-init] Seed completado.");
       } else {
         console.log(`[db-init] Ya hay ${count} eventos en la BD. No se sobreescriben.`);
+      }
+
+      // Step 3.5: Pop-up navideño de bienvenida — SOLO si la tabla Popup está
+      // vacía (primera vez). Si ya existe CUALQUIER fila no se toca nada.
+      try {
+        const popupCount = await prisma.popup.count();
+        if (popupCount === 0) {
+          await prisma.popup.create({
+            data: {
+              title: "¡Feliz Navidad!",
+              message:
+                "Crea tu cuenta en Venezuela Bike and Run. Para inscribirte y participar en los eventos debes registrar tu cuenta.",
+              primaryText: "Crear cuenta",
+              primaryUrl: "/registrarse",
+              secondaryText: "Iniciar sesión",
+              secondaryUrl: "/iniciar-sesion",
+              audience: "guests",
+              active: true,
+              startAt: new Date("2026-12-15T00:00:00.000Z"),
+              endAt: new Date("2027-01-07T03:59:59.000Z"), // 6 ene 23:59 (Venezuela)
+            },
+          });
+          console.log("[db-init] Pop-up navideño de bienvenida creado.");
+        }
+      } catch (popupErr) {
+        console.error("[db-init] Semilla del pop-up omitida:", popupErr);
       }
 
       initialized = true;

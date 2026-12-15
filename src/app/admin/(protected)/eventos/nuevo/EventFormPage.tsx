@@ -71,6 +71,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { FileUpload } from "@/components/ui/file-upload";
+import { EventWebPreview } from "@/components/admin/EventWebPreview";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
@@ -5331,6 +5332,27 @@ export default function EventFormPage({
               />
             </div>
           </div>
+
+          {/* Previsualización REAL en la web (computadora + celular) con lo
+              cargado AHORA — sin guardar: revisa el encuadre del afiche antes
+              de publicar (Bloque 4). */}
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <EventWebPreview
+              title={formData.title}
+              location={formData.location}
+              imageUrl={formData.imageUrl}
+              bannerImage={formData.bannerImage}
+              bannerVerticalUrl={formData.bannerVerticalUrl || ""}
+              shirtImage={formData.shirtImage}
+              price={formData.price}
+              distance={formData.distance}
+            />
+            <p className="text-xs text-gray-400">
+              Mira cómo quedará el afiche y el banner en la cartelera y en el
+              celular — si sale cortado o descuadrado, ajusta la imagen aquí
+              mismo antes de guardar.
+            </p>
+          </div>
         </FormSection>
       </motion.div>
 
@@ -5466,6 +5488,19 @@ export default function EventFormPage({
                 hint="Recomendado: 600×800px (3:4 retrato) o 800×800px (1:1 cuadrada)"
                 aspectRatio="square"
               />
+              {/* Previsualización de la franela en el evento (PC + celular) */}
+              <div>
+                <EventWebPreview
+                  title={formData.title}
+                  location={formData.location}
+                  imageUrl={formData.imageUrl}
+                  bannerImage={formData.bannerImage}
+                  bannerVerticalUrl={formData.bannerVerticalUrl || ""}
+                  shirtImage={formData.shirtImage}
+                  price={formData.price}
+                  label="Ver la franela y el evento en la web"
+                />
+              </div>
             </div>
 
             {/* Contenido detallado del kit */}

@@ -799,6 +799,23 @@ export const STR: Record<string, Entry> = {
   // ─── Páginas legales (títulos) ─────────────────────────────────────────
   "legal.terminos.titulo": { es: "Términos de Servicio", en: "Terms of Service" },
   "legal.privacidad.titulo": { es: "Política de Privacidad", en: "Privacy Policy" },
+
+  // ─── Pop-up del sitio (contenido gestionado en el panel; aquí solo las
+  //     etiquetas fijas de la interfaz) ──────────────────────────────────
+  "popup.cerrar": { es: "Cerrar", en: "Close" },
+  "popup.seguirNavegando": {
+    es: "Seguir navegando",
+    en: "Continue browsing",
+  },
+
+  // ─── Detalles navideños (se apagan con seasonal.ts) ────────────────────
+  "navidad.saludo": { es: "¡Feliz Navidad!", en: "Merry Christmas!" },
+  "navidad.mensaje": {
+    es: "Temporada de asociación y de metas: prepárate para los próximos eventos de Venezuela Bike and Run.",
+    en: "A season of goals with Venezuela Bike and Run — get ready for what's coming.",
+  },
+  "navidad.ariaSaludo": { es: "Saludo navideño", en: "Christmas greeting" },
+  "navidad.cerrar": { es: "Cerrar saludo", en: "Dismiss greeting" },
 };
 
 const STORAGE_KEY = "vbr-lang";

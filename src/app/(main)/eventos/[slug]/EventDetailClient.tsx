@@ -18,6 +18,7 @@ export function EventDetailClient({ slug }: EventDetailClientProps) {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let alive = true;
     async function fetchEvent() {
       try {
         const res = await fetch(`/api/events/${slug}`);
@@ -27,14 +28,43 @@ export function EventDetailClient({ slug }: EventDetailClientProps) {
           return;
         }
         const data = await res.json();
-        setEvent(data);
+        if (!alive) return;
+        // OPTIMIZACIÓN MÓVIL: la respuesta principal llega LIGERA (sin
+        // imágenes base64 pesadas) y se pinta de inmediato; los campos
+        // pesados (franela, premios, archivo de reglamento, mapas) llegan
+        // por /media en segundo plano y se fusionan a continuación.
+        setEvent({ ...data, _mediaPending: true });
         setLoading(false);
+        fetch(`/api/events/${slug}/media`)
+          .then((mRes) => (mRes.ok ? mRes.json() : null))
+          .then((media) => {
+            if (!alive || !media) return;
+            setEvent((prev: any) =>
+              prev
+                ? {
+                    ...prev,
+                    shirtImage: media.shirtImage || "",
+                    prizesImages: media.prizesImages || "[]",
+                    rulesFile: media.rulesFile || "",
+                    routeMaps: media.routeMaps || "[]",
+                    _mediaPending: false,
+                  }
+                : prev
+            );
+          })
+          .catch(() => {
+            if (!alive) return;
+            setEvent((prev: any) => (prev ? { ...prev, _mediaPending: false } : prev));
+          });
       } catch {
         setError("Error al cargar el evento");
         setLoading(false);
       }
     }
     fetchEvent();
+    return () => {
+      alive = false;
+    };
   }, [slug]);
 
   // ── Re-sincronización viva de la ventana de inscripción ──
@@ -64,7 +94,18 @@ export function EventDetailClient({ slug }: EventDetailClientProps) {
             prev.registrationCount === data.registrationCount &&
             prev.maxParticipants === data.maxParticipants &&
             prev.status === data.status;
-          return same ? prev : data;
+          // La respuesta principal llega sin media (optimización móvil): si
+          // algo cambió, se reemplaza conservando la media ya cargada.
+          if (same) return prev;
+          return {
+            ...data,
+            // Conserva el contenido pesado ya fusionado (media anterior)
+            shirtImage: prev._mediaPending ? "" : prev.shirtImage ?? "",
+            prizesImages: prev._mediaPending ? "[]" : prev.prizesImages ?? "[]",
+            rulesFile: prev._mediaPending ? "" : prev.rulesFile ?? "",
+            routeMaps: prev._mediaPending ? "[]" : prev.routeMaps ?? "[]",
+            _mediaPending: prev._mediaPending ?? false,
+          };
         });
       } catch {
         // Silencioso: el estado actual sigue siendo válido hasta el próximo sync

@@ -234,6 +234,7 @@ model Event {
   distances     EventDistance[]
   products      Product[]
   paymentRecords PaymentRecord[]
+  importBatches ImportBatch[]
 }
 
 /// Distancia del Evento — Pestaña independiente en la creación/edición.
@@ -434,10 +435,18 @@ model Registration {
   emergencyContact String  @default("")
   emergencyPhone   String  @default("")
 
+  // --- Lote de importación masiva (Excel/CSV) ---
+  // id de la ImportBatch que creó esta inscripción (null = inscripción manual
+  // o registrada por el flujo público). La reversión del lote borra SOLO las
+  // filas con este id — jamás toca inscripciones manuales ni otros eventos.
+  importBatchId String?
+  importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
   @@index([eventId])
   @@index([runnerId])
   @@index([categoryId])
   @@index([status])
+  @@index([importBatchId])
 }
 
 /// Tasa oficial del BCV (Banco Central de Venezuela) por divisa.
@@ -567,4 +576,58 @@ model QuoteRequest {
   emailError  String @default("")
 
   @@index([createdAt])
+}
+
+/// Pop-up del sitio — mensajes/promociones/avisos gestionados desde el panel
+/// admin (Admin → Pop-ups): título, mensaje, imagen/banner, botón principal
+/// (texto + enlace), botón secundario opcional, audiencia y vigencia.
+/// Se muestra SOLO en páginas públicas (jamás en /admin ni en el flujo de
+/// inscripción/consulta de dorsal) y respetando:
+///  - active = false → no se sirve.
+///  - startAt/endAt → programación (null = sin límite por ese extremo).
+///  - audience 'all' = todos | 'guests' = solo visitantes SIN sesión iniciada.
+/// El visitante que cierra el pop-up no lo vuelve a ver hasta que el pop-up
+/// se EDITE (localStorage guarda id + updatedAt de la versión cerrada).
+model Popup {
+  id            String    @id @default(cuid())
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  title         String
+  message       String    @default("")
+  imageUrl      String    @default("")    // data URI base64 o URL (opcional)
+  primaryText   String    @default("")    // botón principal (opcional)
+  primaryUrl    String    @default("")
+  secondaryText String    @default("")    // botón secundario (opcional)
+  secondaryUrl  String    @default("")
+  audience      String    @default("all") // 'all' | 'guests'
+  active        Boolean   @default(false)
+  startAt       DateTime? // programación (null = activo ya)
+  endAt         DateTime? // null = sin fecha de fin
+}
+
+/// Lote de importación masiva de inscripciones (Excel/CSV) por evento.
+/// Cada carga queda vinculada al evento para poder REVERTIR el lote completo
+/// con un clic desde el panel: la reversión borra ÚNICAMENTE las filas de
+/// Registration con importBatchId = este lote (liberando sus dorsales) y
+/// deja la tumba histórica del lote con status REVERTED — nunca borra la
+/// tabla general, ni inscripciones manuales, ni otros eventos.
+model ImportBatch {
+  id           String    @id @default(cuid())
+  createdAt    DateTime  @default(now())
+
+  eventId      String
+  event        Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  filename     String    @default("")
+  totalRows    Int       @default(0)
+  insertedRows Int       @default(0)
+  skippedRows  Int       @default(0)
+  status       String    @default("APPLIED") // APPLIED | REVERTED
+  notes        String    @default("") // resumen: filas omitidas y motivos
+  revertedAt   DateTime?
+
+  registrations Registration[]
+
+  @@index([eventId])
 }

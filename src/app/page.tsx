@@ -1,6 +1,7 @@
 import { Header } from "@/components/Header";
 import { ResultsBanner } from "@/components/ResultsBanner";
 import { HeroSection } from "@/components/HeroSection";
+import { ChristmasGreeting } from "@/components/ChristmasGreeting";
 import { FeaturesSection } from "@/components/FeaturesSection";
 import { EventsSection } from "@/components/EventsSection";
 import { ServicesSection } from "@/components/ServicesSection";
@@ -19,6 +20,8 @@ export default function Home() {
       <Header />
       <main className="flex-1">
         <HeroSection />
+        {/* Saludo navideño sutil (se apaga solo o con seasonal.ts en enero) */}
+        <ChristmasGreeting />
         <FeaturesSection />
         <EventsSection />
         <ServicesSection />

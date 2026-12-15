@@ -126,6 +126,9 @@ interface EventData {
   // array de {id, distanceId, title, note, image} — sección propia de la
   // ficha, NUNCA mezclada con los banners/hero
   routeMaps?: string;
+  // OPTIMIZACIÓN MÓVIL: true mientras el contenido pesado (franela, premios,
+  // archivo de reglamento, mapas) sigue llegando por /api/events/[slug]/media
+  _mediaPending?: boolean;
   // Cronograma del evento (programa del día): { fecha, bloques } con línea
   // de tiempo — tolera el formato anterior (lista plana → un bloque único)
   cronograma?: string;
@@ -601,26 +604,50 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
       <Header />
 
       {/* Banner — en móvil (< md) muestra el banner VERTICAL guardado del
-          evento (si existe); en md+ el principal. Dos <img> con visibilidad
-          responsiva en vez de <source srcSet>: los data: URLs llevan comas
-          que rompen el parser de srcset, y así cada src es directo. */}
+          evento (si existe); en md+ el principal. Desde la optimización
+          móvil los banners llegan como URLs cacheables del endpoint /image
+          (sin data: URIs, cuyas comas rompen srcset): con <picture><source
+          media> el celular descarga SOLO el vertical y la PC SOLO el
+          principal — antes ambas imágenes se bajaban siempre. */}
       <div className="relative pt-16 md:pt-20">
         {mainBannerSrc ? (
           <div className="relative h-[280px] sm:h-[350px] md:h-[420px] w-full overflow-hidden">
-            {verticalBanner && (
-              <img
-                src={verticalBanner}
-                alt={event.title}
-                className="absolute inset-0 w-full h-full object-cover object-top md:hidden"
-              />
+            {verticalBanner && !verticalBanner.startsWith("data:") ? (
+              <picture>
+                <source
+                  media="(max-width: 767px)"
+                  srcSet={verticalBanner}
+                />
+                <img
+                  src={mainBannerSrc}
+                  alt={event.title}
+                  className="w-full h-full object-cover"
+                  fetchPriority="high"
+                  decoding="async"
+                />
+              </picture>
+            ) : (
+              <>
+                {verticalBanner && (
+                  <img
+                    src={verticalBanner}
+                    alt={event.title}
+                    className="absolute inset-0 w-full h-full object-cover object-top md:hidden"
+                    fetchPriority="high"
+                    decoding="async"
+                  />
+                )}
+                <img
+                  src={mainBannerSrc}
+                  alt={event.title}
+                  className={`w-full h-full object-cover ${
+                    verticalBanner ? "hidden md:block" : ""
+                  }`}
+                  fetchPriority="high"
+                  decoding="async"
+                />
+              </>
             )}
-            <img
-              src={mainBannerSrc}
-              alt={event.title}
-              className={`w-full h-full object-cover ${
-                verticalBanner ? "hidden md:block" : ""
-              }`}
-            />
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
           </div>
         ) : (
@@ -634,7 +661,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-8">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
               className="space-y-3"
             >
               <div className="flex flex-wrap gap-2">
@@ -687,7 +714,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {/* Countdown */}
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
+                whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                 className="bg-gradient-to-br from-gray-50 to-gray-100/50 rounded-2xl p-6 border border-gray-200/50"
               >
                 <p className="text-sm font-medium text-muted-foreground mb-3">
@@ -700,7 +727,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {event.description && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                   transition={{ delay: 0.1 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
@@ -719,7 +746,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {/* Event Details Grid — Enhanced with icons */}
               <motion.section
                 initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
+                whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                 transition={{ delay: 0.15 }}
               >
                 <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
@@ -809,7 +836,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {event.distances && event.distances.length > 0 && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                   transition={{ delay: 0.16 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
@@ -892,7 +919,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {categories.length > 0 && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                   transition={{ delay: 0.2 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
@@ -930,7 +957,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {routeMaps.length > 0 && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                   transition={{ delay: 0.16 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-1">
@@ -989,7 +1016,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {cronograma.bloques.length > 0 && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                   transition={{ delay: 0.18 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-1">
@@ -1080,8 +1107,8 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {event.shirtImage && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.22 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.2 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                     <Shirt className="size-5 text-red-500" />
@@ -1092,6 +1119,8 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       src={event.shirtImage}
                       alt="Franela oficial"
                       className="w-full sm:w-64 h-auto rounded-xl object-contain"
+                      loading="lazy"
+                      decoding="async"
                     />
                     {event.kitInfoDetails && (
                       <div className="flex-1">
@@ -1109,8 +1138,8 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {(event.hasJerseyGuide || event.includesJersey) && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.22 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.2 }}
                   id="guia-tallas-jersey"
                 >
                   <JerseySizeGuide className="bg-white rounded-2xl border p-6" />
@@ -1118,11 +1147,13 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               )}
 
               {/* ========== KIT DETAILS (solo texto, sin imagen) ========== */}
-              {!event.shirtImage && event.kitInfoDetails && (
+              {/* _mediaPending: mientras la media llega por segundo plano no se
+                  pinta el fallback — evita el parpadeo si hay franela. */}
+              {!event.shirtImage && !event._mediaPending && event.kitInfoDetails && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.22 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.2 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
                     <Package className="size-5 text-red-500" />
@@ -1140,7 +1171,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {kitItems.length > 0 && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                   transition={{ delay: 0.25 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-2">
@@ -1182,7 +1213,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {prizeItems.length > 0 && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                   transition={{ delay: 0.3 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-2">
@@ -1203,7 +1234,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                             <motion.div
                               key={idx}
                               initial={{ opacity: 0, y: 20 }}
-                              animate={{ opacity: 1, y: 0 }}
+                              whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                               transition={{ delay: 0.3 + idx * 0.1 }}
                               className={`flex-1 ${prize.position === 1 ? "sm:order-2" : prize.position === 2 ? "sm:order-1" : "sm:order-3"}`}
                             >
@@ -1288,7 +1319,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                   return (
                     <motion.section
                       initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
+                      whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                       transition={{ delay: 0.32 }}
                     >
                       <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
@@ -1300,7 +1331,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                           <motion.div
                             key={idx}
                             initial={{ opacity: 0, scale: 0.95 }}
-                            animate={{ opacity: 1, scale: 1 }}
+                            whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true, amount: 0.2 }}
                             transition={{ delay: 0.35 + idx * 0.1 }}
                             className="rounded-xl overflow-hidden border border-gray-200 shadow-sm hover:shadow-md transition-shadow"
                           >
@@ -1308,6 +1339,8 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                               src={img}
                               alt={`Afich de premios ${idx + 1}`}
                               className="w-full h-auto object-contain bg-gray-50"
+                              loading="lazy"
+                              decoding="async"
                             />
                           </motion.div>
                         ))}
@@ -1341,7 +1374,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                   <motion.section
                     id="reglamento"
                     initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
+                    whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                     transition={{ delay: 0.35 }}
                   >
                     <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
@@ -1394,7 +1427,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 (event.sponsorsLogos || event.sponsors) && (
                 <motion.section
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                   transition={{ delay: 0.4 }}
                 >
                   <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
@@ -1425,7 +1458,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               {/* Resultados Section */}
               <motion.section
                 initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
+                whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
                 transition={{ delay: 0.45 }}
               >
                 <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
@@ -1532,7 +1565,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 {/* Price Card */}
                 <motion.div
                   initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
+                  whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true, amount: 0.2 }}
                   className="bg-white rounded-2xl border shadow-lg overflow-hidden"
                 >
                   {/* Price Header */}

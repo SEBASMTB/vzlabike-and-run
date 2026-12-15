@@ -1,0 +1,456 @@
+/**
+ * Parser y validador compartido de la importación masiva de inscripciones
+ * (Excel/CSV) — lo consumen EXACTAMENTE igual el paso de VISTA PREVIA y el
+ * paso de APLICAR (/api/admin/importaciones/*), de modo que lo que el
+ * organizador valida es exactamente lo que se guarda.
+ *
+ * Columnas: los encabezados se reconocen con alias flexibles en español
+ * (cédula/documento/DNI, nombres, apellidos, correo, teléfono, género/sexo,
+ * fecha de nacimiento, modalidad/distancia, dorsal, categoría, talla,
+ * equipo/club, estado, ciudad) — sin exigir un orden ni una plantilla fija.
+ *
+ * Cédula: se limpia el prefijo V-/E- (queda el número pelado, sin ceros a la
+ * izquierda) y los pasaportes (P…) se guardan completos en mayúsculas. La
+ * clave anti-duplicado (dedupKey) compara solo dígitos para cédulas, de modo
+ * que "V-12345678", "V12345678" y "12345678" son la MISMA persona.
+ */
+
+import { parse as csvParse } from "csv-parse/sync";
+
+export interface CedulaNorm {
+  value: string; // valor a guardar en Registration.idNumber
+  documentType: "CEDULA" | "PASAPORTE";
+  dedupKey: string; // clave de comparación anti-duplicados
+}
+
+export interface ParsedRow {
+  row: number; // número de fila en el archivo (1 = primera fila de datos)
+  firstName: string;
+  lastName: string;
+  idNumber: string;
+  documentType: string;
+  email: string;
+  phone: string;
+  gender: string; // 'M' | 'F' | ''
+  dateOfBirth: string; // 'YYYY-MM-DD' o ''
+  distanceLabel: string;
+  bibNumber: number | null; // dorsal escrito en el archivo (limpio) o null
+  category: string;
+  shirtSize: string;
+  team: string;
+  estado: string;
+  ciudad: string;
+}
+
+export interface RowResult {
+  row: number;
+  data: ParsedRow;
+  dedupKey: string;
+  status: "ok" | "error" | "warning";
+  message: string;
+}
+
+// ── Utilidades de texto ─────────────────────────────────────────────────────
+
+function stripAccents(s: string): string {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+export function normHeader(s: string): string {
+  return stripAccents(String(s ?? ""))
+    .toLowerCase()
+    .replace(/[\s._\-]+/g, " ")
+    .replace(/[^a-z0-9 ]/g, "")
+    .trim();
+}
+
+function cleanCell(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (v instanceof Date) {
+    const d = v;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+  return String(v).trim();
+}
+
+// ── Alias de encabezados (canónico → variantes aceptadas, ya normalizadas) ──
+
+const HEADER_ALIASES: Record<string, string[]> = {
+  idNumber: [
+    "cedula", "cedula de identidad", "cedula identidad", "ci", "documento",
+    "documento de identidad", "identificacion", "dni", "id", "idnumber",
+    "id number", "numero de documento", "numero documento", "documento identidad",
+  ],
+  firstName: ["nombre", "nombres", "firstname", "primer nombre", "name"],
+  lastName: ["apellido", "apellidos", "lastname", "apellidos y nombres"],
+  fullName: ["nombre completo", "fullname", "full name", "atleta", "participante", "corredor"],
+  email: ["email", "correo", "correo electronico", "e mail", "mail", "email address"],
+  phone: ["telefono", "phone", "celular", "movil", "telefono movil", "telf", "whatsapp"],
+  gender: ["genero", "sexo", "gender"],
+  dateOfBirth: [
+    "fecha de nacimiento", "fecha nacimiento", "nacimiento", "dateofbirth",
+    "fecha de nac", "fecha nac", "cumpleanos", "edad fecha",
+  ],
+  distanceLabel: [
+    "modalidad", "distancia", "distancia evento", "carrera", "prueba",
+    "pestaña", "distancia categoria", "categoria distancia", "rama distancia",
+  ],
+  bibNumber: [
+    "dorsal", "numero", "numero dorsal", "numero de dorsal", "bib", "bibnumber",
+    "bib number", "number", "numero competidor", "numero de competidor", "dorsal asignado",
+  ],
+  category: ["categoria", "category", "categoria competencia", "categoria de competencia"],
+  shirtSize: ["talla", "talla franela", "talla de franela", "shirtsize", "shirt size", "talla camisa"],
+  team: ["equipo", "club", "team", "patrocinante", "club equipo"],
+  estado: ["estado", "estado residencia", "provincia", "entidad federal"],
+  ciudad: ["ciudad", "municipio", "parroquia"],
+};
+
+function headerLookup(headerNorm: string): string | null {
+  for (const [field, aliases] of Object.entries(HEADER_ALIASES)) {
+    if (aliases.includes(headerNorm)) return field;
+  }
+  return null;
+}
+
+// ── Lectura de archivos (CSV con detección de delimitador + Excel) ──────────
+
+function detectDelimiter(text: string): string {
+  const headerLine = text.split(/\r?\n/).find((l) => l.trim().length > 0) || "";
+  const counts: Array<[string, number]> = [
+    [";", (headerLine.match(/;/g) || []).length],
+    [",", (headerLine.match(/,/g) || []).length],
+    ["\t", (headerLine.match(/\t/g) || []).length],
+  ];
+  counts.sort((a, b) => b[1] - a[1]);
+  return counts[0][1] > 0 ? counts[0][0] : ",";
+}
+
+function tableFromCsv(text: string): string[][] {
+  const delimiter = detectDelimiter(text);
+  const records: string[][] = csvParse(text, {
+    delimiter,
+    skip_empty_lines: true,
+    trim: true,
+    bom: true,
+  });
+  return records.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? "")) : []));
+}
+
+/** Lee el archivo (Excel o CSV) y devuelve la tabla cruda de celdas. */
+export async function readFileTable(
+  filename: string,
+  mimeType: string,
+  buffer: Buffer
+): Promise<string[][]> {
+  const nameLower = filename.toLowerCase();
+  const isExcel =
+    nameLower.endsWith(".xlsx") ||
+    nameLower.endsWith(".xls") ||
+    mimeType.includes("spreadsheet") ||
+    mimeType.includes("excel");
+
+  if (isExcel) {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const ExcelJS = require("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+    const sheet = workbook.worksheets?.[0];
+    if (!sheet) return [];
+    const table: string[][] = [];
+    sheet.eachRow((row) => {
+      const values: string[] = [];
+      const cellCount = Math.max(row.cellCount, 15);
+      for (let c = 1; c <= cellCount; c++) {
+        const cell = row.getCell(c);
+        if (cell.value instanceof Date) {
+          const d = cell.value;
+          const pad = (n: number) => String(n).padStart(2, "0");
+          values.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+        } else if (cell.value !== null && cell.value !== undefined) {
+          const text =
+            typeof cell.value === "object" && "text" in (cell.value as Record<string, unknown>)
+              ? String((cell.value as { text: unknown }).text ?? "")
+              : String(cell.value);
+          values.push(text.trim());
+        } else {
+          values.push("");
+        }
+      }
+      table.push(values);
+    });
+    return table;
+  }
+
+  // CSV / TXT (con o sin BOM)
+  const text = buffer.toString("utf8").replace(/^\uFEFF/, "");
+  return tableFromCsv(text);
+}
+
+// ── Normalizadores de campo ─────────────────────────────────────────────────
+
+export function normalizeCedulaImport(raw: string): CedulaNorm {
+  const cleaned = String(raw ?? "")
+    .toUpperCase()
+    .replace(/\s+/g, "")
+    .replace(/^[VE]-?/, "");
+  // ¿Tiene letras aparte del prefijo V/E ya quitado? → pasaporte u otro doc
+  if (/[A-Z]/.test(cleaned)) {
+    const value = cleaned.replace(/[^A-Z0-9-]/g, "");
+    return { value, documentType: "PASAPORTE", dedupKey: value };
+  }
+  const digits = cleaned.replace(/[^0-9]/g, "");
+  // Sin ceros a la izquierda ("0042" → "42") — numeración limpia
+  const trimmed = digits.replace(/^0+/, "") || digits;
+  return { value: trimmed, documentType: "CEDULA", dedupKey: trimmed };
+}
+
+export function normalizeGender(raw: string): string {
+  const v = stripAccents(String(raw ?? "")).toLowerCase().trim();
+  if (!v) return "";
+  if (/^(m|h|masculino|hombre|varon|male|chico)/.test(v)) return "M";
+  if (/^(f|femenino|mujer|female|chica)/.test(v)) return "F";
+  return "";
+}
+
+export function parseFechaNacimiento(raw: unknown): string {
+  if (raw instanceof Date) {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${raw.getFullYear()}-${pad(raw.getMonth() + 1)}-${pad(raw.getDate())}`;
+  }
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  // dd/mm/yyyy | dd-mm-yyyy | dd.mm.yyyy (también m/mm sin cero)
+  let m = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/.exec(s);
+  if (m) {
+    const [, dd, mm, yyyy] = m;
+    return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+  }
+  // yyyy-mm-dd
+  m = /^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$/.exec(s);
+  if (m) {
+    const [, yyyy, mm, dd] = m;
+    return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+  }
+  // dd/mm/yy (año 2 dígitos: <30 → 20xx, si no 19xx)
+  m = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2})$/.exec(s);
+  if (m) {
+    const [, dd, mm, yy] = m;
+    const yyyy = Number(yy) < 30 ? `20${yy}` : `19${yy}`;
+    return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+  }
+  // Fecha ISO con hora ("1990-05-12T…")
+  m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
+  if (m) return m[1];
+  return "";
+}
+
+export function parseBibImport(raw: string): number | null {
+  const digits = String(raw ?? "").replace(/[^0-9]/g, "");
+  if (!digits) return null;
+  const n = parseInt(digits, 10); // sin ceros a la izquierda por definición
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+// ── Parseo completo de filas con mapeo de encabezados ───────────────────────
+
+function rowFromMappedCells(cells: string[], map: (string | null)[]): ParsedRow {
+  const get = (field: string): string => {
+    const idx = map.indexOf(field);
+    if (idx < 0) return "";
+    return cleanCell(cells[idx] ?? "");
+  };
+
+  const firstNameHeader = get("firstName");
+  const fullNameHeader = get("fullName");
+  let firstName = firstNameHeader;
+  let lastName = get("lastName");
+  // "Nombre completo" sin columnas separadas → primer token = nombre, resto = apellido
+  if (!firstNameHeader && fullNameHeader) {
+    const parts = fullNameHeader.split(/\s+/).filter(Boolean);
+    firstName = parts[0] ?? "";
+    lastName = lastName || parts.slice(1).join(" ");
+  }
+
+  const cedula = normalizeCedulaImport(get("idNumber"));
+  const bibRaw = parseBibImport(get("bibNumber"));
+
+  return {
+    row: 0,
+    firstName,
+    lastName,
+    idNumber: cedula.value,
+    documentType: cedula.documentType,
+    email: get("email"),
+    phone: get("phone"),
+    gender: normalizeGender(get("gender")),
+    dateOfBirth: parseFechaNacimiento(get("dateOfBirth")),
+    distanceLabel: get("distanceLabel"),
+    bibNumber: bibRaw,
+    category: get("category"),
+    shirtSize: get("shirtSize").toUpperCase(),
+    team: get("team"),
+    estado: get("estado"),
+    ciudad: get("ciudad"),
+  };
+}
+
+export interface FileParseOutcome {
+  headers: string[];
+  results: RowResult[];
+  unmappedHeaders: string[];
+  totalDataRows: number;
+}
+
+/**
+ * Parsea el archivo completo y valida CADA fila contra el estado actual del
+ * evento (inscripciones existentes por cédula y dorsales ocupados) y contra
+ * el propio archivo (duplicados internos). Se usa TANTO en la vista previa
+ * como al aplicar (re-validación con el estado de BD del momento).
+ */
+export async function parseAndValidateFile(opts: {
+  filename: string;
+  mimeType: string;
+  buffer: Buffer;
+  eventId: string;
+  // Estado del evento inyectado por la ruta (la API lo lee de la BD):
+  existingDedupKeys: Set<string>; // cédulas ya inscritas EN ESTE evento
+  takenBibs: Set<number>; // dorsales ya asignados EN ESTE evento
+  distanceLabels: string[]; // pestañas reales del evento (modalidades)
+}): Promise<FileParseOutcome> {
+  const table = await readFileTable(opts.filename, opts.mimeType, opts.buffer);
+  if (table.length < 2) {
+    return {
+      headers: table[0] ?? [],
+      results: [],
+      unmappedHeaders: [],
+      totalDataRows: 0,
+    };
+  }
+
+  // Encabezados: primera fila con al menos 2 celdas con texto
+  let headerIndex = 0;
+  for (let i = 0; i < Math.min(table.length, 5); i++) {
+    const filled = table[i].filter((c) => c && c.trim().length > 0);
+    if (filled.length >= 2) {
+      headerIndex = i;
+      break;
+    }
+  }
+  const headersRaw = table[headerIndex];
+  const headersNorm = headersRaw.map(normHeader);
+  const mapped: (string | null)[] = headersNorm.map((h) => headerLookup(h));
+  const unmappedHeaders = headersRaw.filter(
+    (_, i) => mapped[i] === null && headersRaw[i].trim() !== ""
+  );
+
+  const results: RowResult[] = [];
+  const fileKeys = new Set<string>(); // cédulas dentro del archivo
+  const fileBibs = new Set<number>(); // dorsales dentro del archivo
+  let dataRow = 0;
+
+  for (let i = headerIndex + 1; i < table.length; i++) {
+    const cells = table[i];
+    // Fila completamente vacía → se ignora silenciosamente
+    if (cells.every((c) => !c || c.trim() === "")) continue;
+    dataRow++;
+    const data = rowFromMappedCells(cells, mapped);
+    data.row = dataRow;
+
+    const messages: string[] = [];
+    let status: RowResult["status"] = "ok";
+
+    // Obligatorios: nombre, apellido y cédula
+    if (!data.firstName) {
+      messages.push("Falta el nombre");
+      status = "error";
+    }
+    if (!data.lastName) {
+      messages.push("Falta el apellido");
+      status = status === "error" ? status : "error";
+      if (status !== "error") status = "error";
+    }
+    if (!data.idNumber) {
+      messages.push("Falta la cédula/documento");
+      status = "error";
+    }
+
+    const dedupKey =
+      data.idNumber
+        ? normalizeCedulaImport(data.idNumber).dedupKey
+        : `__sincedula_${dataRow}`;
+
+    // Duplicado dentro del archivo
+    if (data.idNumber && fileKeys.has(dedupKey)) {
+      messages.push("Cédula repetida dentro del archivo");
+      status = "error";
+    }
+    // Duplicado contra el evento (ya inscrito)
+    if (data.idNumber && opts.existingDedupKeys.has(dedupKey)) {
+      messages.push("Ya está inscrito en este evento (no se duplica)");
+      status = "error";
+    }
+
+    // Dorsal escrito en el archivo: validar colisiones
+    if (data.bibNumber !== null) {
+      if (fileBibs.has(data.bibNumber)) {
+        messages.push(`Dorsal ${data.bibNumber} repetido dentro del archivo`);
+        status = "error";
+      }
+      if (opts.takenBibs.has(data.bibNumber)) {
+        messages.push(`Dorsal ${data.bibNumber} ya está asignado a otro inscrito del evento`);
+        status = "error";
+      }
+    }
+
+    // Modalidad/distancia: contra las pestañas reales del evento
+    if (data.distanceLabel) {
+      const wanted = stripAccents(data.distanceLabel).toLowerCase().trim();
+      const match = opts.distanceLabels.find(
+        (l) => stripAccents(l).toLowerCase().trim() === wanted
+      );
+      if (!match) {
+        if (opts.distanceLabels.length > 0) {
+          messages.push(
+            `Modalidad "${data.distanceLabel}" no coincide con las pestañas del evento (se deja sin modalidad)`
+          );
+          status = status === "error" ? "error" : "warning";
+        }
+        data.distanceLabel = "";
+      } else {
+        data.distanceLabel = match; // etiqueta canónica del evento
+      }
+    } else if (opts.distanceLabels.length === 1) {
+      // Evento con UNA sola pestaña: se asigna automáticamente (sin avisar)
+      data.distanceLabel = opts.distanceLabels[0];
+    }
+
+    // Fecha de nacimiento con formato raro → aviso (no bloquea)
+    if (cells[mapped.indexOf("dateOfBirth")] && !data.dateOfBirth) {
+      messages.push("Fecha de nacimiento no reconocida (se deja vacía)");
+      status = status === "error" ? "error" : "warning";
+    }
+
+    if (data.idNumber) fileKeys.add(dedupKey);
+    if (data.bibNumber !== null) fileBibs.add(data.bibNumber);
+
+    results.push({
+      row: dataRow,
+      data,
+      dedupKey,
+      status,
+      message: messages.join(" · "),
+    });
+  }
+
+  return {
+    headers: headersRaw,
+    results,
+    unmappedHeaders,
+    totalDataRows: results.length,
+  };
+}
+
+export { cleanCell, tableFromCsv };

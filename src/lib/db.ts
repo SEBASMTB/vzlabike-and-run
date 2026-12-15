@@ -516,6 +516,49 @@ CREATE TABLE IF NOT EXISTS "TranslationCache" (
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS "TranslationCache_lang_idx" ON "TranslationCache"("lang");
+
+-- Pop-ups del sitio (promociones / avisos / bienvenida) gestionados desde el
+-- panel admin (Admin → Pop-ups). Se sirven activos dentro de su vigencia
+-- (startAt/endAt) y audiencia (all | guests). El visitante que lo cierra no
+-- lo re-ve hasta que el pop-up se EDITE (id + updatedAt en localStorage).
+CREATE TABLE IF NOT EXISTS "Popup" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "title" TEXT NOT NULL,
+    "message" TEXT NOT NULL DEFAULT '',
+    "imageUrl" TEXT NOT NULL DEFAULT '',
+    "primaryText" TEXT NOT NULL DEFAULT '',
+    "primaryUrl" TEXT NOT NULL DEFAULT '',
+    "secondaryText" TEXT NOT NULL DEFAULT '',
+    "secondaryUrl" TEXT NOT NULL DEFAULT '',
+    "audience" TEXT NOT NULL DEFAULT 'all',
+    "active" BOOLEAN NOT NULL DEFAULT 0,
+    "startAt" DATETIME,
+    "endAt" DATETIME
+);
+
+-- Lotes de importación masiva (Excel/CSV) de inscripciones por evento.
+-- status APPLIED | REVERTED (tumba histórica): revertir borra SOLO las filas
+-- de Registration con importBatchId = lote (liberando sus dorsales) — jamás
+-- la tabla general, ni inscripciones manuales, ni otros eventos.
+CREATE TABLE IF NOT EXISTS "ImportBatch" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "eventId" TEXT NOT NULL,
+    "filename" TEXT NOT NULL DEFAULT '',
+    "totalRows" INTEGER NOT NULL DEFAULT 0,
+    "insertedRows" INTEGER NOT NULL DEFAULT 0,
+    "skippedRows" INTEGER NOT NULL DEFAULT 0,
+    "status" TEXT NOT NULL DEFAULT 'APPLIED',
+    "notes" TEXT NOT NULL DEFAULT '',
+    "revertedAt" DATETIME,
+    FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "ImportBatch_eventId_idx" ON "ImportBatch"("eventId");
+
+-- Lote de origen de una inscripción importada (null = manual/pública).
+CREATE INDEX IF NOT EXISTS "Registration_importBatchId_idx" ON "Registration"("importBatchId");
 `;
 
 // ── Expected schema per table (column name → SQLite type for ALTER TABLE) ──
@@ -698,6 +741,10 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     currency: "TEXT NOT NULL DEFAULT ''",
     // Discapacidad: el corredor compite en la categoría Discapacidad de su distancia
     discapacidad: 'BOOLEAN NOT NULL DEFAULT 0',
+    // Lote de importación masiva (Excel/CSV) que creó esta inscripción
+    // (null = manual / flujo público). La reversión del lote borra SOLO las
+    // filas con este id y libera sus dorsales.
+    importBatchId: 'TEXT',
     updatedAt: 'DATETIME',
   },
   Runner: {
@@ -843,6 +890,32 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },
+  // Pop-ups del sitio (panel admin → Pop-ups): columnas completas por si una
+  // BD antigua creó la tabla con un subset (ALTER TABLE añade las faltantes).
+  Popup: {
+    title: 'TEXT NOT NULL',
+    message: "TEXT NOT NULL DEFAULT ''",
+    imageUrl: "TEXT NOT NULL DEFAULT ''",
+    primaryText: "TEXT NOT NULL DEFAULT ''",
+    primaryUrl: "TEXT NOT NULL DEFAULT ''",
+    secondaryText: "TEXT NOT NULL DEFAULT ''",
+    secondaryUrl: "TEXT NOT NULL DEFAULT ''",
+    audience: "TEXT NOT NULL DEFAULT 'all'",
+    active: 'BOOLEAN NOT NULL DEFAULT 0',
+    startAt: 'DATETIME',
+    endAt: 'DATETIME',
+  },
+  // Lotes de importación masiva (Excel/CSV) por evento con reversión segura.
+  ImportBatch: {
+    eventId: 'TEXT NOT NULL',
+    filename: "TEXT NOT NULL DEFAULT ''",
+    totalRows: 'INTEGER NOT NULL DEFAULT 0',
+    insertedRows: 'INTEGER NOT NULL DEFAULT 0',
+    skippedRows: 'INTEGER NOT NULL DEFAULT 0',
+    status: "TEXT NOT NULL DEFAULT 'APPLIED'",
+    notes: "TEXT NOT NULL DEFAULT ''",
+    revertedAt: 'DATETIME',
+  },
 };
 
 // ── Initialization (single source of truth, runs once) ─────────────────────
@@ -956,6 +1029,33 @@ async function initAndSeed(prisma: PrismaClient) {
             },
           });
         }
+      }
+
+      // Step 3.5: Pop-up navideño de bienvenida — SOLO si la tabla Popup está
+      // vacía (primera vez). El organizador lo edita/desactiva desde el panel
+      // (Admin → Pop-ups); si ya existe CUALQUIER fila no se toca nada.
+      try {
+        const popupCount = await prisma.popup.count();
+        if (popupCount === 0) {
+          await prisma.popup.create({
+            data: {
+              title: "¡Feliz Navidad!",
+              message:
+                "Crea tu cuenta en Venezuela Bike and Run. Para inscribirte y participar en los eventos debes registrar tu cuenta.",
+              primaryText: "Crear cuenta",
+              primaryUrl: "/registrarse",
+              secondaryText: "Iniciar sesión",
+              secondaryUrl: "/iniciar-sesion",
+              audience: "guests",
+              active: true,
+              startAt: new Date("2026-12-15T00:00:00.000Z"),
+              endAt: new Date("2027-01-07T03:59:59.000Z"), // 6 ene 23:59 (Venezuela)
+            },
+          });
+          console.log("[DB] Pop-up navideño de bienvenida creado (Admin → Pop-ups para editarlo).");
+        }
+      } catch (popupErr) {
+        console.error("[DB] Semilla del pop-up omitida:", popupErr);
       }
 
       globalForPrisma.dbSeeded = true;

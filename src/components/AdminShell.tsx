@@ -16,6 +16,8 @@ import {
   ShieldAlert,
   TrendingUp,
   Users,
+  MessageSquarePlus,
+  FileSpreadsheet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +44,16 @@ const sidebarLinks = [
     label: "Inscripciones",
     href: "/admin/inscripciones",
     icon: ClipboardList,
+  },
+  {
+    label: "Importaciones",
+    href: "/admin/importaciones",
+    icon: FileSpreadsheet,
+  },
+  {
+    label: "Pop-ups",
+    href: "/admin/popups",
+    icon: MessageSquarePlus,
   },
   {
     label: "Usuarios",

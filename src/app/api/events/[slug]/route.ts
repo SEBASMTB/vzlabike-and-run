@@ -61,12 +61,52 @@ export async function GET(
     // cartera de clientes y NO se exponen al público (ni en pantalla ni en
     // el JSON). La base de datos y el panel admin siguen intactos — el
     // editor lee/escribe vía /api/admin/events/[id] y la carga server-side.
+    //
+    // ── OPTIMIZACIÓN MÓVIL del detalle del evento ──
+    // Antes este JSON llevaba TODAS las imágenes base64 (banner, franela,
+    // premios, mapas, reglamento): en celular había que descargar megas de
+    // JSON antes de poder pintar el primer contenido. Ahora:
+    //  1) los banners se sirven como URLs binarias cacheables vía
+    //     /api/events/[slug]/image (misma vía que ya usan las tarjetas);
+    //  2) los campos pesados de abajo del todo (franela, premios, archivo
+    //     de reglamento, mapas) viajan aparte en /api/events/[slug]/media,
+    //     que el cliente carga en segundo plano tras el primer render.
+    // El panel admin y la ficha pública siguen leyendo TODO desde la BD
+    // directamente — este recorte solo afecta a la entrega por red.
     const {
       notificationEmails: _hiddenEmails,
       sponsors: _hiddenSponsors,
       sponsorsLogos: _hiddenSponsorsLogos,
       ...publicEvent
     } = event;
+
+    const isDataUri = (s?: string | null) => !!s && s.startsWith("data:");
+    const version = event.updatedAt ? String(event.updatedAt.getTime()) : "0";
+    const imageUrlFor = (variant: string) =>
+      `/api/events/${event.slug}/image?variant=${variant}&v=${encodeURIComponent(version)}`;
+
+    // Banner principal (bannerImage || imageUrl en el endpoint de imagen):
+    // ambos campos apuntan a la MISMA URL cacheable (una sola descarga).
+    if (isDataUri(publicEvent.bannerImage) || isDataUri(publicEvent.imageUrl)) {
+      const mainUrl = imageUrlFor("main");
+      publicEvent.bannerImage = isDataUri(publicEvent.bannerImage)
+        ? mainUrl
+        : publicEvent.bannerImage;
+      publicEvent.imageUrl = isDataUri(publicEvent.imageUrl)
+        ? mainUrl
+        : publicEvent.imageUrl;
+    }
+    if (isDataUri(publicEvent.bannerHorizontalUrl)) {
+      publicEvent.bannerHorizontalUrl = imageUrlFor("horizontal");
+    }
+    if (isDataUri(publicEvent.bannerVerticalUrl)) {
+      publicEvent.bannerVerticalUrl = imageUrlFor("vertical");
+    }
+    // Campos pesados → endpoint /media (el cliente los fusiona al llegar)
+    publicEvent.shirtImage = "";
+    publicEvent.prizesImages = "[]";
+    publicEvent.rulesFile = "";
+    publicEvent.routeMaps = "[]";
 
     // ── Pestañas de distancia (módulo de distancias 1–42 km / recreativa) ──
     // Solo activas, con cupos VIVOS por distancia (inscripciones directas +
