@@ -55,14 +55,17 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       text: documentText,
     });
 
+    const pdfBuffer = Buffer.from(pdfBytes);
+
     const suffix = ctx.athlete ? (ctx.isDupla ? "-dupla" : "-atleta") : "";
     const filename = `liberacion-${event.slug}${suffix}.pdf`;
 
-    return new NextResponse(Buffer.from(pdfBytes), {
+    return new NextResponse(pdfBuffer, {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        "Content-Length": String(pdfBuffer.length),
         "Cache-Control": "no-store",
       },
     });

@@ -17,6 +17,7 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { generateReglamentoDocument } from "@/lib/reglamento";
 import { buildDocumentPdf } from "@/lib/pdf";
+import { loadEventFicha, buildEventFichaText } from "@/lib/event-ficha";
 
 interface RouteParams {
   params: Promise<{ slug: string }>;
@@ -31,13 +32,25 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     // Reglamento automático por disciplina + cláusulas propias del organizador
-    const autoText = generateReglamentoDocument({
-      title: event.title,
-      date: event.date,
-      location: event.location,
-      organizer: event.organizer,
-      sportType: event.sportType,
-    });
+    // + FICHA TÉCNICA DEL EVENTO (distancias, categorías, cronograma y ventana
+    // de inscripciones tomadas de la BD real — sin datos personales). Si la
+    // ficha falla por cualquier motivo, el PDF sigue generándose igual que
+    // siempre (degradación elegante, jamás un botón muerto en el correo).
+    let fichaText = "";
+    try {
+      fichaText = buildEventFichaText(await loadEventFicha(event.id));
+    } catch {}
+    const autoText = generateReglamentoDocument(
+      {
+        title: event.title,
+        date: event.date,
+        location: event.location,
+        organizer: event.organizer,
+        sportType: event.sportType,
+      },
+      "es", // el PDF descargable SIEMPRE en español (igual que el resto del papel)
+      fichaText || undefined
+    );
     const customRules = (event.rules || "").trim();
     const documentText = customRules
       ? `${autoText}\n\n${"CLÁUSULAS PROPIAS DEL ORGANIZADOR (complementarias)"}\n${customRules}`
@@ -48,13 +61,16 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       text: documentText,
     });
 
+    const pdfBuffer = Buffer.from(pdfBytes);
+
     const filename = `reglamento-${event.slug}.pdf`;
 
-    return new NextResponse(Buffer.from(pdfBytes), {
+    return new NextResponse(pdfBuffer, {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        "Content-Length": String(pdfBuffer.length),
         "Cache-Control": "no-store",
       },
     });
