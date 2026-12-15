@@ -4,6 +4,67 @@ import { requireAuth } from "@/lib/auth";
 import { validateDistancesPayload, computeTakenByDistance } from "@/lib/distances";
 
 /**
+ * GET /api/admin/events/[id]/distances
+ *
+ * Lectura SIMPLE de las PESTAÑAS DE DISTANCIA/MODALIDAD del evento (las
+ * mismas que el organizador crea y edita aquí con el POST de abajo).
+ * Alimenta el filtro y el orden "Por modalidad" del Listado de inscritos
+ * del panel: si el evento tiene distintas distancias o modalidades, el
+ * listado se puede filtrar/ordenar por cada una, SIEMPRE sincronizado con
+ * lo configurado en el evento.
+ *
+ * Solo consulta: no altera pestañas, precios, cupos ni nada del flujo.
+ * Respuesta: { distances: [{ id, label, modalidad, active, sortOrder }] }
+ */
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const authError = requireAuth(request);
+    if (authError) return authError;
+
+    const { id: eventId } = await params;
+
+    const event = await db.event.findUnique({
+      where: { id: eventId },
+      select: { id: true },
+    });
+    if (!event) {
+      return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
+    }
+
+    const rows = await db.eventDistance.findMany({
+      where: { eventId },
+      orderBy: [{ sortOrder: "asc" }],
+      select: {
+        id: true,
+        label: true,
+        modalidad: true,
+        sortOrder: true,
+        active: true,
+      },
+    });
+
+    return NextResponse.json({
+      distances: rows.map((d) => ({
+        id: d.id,
+        label: d.label,
+        modalidad: d.modalidad || "",
+        active: d.active,
+        sortOrder: d.sortOrder,
+      })),
+    });
+  } catch (error) {
+    console.error("[API distances] GET error:", error);
+    return NextResponse.json(
+      { error: "Error al obtener las distancias" },
+      { status: 500 }
+    );
+  }
+}
+
+/**
  * POST /api/admin/events/[id]/distances
  *
  * Guarda las PESTAÑAS DE DISTANCIA del evento (módulo definitivo de

@@ -58,6 +58,16 @@ check("botón liberación intacto", htmlDyn.includes("Descargar Liberación de R
 check("botón reglamento intacto", htmlDyn.includes("Descargar Reglamento (PDF)"));
 check("sin dominio muerto .com en el HTML", !htmlDyn.includes("vzlabikeandrun.com"));
 
+// ── 1b. Guía visual del CHIP en el correo de aprobación ──
+// La imagen se sirve del MISMO dominio que sirvió la aprobación (siteUrl
+// dinámico) y las instrucciones coinciden con la guía oficial: chip vertical
+// en el empeine amarrado con las trenzas, sin doblar ni perforar.
+check("chip: imagen hosteada en el dominio dinámico", htmlDyn.includes(`src="${SITE}/chip-guia.jpg"`));
+check("chip: sección con título directo", htmlDyn.includes("Cómo colocar tu chip"));
+check("chip: instrucción vertical en el empeine con las trenzas", htmlDyn.includes("vertical sobre el empeine del zapato, amarrado con las trenzas"));
+check("chip: aviso sin doblar ni perforar", htmlDyn.includes("No lo dobles y no lo perfores"));
+check("chip: guía de 3 pasos", htmlDyn.includes("pasa las trenzas por los agujeros del chip"));
+
 // ── 2. Sin siteUrl: fallback corregido ──
 const htmlFallback = generateApprovalHTML({
   ...baseData,
@@ -66,6 +76,7 @@ const htmlFallback = generateApprovalHTML({
 });
 check("APP_BASE_URL = deployment de Vercel (no el .com muerto)", APP_BASE_URL === SITE, APP_BASE_URL);
 check("fallback: evento → vercel.app", htmlFallback.includes(`href="${SITE}/eventos/`));
+check("chip: imagen también con fallback", htmlFallback.includes(`src="${APP_BASE_URL}/chip-guia.jpg"`));
 
 // ── 3. URLs de documentos: formatos correctos ──
 check("waiverPdfUrlFor lleva reg + t (HMAC)", /reg=reg-e2e-123&t=/.test(waiverPdfUrlFor(SITE, SLUG, REG_ID)));

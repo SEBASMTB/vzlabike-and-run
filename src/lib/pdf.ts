@@ -13,15 +13,30 @@
  * - Líneas EN MAYÚSCULAS → subtítulos en rojo corporativo.
  * - Cláusulas "N. texto" → sangría francesa.
  * - Pie de página con paginación.
+ *
+ * MEMBRETE (opcional, atrás-compatibles): headerImages dibuja el
+ * logo de Venezuela Bike and Run + una miniatura del evento en la
+ * primera hoja (la ruta del reglamento y de la liberación lo usan;
+ * sin el parámetro el PDF queda byte a byte como siempre).
+ *
+ * MODO COMPACTO UNA HOJA (opcional): compact=true redibuja el
+ * documento con tipografía y márgenes reducidos y AUTO-AJUSTA la
+ * escala (reconstruyendo el PDF desde cero en cada intento) hasta
+ * que quepa en maxPages (1) hojas — para la Liberación de
+ * Responsabilidad que el atleta imprime. Si aun con la escala
+ * mínima no cabe (texto extraordinariamente largo), entrega el
+ * PDF de la escala mínima en lugar de fallar: jamás rompe la
+ * descarga.
  * ============================================================
  */
 
-import { PDFDocument, StandardFonts, rgb, PDFFont } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, PDFFont, PDFImage } from "pdf-lib";
 
 // ── Paleta corporativa: negro, blanco, rojo ──
 const INK = rgb(0.06, 0.06, 0.06); // negro texto
 const RED = rgb(0.725, 0.11, 0.11); // rojo subtítulos
 const GRAY = rgb(0.45, 0.45, 0.45); // pie de página
+const RULE = rgb(0.82, 0.82, 0.82); // línea fina del membrete
 
 /** Tipografía exótica → equivalente WinAnsi; luego se descarta lo no imprimible */
 export function sanitizeWinAnsi(input: string): string {
@@ -135,17 +150,129 @@ function wrapText(
   return out;
 }
 
-/**
- * Construye el PDF (A4) a partir del texto del documento.
- * Devuelve los bytes listos para servir con Content-Disposition: attachment.
- */
-export async function buildDocumentPdf(params: {
-  docTitle: string; // nombre de archivo / asunto (sin saltos)
-  text: string; // documento completo (waiver / reglamento)
-  orgName?: string; // pie de página
-}): Promise<Uint8Array> {
+// ── Membrete: logo VBR + miniatura del evento ────────────────────
+
+export interface PdfHeaderImage {
+  bytes: Uint8Array;
+  type: "png" | "jpg";
+}
+
+export interface PdfHeaderImages {
+  logo?: PdfHeaderImage | null; // logo VBR (izquierda)
+  thumb?: PdfHeaderImage | null; // miniatura del evento (derecha)
+}
+
+/** Métricas de tipografía/espaciado del documento (escala multiplicativa) */
+interface LayoutOpts {
+  margin: number;
+  titleSize: number;
+  metaSize: number;
+  upperSize: number;
+  bodySize: number;
+  leadingFactor: number;
+  upperBefore: number;
+  clauseBefore: number;
+  bodyBefore: number;
+  emptyBefore: number;
+  hanging: number;
+  bottomGuard: number; // margin + reserva del pie
+  footerSize: number;
+}
+
+/** Modo CLÁSICO: valores EXACTOS del generador histórico (bit a bit igual) */
+const NORMAL_OPTS: LayoutOpts = {
+  margin: 56,
+  titleSize: 14,
+  metaSize: 10.5,
+  upperSize: 11,
+  bodySize: 10,
+  leadingFactor: 1.45,
+  upperBefore: 12,
+  clauseBefore: 8,
+  bodyBefore: 4,
+  emptyBefore: 5,
+  hanging: 16,
+  bottomGuard: 28,
+  footerSize: 8,
+};
+
+/** Modo COMPACTO UNA HOJA: tipografía y aire reducidos para el papel del atleta */
+const COMPACT_OPTS: LayoutOpts = {
+  margin: 40,
+  titleSize: 12.5,
+  metaSize: 8.6,
+  upperSize: 9,
+  bodySize: 8.2,
+  leadingFactor: 1.24,
+  upperBefore: 7,
+  clauseBefore: 4.5,
+  bodyBefore: 2.5,
+  emptyBefore: 2.5,
+  hanging: 13,
+  bottomGuard: 18,
+  footerSize: 6.5,
+};
+
+/** Traduce las heurísticas de textToPdfLines a tamaños del modo elegido */
+function styledLines(text: string, o: LayoutOpts): Line[] {
+  const base = textToPdfLines(text);
+  return base.map((l) => {
+    if (l.text === "") return { ...l, size: o.bodySize, before: o.emptyBefore };
+    // La primera línea del texto es el título
+    const isFirst = base.indexOf(l) === 0;
+    if (isFirst) return { ...l, size: o.titleSize, before: 0 };
+    if (META_RE.test(l.text)) return { ...l, size: o.metaSize, before: Math.min(2, o.emptyBefore / 2) };
+    const letters = l.text.replace(/[^A-Za-zÁÉÍÓÚÑÜÁÉÍÓÚñáéíóúü\s]/g, "").trim();
+    const isUpper =
+      letters.length >= 6 &&
+      letters === letters.toUpperCase() &&
+      /[A-ZÁÉÍÓÚÑÜ]/.test(letters);
+    if (isUpper) return { ...l, size: o.upperSize, before: o.upperBefore };
+    if (/^\s{2,}(.+)$/.test(l.text)) return { ...l, size: o.bodySize, before: 1 };
+    if (CLAUSE_RE.test(l.text)) return { ...l, size: o.bodySize, before: o.clauseBefore };
+    return { ...l, size: o.bodySize, before: UNDERSCORE_RE.test(l.text.trim()) ? 2 : o.bodyBefore };
+  });
+}
+
+/** Escalas del auto-ajuste (compacto): de la deseada hasta la mínima legible */
+const FIT_SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.65];
+
+/** Escala proporcional de las métricas del layout (auto-ajuste UNA HOJA) */
+function scaledOpts(o: LayoutOpts, scale: number): LayoutOpts {
+  if (scale === 1) return o;
+  return {
+    margin: Math.max(28, o.margin * scale),
+    titleSize: o.titleSize * scale,
+    metaSize: o.metaSize * scale,
+    upperSize: o.upperSize * scale,
+    bodySize: o.bodySize * scale,
+    leadingFactor: o.leadingFactor,
+    upperBefore: o.upperBefore * scale,
+    clauseBefore: o.clauseBefore * scale,
+    bodyBefore: o.bodyBefore * scale,
+    emptyBefore: o.emptyBefore * scale,
+    hanging: o.hanging * scale,
+    bottomGuard: o.bottomGuard * scale,
+    footerSize: o.footerSize * scale,
+  };
+}
+
+interface BuildArgs {
+  text: string;
+  orgName: string;
+  headerImages: PdfHeaderImages | null | undefined;
+  opts: LayoutOpts;
+  scale: number;
+  docTitle: string;
+  compact: boolean;
+}
+
+/** Un intento completo de construcción del PDF con la escala dada */
+async function buildOnce(args: BuildArgs): Promise<{ pdf: PDFDocument }> {
+  const { text, orgName, headerImages, docTitle, compact } = args;
+  const opts = scaledOpts(args.opts, args.scale);
   const pdf = await PDFDocument.create();
-  pdf.setTitle(sanitizeWinAnsi(params.docTitle));
+  pdf.setTitle(sanitizeWinAnsi(docTitle));
   pdf.setProducer("Venezuela Bike and Run");
   pdf.setCreator("Venezuela Bike and Run");
 
@@ -154,28 +281,83 @@ export async function buildDocumentPdf(params: {
 
   const pageW = 595.28;
   const pageH = 841.89;
-  const margin = 56;
+  const margin = opts.margin;
   const maxWidth = pageW - margin * 2;
-  const footerOrg = sanitizeWinAnsi(params.orgName || "Venezuela Bike and Run");
+  const footerOrg = sanitizeWinAnsi(orgName);
 
   let page = pdf.addPage([pageW, pageH]);
   let y = pageH - margin;
-  let pageCount = 1;
+  const pageCount = () => pdf.getPages().length;
+
+  // ── Membrete (solo primera hoja): logo izquierda + miniatura derecha ──
+  if (headerImages && (headerImages.logo || headerImages.thumb)) {
+    const drawn: PDFImage[] = [];
+    let headerH = 0;
+    let logoImg: PDFImage | null = null;
+    let thumbImg: PDFImage | null = null;
+    try {
+      if (headerImages.logo?.bytes) {
+        logoImg =
+          headerImages.logo.type === "jpg"
+            ? await pdf.embedJpg(headerImages.logo.bytes)
+            : await pdf.embedPng(headerImages.logo.bytes);
+      }
+    } catch {}
+    try {
+      if (headerImages.thumb?.bytes) {
+        thumbImg =
+          headerImages.thumb.type === "jpg"
+            ? await pdf.embedJpg(headerImages.thumb.bytes)
+            : await pdf.embedPng(headerImages.thumb.bytes);
+      }
+    } catch {}
+    if (logoImg) {
+      // Logo horizontal VBR: ancho fijo, alto por proporción real
+      const w = 168;
+      const h = Math.min((w * logoImg.height) / logoImg.width, 44);
+      page.drawImage(logoImg, { x: margin, y: y - h, width: w, height: h });
+      drawn.push(logoImg);
+      headerH = Math.max(headerH, h);
+    }
+    if (thumbImg) {
+      // Miniatura del evento: alineada a la derecha, alto tope del membrete
+      const h = 58;
+      const w = Math.min((h * thumbImg.width) / thumbImg.height, 92);
+      page.drawImage(thumbImg, {
+        x: pageW - margin - w,
+        y: y - h,
+        width: w,
+        height: h,
+      });
+      drawn.push(thumbImg);
+      headerH = Math.max(headerH, h);
+    }
+    if (drawn.length > 0) {
+      headerH += compact ? 8 : 10;
+      page.drawLine({
+        start: { x: margin, y: y - headerH },
+        end: { x: pageW - margin, y: y - headerH },
+        thickness: 0.7,
+        color: RULE,
+      });
+      y -= headerH + (compact ? 10 : 14);
+    }
+  }
 
   const newPage = () => {
     page = pdf.addPage([pageW, pageH]);
-    pageCount++;
     y = pageH - margin;
   };
 
-  for (const line of textToPdfLines(params.text)) {
+  const lines = styledLines(text, opts);
+  for (const line of lines) {
     if (line.text === "") {
-      y -= 5 + line.before;
+      y -= line.before;
       continue;
     }
     const font = line.bold ? bold : regular;
     const size = line.size;
-    const leading = size * 1.45;
+    const leading = size * opts.leadingFactor;
     const segments = wrapText(
       sanitizeWinAnsi(line.text),
       font,
@@ -186,11 +368,11 @@ export async function buildDocumentPdf(params: {
     );
     // Espacio previo + salto de página si no cabe el primer renglón
     y -= line.before;
-    if (y - leading < margin + 28) newPage();
+    if (y - leading < margin + opts.bottomGuard) newPage();
     for (let i = 0; i < segments.length; i++) {
-      if (y - leading < margin + 28) newPage();
+      if (y - leading < margin + opts.bottomGuard) newPage();
       const indent = i === 0 ? margin : margin + line.hanging;
-      const color = line.bold && line.size >= 11 ? RED : INK;
+      const color = line.bold && line.size >= (compact ? 8.9 : 11) ? RED : INK;
       page.drawText(segments[i], {
         x: indent,
         y: y - size,
@@ -201,16 +383,62 @@ export async function buildDocumentPdf(params: {
       y -= leading;
     }
   }
+  void pageCount;
 
   // ── Pie de página en todas las hojas ──
   const pages = pdf.getPages();
   pages.forEach((p, i) => {
     const label = `${footerOrg} · vzlabikeandrun.com - pagina ${i + 1} de ${pages.length}`;
-    const size = 8;
+    const size = opts.footerSize;
     const x = (pageW - regular.widthOfTextAtSize(label, size)) / 2;
     p.drawText(label, { x, y: margin / 2 + 6, size, font: regular, color: GRAY });
   });
-  void pageCount;
 
-  return pdf.save();
+  return { pdf };
+}
+
+/**
+ * Construye el PDF (A4) a partir del texto del documento.
+ * Devuelve los bytes listos para servir con Content-Disposition: attachment.
+ *
+ * - Sin params extra: EXACTAMENTE el mismo PDF de siempre.
+ * - headerImages: membrete con logo VBR + miniatura del evento (1.ª hoja).
+ * - compact + maxPages: modo UNA HOJA con auto-ajuste de escala (Liberación).
+ */
+export async function buildDocumentPdf(params: {
+  docTitle: string; // nombre de archivo / asunto (sin saltos)
+  text: string; // documento completo (waiver / reglamento)
+  orgName?: string; // pie de página
+  headerImages?: PdfHeaderImages | null; // membrete opcional
+  compact?: boolean; // modo una hoja (auto-ajuste)
+  maxPages?: number; // objetivo de hojas del auto-ajuste (default 1)
+}): Promise<Uint8Array> {
+  const compact = !!params.compact;
+  const maxPages = Math.max(1, params.maxPages ?? 1);
+  const orgName = params.orgName || "Venezuela Bike and Run";
+  const baseOpts = compact ? COMPACT_OPTS : NORMAL_OPTS;
+
+  // Modo clásico: UNA sola pasada con los valores históricos (igual de siempre)
+  const scales = compact ? FIT_SCALES : [1];
+  void maxPages;
+
+  let last: { pdf: PDFDocument } | null = null;
+  for (const scale of scales) {
+    const { pdf } = await buildOnce({
+      text: params.text,
+      orgName,
+      headerImages: params.headerImages,
+      opts: baseOpts,
+      scale,
+      docTitle: params.docTitle,
+      compact,
+    });
+    last = { pdf };
+    if (pdf.getPages().length <= maxPages) break; // cabe → listo
+    // No cabe: siguiente escala (solo en compacto; en clásico se deja igual)
+    if (!compact) break;
+  }
+
+  const finalPdf = last!.pdf;
+  return finalPdf.save();
 }

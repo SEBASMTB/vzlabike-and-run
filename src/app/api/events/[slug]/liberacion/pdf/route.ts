@@ -17,9 +17,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { generateWaiverDocument } from "@/lib/waiver";
+import { generateWaiverCompactDocument } from "@/lib/waiver";
 import { disciplinaLabel, loadWaiverContext } from "@/lib/waiver-doc";
-import { buildDocumentPdf } from "@/lib/pdf";
+import { buildDocumentPdf, type PdfHeaderImages } from "@/lib/pdf";
+import { loadVbrLogo, loadEventThumb } from "@/lib/pdf-images";
+import { siteOriginFromRequest } from "@/lib/site-url";
 
 interface RouteParams {
   params: Promise<{ slug: string }>;
@@ -37,7 +39,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
     const event = ctx.event;
 
-    const documentText = generateWaiverDocument({
+    const documentText = generateWaiverCompactDocument({
       event: {
         title: event.title,
         date: event.date,
@@ -50,9 +52,26 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       isDupla: ctx.isDupla,
     });
 
+    // MEMBRETE: logo VBR + miniatura del evento. Si cualquier imagen falla
+    // (formato, red, tamaño) se genera el PDF igual, sin membrete — jamás
+    // un botón muerto en el correo.
+    let headerImages: PdfHeaderImages | null = null;
+    try {
+      const [logo, thumb] = await Promise.all([
+        loadVbrLogo(),
+        loadEventThumb(event.imageUrl, event.bannerImage, siteOriginFromRequest(request)),
+      ]);
+      if (logo || thumb) headerImages = { logo, thumb };
+    } catch {}
+
+    // COMPACTO UNA HOJA: el atleta imprime UNA sola hoja (móvil y PC).
+    // El generador auto-ajusta la escala hasta que el documento cabe en 1 página.
     const pdfBytes = await buildDocumentPdf({
       docTitle: `Declaración de Liberación de Responsabilidad — ${event.title}`,
       text: documentText,
+      headerImages,
+      compact: true,
+      maxPages: 1,
     });
 
     const pdfBuffer = Buffer.from(pdfBytes);

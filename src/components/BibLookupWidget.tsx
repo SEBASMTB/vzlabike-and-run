@@ -9,16 +9,20 @@ import { cn } from "@/lib/utils";
 import { useLanguage } from "@/lib/i18n";
 
 /**
- * Widget público "¿Ya te inscribiste?" — el corredor escribe su número de
- * documento y ve el estado de su inscripción con el dorsal y la caja de
- * retiro asignados. Puede escribir SOLO el número (sin la letra V/E): la
- * API maneja automáticamente el prefijo/tipo de documento (V, E, pasaporte)
- * buscando entre todas las formas bajo las que la inscripción pudo quedar
- * guardada. Solo datos mínimos (sin PII sensible).
+ * Widget público "Busca tu dorsal" — MUCHO MÁS VISIBLE: tarjeta de alto
+ * contraste (fondo oscuro corporativo, título directo, subtítulo explicativo
+ * y botón rojo de llamada a la acción) para que ningún participante pase por
+ * alto la consulta. El corredor escribe su número de documento y ve el estado
+ * de su inscripción con el dorsal y la caja de retiro asignados. Puede
+ * escribir SOLO el número (sin la letra V/E): la API maneja automáticamente
+ * el prefijo/tipo de documento (V, E, pasaporte) buscando entre todas las
+ * formas bajo las que la inscripción pudo quedar guardada. Solo datos
+ * mínimos (sin PII sensible).
  *
  * TODOS los textos de la interfaz pasan por i18n (ES/EN): la consulta a la API
  * y los datos que devuelve (nombre, estado, DORSAL y caja) no cambian — el
- * dorsal se muestra tal cual lo asigna el organizador.
+ * dorsal se muestra tal cual lo asigna el organizador. La LÓGICA de consulta
+ * es idéntica a la anterior: solo cambió la presentación.
  */
 
 interface LookupResult {
@@ -78,12 +82,21 @@ export function BibLookupWidget({ slug }: { slug: string }) {
       : { label: t("detalle.consultaPendiente"), cls: "bg-amber-100 text-amber-700 border-amber-200", icon: Clock };
 
   return (
-    <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50/60 p-4">
-      <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-800">
-        <KeyRound className="size-4 text-red-600" />
-        {t("detalle.consultaTitulo")}
+    <div
+      id="busca-tu-dorsal"
+      className="overflow-hidden rounded-xl bg-gradient-to-br from-[#0f3460] via-[#16213e] to-[#1a1a2e] p-5 shadow-lg ring-1 ring-white/10"
+    >
+      <p className="flex items-center gap-2 text-base font-extrabold uppercase tracking-wide text-white">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-400">
+          <KeyRound className="size-4 text-[#1a1a2e]" />
+        </span>
+        {t("detalle.consultaTituloGrande")}
       </p>
-      <div className="mt-2 flex gap-2">
+      <p className="mt-1.5 text-xs leading-relaxed text-white/75">
+        {t("detalle.consultaSubtitulo")}
+      </p>
+
+      <div className="mt-3 flex gap-2">
         <Input
           value={cedula}
           onChange={(e) => {
@@ -94,29 +107,29 @@ export function BibLookupWidget({ slug }: { slug: string }) {
             if (e.key === "Enter") handleLookup();
           }}
           placeholder={t("detalle.consultaPlaceholder")}
-          className="h-9"
+          className="h-10 border-0 bg-white text-gray-900 shadow-inner placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-amber-400"
           aria-label={t("detalle.consultaAria")}
         />
         <Button
           size="sm"
           onClick={handleLookup}
           disabled={loading}
-          className="gradient-primary text-white border-0 shrink-0"
+          className="h-10 shrink-0 border-0 bg-red-600 px-4 text-sm font-bold text-white shadow hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-amber-400"
         >
           {loading ? (
             <Loader2 className="size-4 animate-spin" />
           ) : (
             <Search className="size-4" />
           )}
-          {t("detalle.consultaBoton")}
+          {t("detalle.consultaCta")}
         </Button>
       </div>
       {error && (
-        <p className="mt-2 text-xs text-red-600">{error}</p>
+        <p className="mt-2 text-xs font-medium text-amber-300">{error}</p>
       )}
 
       {result && !error && (
-        <div className="mt-3 rounded-lg border bg-white px-3 py-2.5 text-sm">
+        <div className="mt-3 rounded-lg border border-white/15 bg-white px-3 py-2.5 text-sm text-gray-900">
           {result.found ? (
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">

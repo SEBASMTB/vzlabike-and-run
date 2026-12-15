@@ -16,8 +16,10 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { generateReglamentoDocument } from "@/lib/reglamento";
-import { buildDocumentPdf } from "@/lib/pdf";
+import { buildDocumentPdf, type PdfHeaderImages } from "@/lib/pdf";
 import { loadEventFicha, buildEventFichaText } from "@/lib/event-ficha";
+import { loadVbrLogo, loadEventThumb } from "@/lib/pdf-images";
+import { siteOriginFromRequest } from "@/lib/site-url";
 
 interface RouteParams {
   params: Promise<{ slug: string }>;
@@ -56,9 +58,22 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       ? `${autoText}\n\n${"CLÁUSULAS PROPIAS DEL ORGANIZADOR (complementarias)"}\n${customRules}`
       : autoText;
 
+    // MEMBRETE: logo VBR + miniatura del evento (bannerImage/imageUrl). Si
+    // cualquier imagen falla el PDF sigue generándose igual que siempre —
+    // degradación elegante, jamás un botón muerto en el correo.
+    let headerImages: PdfHeaderImages | null = null;
+    try {
+      const [logo, thumb] = await Promise.all([
+        loadVbrLogo(),
+        loadEventThumb(event.imageUrl, event.bannerImage, siteOriginFromRequest(request)),
+      ]);
+      if (logo || thumb) headerImages = { logo, thumb };
+    } catch {}
+
     const pdfBytes = await buildDocumentPdf({
       docTitle: `Reglamento Oficial — ${event.title}`,
       text: documentText,
+      headerImages,
     });
 
     const pdfBuffer = Buffer.from(pdfBytes);

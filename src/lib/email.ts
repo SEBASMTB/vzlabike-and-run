@@ -418,6 +418,29 @@ export function generateApprovalHTML(data: ApprovalEmailData): string {
                 </tr>
               </table>
 
+              <!-- Guía visual del CHIP (cómo colocarlo correctamente) -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fef2f2; border-radius: 8px; border: 1px solid #fecaca; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 18px 20px; text-align: center;">
+                    <p style="margin: 0 0 6px 0; color: #b91c1c; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;">
+                      Cómo colocar tu chip
+                    </p>
+                    <p style="margin: 0 0 12px 0; color: #555555; font-size: 14px; line-height: 1.6;">
+                      El chip de cronometraje va <strong>vertical sobre el empeine del zapato, amarrado con las trenzas</strong>. No lo dobles y no lo perfores: así se registra tu tiempo. Te retiramos el chip en la meta.
+                    </p>
+                    <img
+                      src="${siteUrl}/chip-guia.jpg"
+                      alt="Guia visual: como colocar tu chip de cronometraje"
+                      width="400"
+                      style="width: 100%; max-width: 400px; height: auto; border-radius: 8px; border: 1px solid #e5e7eb; display: block; margin: 0 auto;"
+                    />
+                    <p style="margin: 10px 0 0 0; color: #888888; font-size: 12px; line-height: 1.5;">
+                      Guía rápida: 1) pasa las trenzas por los agujeros del chip, 2) colócalo en vertical sobre el empeine, 3) amarra firme y centrado. No lo pongas horizontal, no lo dejes suelto y no lo dobles ni perfores.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+
               <!-- Paquete de aprobación: liberación rellenada + reglamento -->
               ${
                 data.waiverUrl || data.reglamentoUrl

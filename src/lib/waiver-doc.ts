@@ -45,6 +45,10 @@ export interface WaiverContext {
     organizer: string | null;
     location: string | null;
     sportType: string;
+    // Imágenes del evento para el MEMBRETE del PDF (miniatura a la derecha):
+    // mismos campos que la página pública usa para su banner principal.
+    imageUrl?: string | null;
+    bannerImage?: string | null;
   } | null;
   athlete: WaiverAthlete | null;
   partner: WaiverAthlete | null;
@@ -79,6 +83,8 @@ export async function loadWaiverContext(
       organizer: true,
       location: true,
       sportType: true,
+      imageUrl: true,
+      bannerImage: true,
     },
   });
   out.event = event;

@@ -181,6 +181,88 @@ Autorizo a los Organizadores y patrocinadores de "${title} EL ${date}", organiza
 Documento generado automáticamente por Venezuela Bike and Run — presentarlo impreso y firmado el día del evento.`;
 }
 
+// ── Versión COMPACTA para el PDF de UNA SOLA HOJA ────────────────
+
+/**
+ * Documento de Liberación de Responsabilidad CONDENSADO para el PDF
+ * descargable que el atleta imprime: mismas cláusulas legales (voluntariedad,
+ * salud/entrenamiento, riesgos y exoneración, reglamento publicado, no
+ * reembolso, no transferibilidad, evento privado y autorización de imagen)
+ * redactadas de forma compacta para que — combinado con el modo compacto del
+ * generador de PDF — quepa ESTRICRAMENTE en UNA SOLA HOJA A4.
+ *
+ * El texto completo para pantalla sigue siendo generateWaiverDocument
+ * (intacto): esta variante SOLO alimenta el PDF de descarga directa.
+ * Texto 100% Venezuela Bike and Run — sin referencias a terceros ajenos.
+ */
+export function generateWaiverCompactDocument(params: {
+  event: WaiverEventData;
+  athlete?: WaiverAthlete | null;
+  partner?: WaiverAthlete | null;
+  isDupla?: boolean;
+}): string {
+  const { event, athlete, partner, isDupla } = params;
+  const date = legalDate(event.date);
+  const title = (event.title || "EVENTO DEPORTIVO").toUpperCase();
+  const org = (event.organizer || "VZLABIKE AND RUN®").toUpperCase();
+  const lugarLine = event.location ? `Lugar: ${event.location}` : "";
+
+  const header = [
+    "DECLARACIÓN DE LIBERACIÓN DE RESPONSABILIDAD",
+    `Evento: ${title}`,
+    `Fecha: ${date}`,
+    lugarLine,
+    `Organizador: ${org}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const identification = athlete
+    ? `\n\nDATOS DEL PARTICIPANTE\n${athleteLines(
+        isDupla ? "INTEGRANTE 1" : "ATLETA",
+        athlete
+      )}${
+        isDupla && partner
+          ? `\n\n${athleteLines("INTEGRANTE 2 (DUPLA)", partner)}`
+          : ""
+      }`
+    : "\n\nDATOS DEL PARTICIPANTE\n  Nombre completo: ____  Cédula: ____  Dorsal: ____";
+
+  const clauses = `Declaro de manera libre, espontánea y voluntaria que participo en la "${title} EL ${date}", organizada por ${org} (en adelante, "los Organizadores"), y que:
+
+1. Estoy en perfectas condiciones físicas, mentales y de salud; no padezco enfermedad, lesión, incapacidad ni condición que me inhabilite para participar, y estoy adecuadamente entrenado(a) para el esfuerzo físico que la Carrera exige. Conozco y adopto las recomendaciones deportivas y médicas necesarias atendiendo a mi condición física y circunstancias personales.
+
+2. Conozco, asumo y acepto todos los riesgos de mi participación, incluyendo caídas, accidentes, lesiones o incluso fallecimiento, y declaro que la actividad durante la Carrera está bajo mi control y ejecución exclusiva. Por tanto, en mi nombre y en el de quien actúe en mi representación, LIBERO de toda reclamación o responsabilidad a los Organizadores, patrocinadores, representantes y sucesores.
+
+3. He leído el reglamento de la Carrera, publicado en www.vzlabikeandrun.com, y acepto que está prohibida la realización de actividades publicitarias o promocionales de marcas distintas a las de los patrocinadores oficiales autorizados por la Organización.
+
+4. NO REEMBOLSO: la inscripción NO es reembolsable bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor dispuestas y comunicadas por la Organización (suspensión, cancelación o reprogramación del evento). El pago aprobado es definitivo y no admite devolución por cambio de planes o ausencia el día del evento.
+
+5. NO TRANSFERIBILIDAD: el número (dorsal) y el chip de cronometraje son PERSONALES E INTRANSFERIBLES; cederlos, venderlos o traspasarlos sin autorización expresa de la Organización altera las clasificaciones y premiaciones, puede constituir fraude o suplantación de identidad y acarrea la descalificación inmediata y las demás sanciones previstas en el reglamento.
+
+6. La Carrera es un evento privado y se reserva el derecho de admisión y permanencia. Autorizo a los Organizadores y patrocinadores a usar fotografías, videos y cualquier registro de mi imagen tomado durante la Carrera para usos legítimos relacionados con ella (incluyendo usos publicitarios, sin compensación u obligación económica alguna).`;
+
+  const signatureBlock = athlete
+    ? `\n\nFIRMAS\n${
+        isDupla
+          ? `Integrante 1 — Nombre: ${
+              athlete?.nombre || "____________________"
+            }   Cédula: ${athlete?.cedula || "____________"}   Firma: ____________________\nIntegrante 2 — Nombre: ${
+              partner?.nombre || "____________________"
+            }   Cédula: ${partner?.cedula || "____________"}   Firma: ____________________`
+          : `Nombre: ${athlete.nombre || "____________________"}   Cédula: ${
+              athlete.cedula || "____________"
+            }   Firma: ____________________`
+      }\nFecha de firma: ____/____/______`
+    : `\n\nFIRMA DEL PARTICIPANTE\nNombre: ____________________   Cédula: ____________   Firma: ____________________\nFecha de firma: ____/____/______`;
+
+  return `${header}${identification}
+
+${clauses}${signatureBlock}
+
+Documento generado automáticamente por Venezuela Bike and Run — presentarlo impreso y firmado el día del evento.`;
+}
+
 // ── Enlace firmado del documento pre-rellenado ───────────────────
 
 /** Firma HMAC del id de inscripción para el enlace ?reg=<id>&t=<token> */

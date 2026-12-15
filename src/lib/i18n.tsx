@@ -600,6 +600,20 @@ export const STR: Record<string, Entry> = {
     es: "¿Ya te inscribiste? Consulta tu dorsal y caja",
     en: "Already registered? Check your bib number and pickup box",
   },
+  // Widget PROMINENTE "Busca tu dorsal" (tarjeta de alto contraste): título
+  // directo, subtítulo explicativo y llamada a la acción visible.
+  "detalle.consultaTituloGrande": {
+    es: "Busca tu dorsal",
+    en: "Find your bib number",
+  },
+  "detalle.consultaSubtitulo": {
+    es: "Ingresa tu número de documento (solo el número) y mira al instante tu dorsal asignado y la caja donde retiras tu kit.",
+    en: "Enter your document number (number only) to instantly see your assigned bib number and your kit pickup box.",
+  },
+  "detalle.consultaCta": {
+    es: "Consultar mi dorsal",
+    en: "Check my bib",
+  },
   "detalle.consultaPlaceholder": {
     es: "Tu cédula o pasaporte (ej: 12345678)",
     en: "Your ID or passport (e.g. 12345678)",

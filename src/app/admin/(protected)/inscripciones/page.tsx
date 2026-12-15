@@ -158,6 +158,9 @@ interface Registration {
   idNumber: string;
   gender: string;
   dateOfBirth: string;
+  /** Modalidad de la inscripción (snapshot al inscribirse) — chip por fila */
+  distanceId?: string | null;
+  distanceLabel?: string | null;
   team: string;
   emergencyContact: string;
   emergencyPhone: string;
@@ -168,6 +171,14 @@ interface EventsData {
   title: string;
   slug?: string;
   bibBoxSize?: number; // Tamaño de caja física (para la etiqueta Caja X–Y del mapa)
+}
+
+/** Pestaña de distancia/modalidad del evento (GET /api/admin/events/[id]/distances) */
+interface EventDistanceItem {
+  id: string;
+  label: string;
+  modalidad: string;
+  active: boolean;
 }
 
 interface CategoryData {
@@ -330,6 +341,12 @@ export default function AdminInscripcionesPage() {
   // Pendientes por defecto: la bandeja de trabajo es revisar los nuevos pagos
   const [statusFilter, setStatusFilter] = useState("PENDING");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  // FILTRO Y ORDEN POR MODALIDAD (pestañas de distancia del evento):
+  // sincronizados con las pestañas que el organizador crea/edita en el
+  // panel. Se muestran cuando el evento seleccionado tiene ≥ 2 modalidades.
+  const [eventDistances, setEventDistances] = useState<EventDistanceItem[]>([]);
+  const [distanceFilter, setDistanceFilter] = useState("all");
+  const [sortOrder, setSortOrder] = useState("recientes");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
@@ -471,6 +488,13 @@ export default function AdminInscripcionesPage() {
       if (statusFilter !== "todos") params.set("status", statusFilter);
       if (categoryFilter !== "all") params.set("categoryId", categoryFilter);
       if (search) params.set("search", search);
+      // Filtro y orden por modalidad (pestaña de distancia del evento)
+      if (eventFilter !== "all" && distanceFilter !== "all") {
+        params.set("distanceId", distanceFilter);
+        const lbl = eventDistances.find((d) => d.id === distanceFilter)?.label || "";
+        if (lbl) params.set("distanceLabel", lbl);
+      }
+      if (eventFilter !== "all" && sortOrder === "modalidad") params.set("sort", "modalidad");
 
       const res = await fetch(`/api/admin/registrations?${params.toString()}`);
       if (res.ok) {
@@ -487,7 +511,7 @@ export default function AdminInscripcionesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, eventFilter, statusFilter, categoryFilter, search, loadBibSummary]);
+  }, [page, eventFilter, statusFilter, categoryFilter, search, distanceFilter, sortOrder, eventDistances, loadBibSummary]);
 
   const fetchPayments = useCallback(async () => {
     try {
@@ -531,6 +555,37 @@ export default function AdminInscripcionesPage() {
       setBibSummary(null);
     }
   }, [eventFilter, fetchCategories]);
+
+  // ── Modalidades (pestañas de distancia) del evento seleccionado ──
+  // Mismo origen que el editor de eventos: si el organizador crea/edita las
+  // pestañas, el listado se sincroniza al cambiar de evento.
+  const fetchDistances = useCallback(async (eventId: string) => {
+    try {
+      const res = await fetch(`/api/admin/events/${eventId}/distances`);
+      if (res.ok) {
+        const data = await res.json();
+        const list: EventDistanceItem[] = Array.isArray(data?.distances)
+          ? data.distances.map((d: Record<string, unknown>) => ({
+              id: String(d.id),
+              label: String(d.label || ""),
+              modalidad: String(d.modalidad || ""),
+              active: d.active !== false,
+            }))
+          : [];
+        setEventDistances(list);
+      } else {
+        setEventDistances([]);
+      }
+    } catch {
+      setEventDistances([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (eventFilter !== "all") fetchDistances(eventFilter);
+    else setEventDistances([]);
+    setDistanceFilter("all"); // nueva modalidad → filtro limpio
+  }, [eventFilter, fetchDistances]);
 
   // ── Reserva / asignación manual de dorsal (números bajos a corredores puntuales) ──
   // El organizador puede fijar el dorsal que quiera (ej. #5 a un destacado de
@@ -737,6 +792,8 @@ export default function AdminInscripcionesPage() {
     if (key === "event") setEventFilter(value);
     if (key === "status") setStatusFilter(value);
     if (key === "category") setCategoryFilter(value);
+    if (key === "distance") setDistanceFilter(value);
+    if (key === "sort") setSortOrder(value);
   };
 
   const handleSearch = (value: string) => {
@@ -1372,6 +1429,44 @@ export default function AdminInscripcionesPage() {
               </SelectContent>
             </Select>
           )}
+
+          {/* Modalidad Filter — pestañas de distancia del evento (≥ 2):
+              sincronizadas con lo que el organizador crea/edita en el panel */}
+          {eventFilter !== "all" && eventDistances.length >= 2 && (
+            <Select
+              value={distanceFilter}
+              onValueChange={(v) => handleFilterChange("distance", v)}
+            >
+              <SelectTrigger className="w-full sm:w-[190px]">
+                <SelectValue placeholder="Todas las modalidades" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas las modalidades</SelectItem>
+                {eventDistances.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.label}
+                    {d.modalidad && d.modalidad !== d.label ? ` · ${d.modalidad}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
+          {/* Orden por modalidad — disponible cuando hay modalidades */}
+          {eventFilter !== "all" && eventDistances.length >= 2 && (
+            <Select
+              value={sortOrder}
+              onValueChange={(v) => handleFilterChange("sort", v)}
+            >
+              <SelectTrigger className="w-full sm:w-[180px]">
+                <SelectValue placeholder="Orden" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="recientes">Más recientes</SelectItem>
+                <SelectItem value="modalidad">Por modalidad (A-Z)</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
         </div>
 
         <div className="flex items-center justify-between gap-2 mt-3">
@@ -1684,6 +1779,22 @@ export default function AdminInscripcionesPage() {
                               <Badge variant="secondary" className="text-xs">
                                 {reg.category?.name || "—"}
                               </Badge>
+                              {/* Modalidad/distancia de la inscripción (pestaña
+                                  congelada al inscribirse): visible y filtrable */}
+                              {(() => {
+                                const lbl =
+                                  reg.distanceLabel ||
+                                  eventDistances.find((d) => d.id === reg.distanceId)?.label ||
+                                  "";
+                                return lbl ? (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] border-blue-200 bg-blue-50 text-blue-700"
+                                  >
+                                    {lbl}
+                                  </Badge>
+                                ) : null;
+                              })()}
                               {/* Discapacidad (Task B): insignia visible en la lista;
                                   la fecha de nacimiento del atleta es la real */}
                               {reg.discapacidad && (

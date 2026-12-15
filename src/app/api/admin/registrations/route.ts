@@ -12,6 +12,14 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get("status");
     const search = searchParams.get("search");
     const categoryId = searchParams.get("categoryId");
+    // FILTRO POR MODALIDAD (pestaña de distancia) + ORDEN (sincronizado con
+    // las pestañas que el organizador crea/edita en el panel):
+    // - distanceId: filtra inscripciones de ESA modalidad. La inscripción
+    //   guarda distanceId propio (snapshot al inscribirse); para filas legacy
+    //   sin distanceId, su distanceLabel congelado también coincide.
+    // - sort=modalidad: ordena por la modalidad (A-Z) y luego por fecha.
+    const distanceId = searchParams.get("distanceId");
+    const sort = searchParams.get("sort");
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "10");
     const offset = (page - 1) * limit;
@@ -27,6 +35,17 @@ export async function GET(request: NextRequest) {
       whereParts.push(`r.categoryId = '${categoryId.replace(/'/g, "''")}'`);
     }
 
+    if (distanceId && distanceId !== "all") {
+      const did = distanceId.replace(/'/g, "''");
+      const dlabel = searchParams.get("distanceLabel") || "";
+      const lbl = dlabel.replace(/'/g, "''");
+      whereParts.push(
+        lbl
+          ? `(r.distanceId = '${did}' OR (r.distanceId IS NULL AND r.distanceLabel = '${lbl}'))`
+          : `r.distanceId = '${did}'`
+      );
+    }
+
     if (status && status !== "todos" && status !== "all") {
       whereParts.push(`LOWER(r.status) = LOWER('${status.replace(/'/g, "''")}')`);
     }
@@ -37,6 +56,13 @@ export async function GET(request: NextRequest) {
     }
 
     const whereClause = whereParts.join(" AND ");
+
+    // Orden: por defecto el histórico (más recientes primero); sort=modalidad
+    // agrupa por la pestaña/distancia congelada de cada inscripción (A-Z).
+    const orderClause =
+      sort === "modalidad"
+        ? `ORDER BY r.distanceLabel COLLATE NOCASE ASC, r.createdAt DESC`
+        : `ORDER BY r.createdAt DESC`;
 
     // Get registrations
     const rows = await db.$queryRawUnsafe(
@@ -49,6 +75,7 @@ export async function GET(request: NextRequest) {
               r.emergencyContact, r.emergencyPhone,
               r.emergName, r.emergPhone, r.emergRelation,
               r.discapacidad,
+              r.distanceId, r.distanceLabel,
               e.title as eventTitle, e.date as eventDate,
               e.slug as eventSlug, e.location as eventLocation,
               c.name as categoryName
@@ -56,7 +83,7 @@ export async function GET(request: NextRequest) {
        LEFT JOIN Event e ON r.eventId = e.id
        LEFT JOIN Category c ON r.categoryId = c.id
        WHERE ${whereClause}
-       ORDER BY r.createdAt DESC
+       ${orderClause}
        LIMIT ${limit} OFFSET ${offset}`
     ) as any[];
 
