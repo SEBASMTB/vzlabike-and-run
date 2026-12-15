@@ -9,9 +9,12 @@ import { cn } from "@/lib/utils";
 import { useLanguage } from "@/lib/i18n";
 
 /**
- * Widget público "¿Ya te inscribiste?" — el corredor escribe su cédula y ve
- * el estado de su inscripción con el dorsal y la caja de retiro asignados.
- * Solo datos mínimos (sin PII sensible).
+ * Widget público "¿Ya te inscribiste?" — el corredor escribe su número de
+ * documento y ve el estado de su inscripción con el dorsal y la caja de
+ * retiro asignados. Puede escribir SOLO el número (sin la letra V/E): la
+ * API maneja automáticamente el prefijo/tipo de documento (V, E, pasaporte)
+ * buscando entre todas las formas bajo las que la inscripción pudo quedar
+ * guardada. Solo datos mínimos (sin PII sensible).
  *
  * TODOS los textos de la interfaz pasan por i18n (ES/EN): la consulta a la API
  * y los datos que devuelve (nombre, estado, DORSAL y caja) no cambian — el

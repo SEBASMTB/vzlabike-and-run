@@ -257,7 +257,7 @@ CREATE TABLE IF NOT EXISTS "Event" (
     "includesJersey" BOOLEAN NOT NULL DEFAULT 0,
     "hasJerseyGuide" BOOLEAN NOT NULL DEFAULT 0,
     -- Mapas / Recorridos (croquis por distancia o general del evento):
-    -- JSON array [{id, distanceId, title, note, image}]; "[]" = sin mapas
+    -- JSON array [{id, distanceId, title, note, image}] con "[]" = sin mapas
     "routeMaps" TEXT NOT NULL DEFAULT '[]',
     -- Métodos y pasarelas de pago habilitados PARA ESTE EVENTO (selección
     -- manual del organizador): JSON array de ids

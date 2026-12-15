@@ -48,6 +48,40 @@ export function inferDocumentType(docValue: string | null | undefined): string {
 }
 
 /**
+ * Variantes de BÚSQUEDA para la CONSULTA pública de inscripción (widget
+ * «¿Ya te inscribiste?» del evento): el participante puede escribir SOLO el
+ * número ("12345678") sin la letra del tipo de documento. Sobre las variantes
+ * de cedulaVariants, cuando el valor normalizado son 5+ dígitos pelados añade
+ * las formas CON prefijo que el sistema usa al guardar ("V12345678" /
+ * "V-12345678" cédula venezolana, "E12345678" / "E-12345678" extranjero,
+ * "P123456" / "P-123456" pasaporte): el sistema maneja automáticamente el
+ * prefijo/tipo y el participante nunca tiene que escribir la letra.
+ * ADITIVA: no cambia el comportamiento de cedulaVariants en los demás
+ * flujos (registro, vinculación de perfiles, admin).
+ */
+export function cedulaLookupVariants(
+  value: string | null | undefined
+): string[] {
+  const variants = cedulaVariants(value);
+  const canon = normalizeCedula(value);
+  const digits = canon.replace(/^[A-Z]/, "");
+  if (/^\d{5,}$/.test(digits)) {
+    for (const letter of ["V", "E", "P"]) {
+      variants.push(letter + digits, letter + "-" + digits);
+    }
+    // Formato puntuado venezolano ("12.345.678"): fichas históricas
+    // importadas quedaron guardadas así; escribir el número pelado
+    // también debe encontrarlas.
+    if (digits.length >= 7) {
+      variants.push(
+        `${digits.slice(0, digits.length - 6)}.${digits.slice(-6, -3)}.${digits.slice(-3)}`
+      );
+    }
+  }
+  return [...new Set(variants)];
+}
+
+/**
  * Documento FINAL que se guarda en BD: normaliza (sin puntos/espacios/
  * guiones, mayúsculas) y aplica la letra del tipo elegido SOLO cuando el
  * usuario escribió dígitos pelados — "12345678" + V → "V12345678",

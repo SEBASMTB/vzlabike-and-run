@@ -601,17 +601,17 @@ export const STR: Record<string, Entry> = {
     en: "Already registered? Check your bib number and pickup box",
   },
   "detalle.consultaPlaceholder": {
-    es: "Tu cédula (V-12345678)",
-    en: "Your ID (V-12345678)",
+    es: "Tu cédula o pasaporte (ej: 12345678)",
+    en: "Your ID or passport (e.g. 12345678)",
   },
   "detalle.consultaAria": {
-    es: "Cédula para consultar inscripción",
-    en: "ID number to look up your registration",
+    es: "Número de documento para consultar inscripción",
+    en: "Document number to look up your registration",
   },
   "detalle.consultaBoton": { es: "Consultar", en: "Look up" },
   "detalle.consultaCedulaCorta": {
-    es: "Ingresa tu cédula completa",
-    en: "Enter your full ID",
+    es: "Ingresa tu número de documento",
+    en: "Enter your document number",
   },
   "detalle.consultaError": {
     es: "No se pudo consultar. Intenta de nuevo.",

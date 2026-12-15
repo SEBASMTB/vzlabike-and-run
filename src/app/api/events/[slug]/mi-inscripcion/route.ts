@@ -1,17 +1,24 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { cedulaLookupVariants } from "@/lib/cedula";
 
 // Nunca cachear: el estado de la inscripción cambia cuando el admin aprueba/rechaza
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/events/[slug]/mi-inscripcion?cedula=V-12345678
+ * GET /api/events/[slug]/mi-inscripcion?cedula=12345678
  *
  * Consulta pública y SEGURA del estado de una inscripción (para que el
  * corredor sepa si fue aprobado, con qué dorsal y qué caja le toca retirar).
  *
  * - Solo acepta la cédula del propio atleta (rate-limited por IP).
+ * - Búsqueda TOLERANTE de documento: el participante puede escribir SOLO el
+ *   número ("12345678") y el sistema maneja automáticamente el prefijo/tipo
+ *   (V venezolano, E extranjero, P pasaporte — cedulaLookupVariants genera
+ *   todas las formas bajo las que la inscripción pudo quedar guardada,
+ *   incluida la exacta escrita). Consultas exactas clásicas ("V-12345678",
+ *   "12.345.678") siguen funcionando igual que antes.
  * - Devuelve el MÍNIMO de datos: nombre, categoría, estado, dorsal y caja.
  *   Si fue RECHAZADA incluye el motivo para que el corredor pueda corregir
  *   o volver a reportar su pago (es su propio dato, nunca PII de terceros).
@@ -57,8 +64,13 @@ export async function GET(
       );
     }
 
+    // Variantes de formato bajo las que la MISMA cédula pudo quedar guardada
+    // (con/sin prefijo, con/sin guion): escribir solo el número encuentra la
+    // inscripción aunque esté guardada como "V12345678"/"E12345678"/"P123456".
+    const variants = cedulaLookupVariants(cedula);
+
     const reg = await db.registration.findFirst({
-      where: { eventId: event.id, idNumber: cedula },
+      where: { eventId: event.id, idNumber: { in: variants } },
       orderBy: { createdAt: "desc" },
       select: {
         firstName: true,
