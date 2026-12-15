@@ -8,6 +8,11 @@ import {
   parseWindowValueToUtc,
 } from "@/lib/registration-window";
 import { serializeBibBoxCuts } from "@/lib/payment-accounts";
+import {
+  normalizePaymentMethodsEnabled,
+  parsePaymentMethodsEnabled,
+  eventPayloadChargesMoney,
+} from "@/lib/payment-accounts";
 import { normalizeCronograma } from "@/lib/cronograma";
 import { normalizeRouteMaps } from "@/lib/route-maps";
 import { computeTakenByDistance } from "@/lib/distances";
@@ -171,6 +176,9 @@ export async function PUT(
       hasShirt: "hasShirt",
       requiresFederationLicense: "requiresFederationLicense",
       paymentAccounts: "paymentAccounts",
+      // Métodos y pasarelas de pago habilitados PARA ESTE EVENTO (selección
+      // manual del organizador): JSON array de ids
+      paymentMethodsEnabled: "paymentMethodsEnabled",
       bibBoxSize: "bibBoxSize",
       // Cortes de caja definidos por el organizador (Desde/Hasta por caja);
       // siempre se persiste JSON canónico validado — jamás basura en la BD
@@ -214,6 +222,13 @@ export async function PUT(
         if (key === "bibBoxCuts") {
           val = serializeBibBoxCuts(val);
         }
+        // Métodos/pasarelas habilitados: JSON canónico (ids conocidos, sin
+        // duplicados); "" = sin selección explícita
+        if (key === "paymentMethodsEnabled") {
+          val = normalizePaymentMethodsEnabled(
+            typeof val === "string" ? val : Array.isArray(val) ? (val as string[]) : ""
+          );
+        }
         fields.push(`"${col}" = ?`);
         // Convert booleans to 0/1 for SQLite
         if (typeof val === "boolean") val = val ? 1 : 0;
@@ -247,6 +262,74 @@ export async function PUT(
     if (body.date) {
       fields.push(`"date" = ?`);
       values.push(normalizeEventDate(body.date).toISOString());
+    }
+
+    // Selección manual de métodos de pago: si el payload trae la selección
+    // VACÍA para un evento que COBRA, se rechaza — el corredor público
+    // necesita al menos un canal para pagar. Un evento gratuito sí puede
+    // quedar sin métodos. El cobro se evalúa contra el evento REAL: los
+    // precios que trae el payload; y si el payload no los trae (p. ej. un
+    // PUT parcial), contra los valores GUARDADOS (precio del evento, prenda
+    // opcional con costo y pestañas de distancia con precio). Si el payload
+    // no trae el campo (p. ej. el switch «Activo» del panel, que solo
+    // alterna published), NO se valida: workflows existentes intactos.
+    if (body.paymentMethodsEnabled !== undefined) {
+      const enabledMethods = parsePaymentMethodsEnabled(
+        body.paymentMethodsEnabled
+      );
+      // Precio efectivo: payload o, en su defecto, el valor guardado
+      let effPrice = body.price;
+      let effPriceBs = body.priceBs;
+      let effShirtPrice = body.shirtPrice;
+      let effHasShirtOption = body.hasShirtOption;
+      if (
+        effPrice === undefined ||
+        effPriceBs === undefined ||
+        effShirtPrice === undefined ||
+        effHasShirtOption === undefined
+      ) {
+        const current = (await db.$queryRawUnsafe(
+          `SELECT price, priceBs, shirtPrice, hasShirtOption FROM Event WHERE id = '${safeId}'`
+        )) as Array<Record<string, unknown>>;
+        const row =
+          Array.isArray(current) && current.length > 0 ? current[0] : null;
+        if (row) {
+          if (effPrice === undefined) effPrice = row.price;
+          if (effPriceBs === undefined) effPriceBs = row.priceBs;
+          if (effShirtPrice === undefined) effShirtPrice = row.shirtPrice;
+          if (effHasShirtOption === undefined)
+            effHasShirtOption = row.hasShirtOption;
+        }
+      }
+      const charges =
+        eventPayloadChargesMoney({
+          price: effPrice,
+          priceBs: effPriceBs,
+          shirtPrice: effShirtPrice,
+          hasShirtOption: effHasShirtOption,
+          distances: Array.isArray(body.distances) ? body.distances : null,
+        }) ||
+        // Las pestañas de distancia viven en su propio endpoint (el PUT del
+        // formulario no las trae): si el evento tiene ALGUNA con precio,
+        // también es un evento de pago. Se consulta solo cuando el payload
+        // no trae distancias que ya cubra la verificación anterior.
+        (!Array.isArray(body.distances) &&
+          (await (async () => {
+            const rows = (await db.$queryRawUnsafe(
+              `SELECT COALESCE(MAX("price"),0) AS maxPrice, COALESCE(MAX("priceBs"),0) AS maxPriceBs FROM "EventDistance" WHERE "eventId" = '${safeId}'`
+            )) as Array<Record<string, unknown>>;
+            const r = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+            return !!(r && (Number(r.maxPrice) > 0 || Number(r.maxPriceBs) > 0));
+          })()));
+      if (charges && enabledMethods.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              "Selecciona al menos un método o pasarela de pago para este evento (sección 3 · Datos de pago). Solo un evento gratuito puede guardarse sin ninguno.",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     // Handle shirtPrice (ensure not null)

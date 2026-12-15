@@ -259,6 +259,11 @@ CREATE TABLE IF NOT EXISTS "Event" (
     -- Mapas / Recorridos (croquis por distancia o general del evento):
     -- JSON array [{id, distanceId, title, note, image}]; "[]" = sin mapas
     "routeMaps" TEXT NOT NULL DEFAULT '[]',
+    -- Métodos y pasarelas de pago habilitados PARA ESTE EVENTO (selección
+    -- manual del organizador): JSON array de ids
+    -- (movil|transferencia|divisas|zelle|binance). "" = sin selección
+    -- explícita (eventos legados) → el público ve todos, como siempre.
+    "paymentMethodsEnabled" TEXT NOT NULL DEFAULT '',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -560,6 +565,15 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     sponsorsLogos: "TEXT NOT NULL DEFAULT '[]'",
     // Datos de destino de pago configurables por evento (JSON array)
     paymentAccounts: "TEXT NOT NULL DEFAULT '[]'",
+    // Métodos y pasarelas de pago habilitados PARA ESTE EVENTO (selección
+    // manual del organizador, sección 3 · Datos de pago): JSON array de ids
+    // (movil|transferencia|divisas|zelle|binance). "" = sin selección
+    // explícita → el público conserva el catálogo completo (eventos legados
+    // sin breaking); al guardar desde el panel, la selección explícita manda.
+    // OBLIGATORIA aquí (como routeMaps): esta es la migración que corre en
+    // producción al primer acceso — sin la columna, Prisma cae con
+    // "no such column".
+    paymentMethodsEnabled: "TEXT NOT NULL DEFAULT ''",
     // Tamaño del bloque de cajas físicas de entrega (100 o 150)
     bibBoxSize: 'INTEGER NOT NULL DEFAULT 100',
     // Cortes de caja definidos por el organizador (Desde/Hasta por caja):

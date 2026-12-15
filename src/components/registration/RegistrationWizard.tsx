@@ -57,6 +57,7 @@ import {
   accountLabel,
   accountLines,
   parsePaymentAccounts,
+  parsePaymentMethodsEnabled,
   type PaymentAccount,
 } from "@/lib/payment-accounts";
 import { useToast } from "@/hooks/use-toast";
@@ -134,6 +135,10 @@ interface RegEvent {
   includesJersey?: boolean;
   /** JSON string de cuentas de destino de pago (Pago Móvil, Zelle, Binance…) */
   paymentAccounts?: string | PaymentAccount[];
+  /** Métodos y pasarelas habilitados PARA ESTE EVENTO (selección manual del
+      organizador): JSON array de ids. "" = sin selección explícita (eventos
+      legados) → el wizard muestra el catálogo completo, como siempre */
+  paymentMethodsEnabled?: string;
   /** Pestañas de distancia (vacío = modo clásico sin distancias) */
   distances?: RegDistance[];
 }
@@ -1221,6 +1226,15 @@ export function RegistrationWizard({
   const selectedPaymentMethod: MetodoPago | null =
     METODOS_PAGO.find((m) => m.id === formData.paymentMethod) || null;
 
+  // Métodos y pasarelas habilitados PARA ESTE EVENTO (selección manual del
+  // organizador en el panel). El corredor ve ÚNICAMENTE estos; un evento
+  // sin selección explícita (legados, "") conserva el catálogo completo.
+  const metodosDisponibles = useMemo<MetodoPago[]>(() => {
+    const enabled = parsePaymentMethodsEnabled(event.paymentMethodsEnabled);
+    if (enabled.length === 0) return METODOS_PAGO;
+    return METODOS_PAGO.filter((m) => enabled.includes(m.id));
+  }, [event.paymentMethodsEnabled]);
+
   // Cuentas que coinciden con el método seleccionado (o todas si aún no elige)
   const visibleAccounts = useMemo(() => {
     if (!selectedPaymentMethod) return paymentAccounts;
@@ -2300,6 +2314,7 @@ export function RegistrationWizard({
                         totalBs,
                         currency: effectiveCurrency,
                         selectedPaymentMethod,
+                        metodosDisponibles,
                         visibleAccounts,
                         waiverAccepted,
                         setWaiverAccepted,
@@ -4019,6 +4034,8 @@ interface Step3Props {
   /** Divisa del monto ('USD' | 'EUR' | 'COP') */
   currency: "USD" | "EUR" | "COP";
   selectedPaymentMethod: MetodoPago | null;
+  /** Métodos/pasarelas habilitados PARA ESTE evento (selección manual) */
+  metodosDisponibles: MetodoPago[];
   visibleAccounts: PaymentAccount[];
   waiverAccepted: boolean;
   setWaiverAccepted: (v: boolean) => void;
@@ -4245,6 +4262,7 @@ function renderStep3({
   totalBs,
   currency,
   selectedPaymentMethod,
+  metodosDisponibles,
   visibleAccounts,
   waiverAccepted,
   setWaiverAccepted,
@@ -4415,7 +4433,7 @@ function renderStep3({
           }}
           className="grid gap-3 sm:grid-cols-2"
         >
-          {METODOS_PAGO.map((m) => {
+          {metodosDisponibles.map((m) => {
             const Icon = PAYMENT_ICONS[m.id] || CreditCard;
             const isSelected = formData.paymentMethod === m.id;
             return (

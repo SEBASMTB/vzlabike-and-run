@@ -140,6 +140,17 @@ model Event {
   //               label, banco, telefono, cedula, correo, wallet, notas }]
   paymentAccounts String @default("[]")
 
+  // --- Métodos y pasarelas de pago habilitados PARA ESTE EVENTO ---
+  // Selección MANUAL del organizador en el panel (sección 3 · Datos de pago):
+  // JSON array con los ids activos (subset de
+  // movil|transferencia|divisas|zelle|binance). El wizard público muestra
+  // ÚNICAMENTE estos métodos. "" (vacío) = evento LEGADO sin selección
+  // explícita → el público conserva el comportamiento actual (todos los
+  // métodos); al guardar el evento desde el panel, la selección explícita
+  // manda. Un evento que cobra exige ≥1 método; uno gratuito puede quedar
+  // sin ninguno.
+  paymentMethodsEnabled String @default("")
+
   // --- Cajas físicas de entrega de kits (tamaño del bloque: 100 o 150) ---
   // Dorsal 5 con caja 100 → "Caja 1–99"; dorsal 150 con caja 100 → "Caja 100–199"
   bibBoxSize     Int     @default(100)

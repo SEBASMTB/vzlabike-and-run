@@ -46,6 +46,99 @@ export function accountLines(acc: PaymentAccount): string[] {
   return lines;
 }
 
+// ============================================================
+// MÉTODOS Y PASARELAS DE PAGO HABILITADOS POR EVENTO
+// ============================================================
+// Selección MANUAL del organizador en el panel (sección 3 · Datos de
+// pago): el evento declara qué métodos/pasarelas acepta y el wizard
+// público del corredor muestra ÚNICAMENTE esa lista — nada se activa
+// automáticamente al crear o editar. Compatibilidad: "" (sin selección
+// explícita, eventos LEGADOS anteriores al cambio) conserva el
+// comportamiento de siempre en el público (catálogo completo); en cuanto
+// el evento se guarda desde el panel, la selección explícita manda.
+
+/** Ids habilitables: el MISMO catálogo que pinta el wizard (METODOS_PAGO). */
+export const ENABLED_PAYMENT_METHOD_IDS = [
+  "transferencia",
+  "movil",
+  "divisas",
+  "zelle",
+  "binance",
+] as const;
+
+/**
+ * Parsea la selección guardada en Event.paymentMethodsEnabled (JSON string
+ * o array ya parseado). Devuelve SOLO ids conocidos del catálogo, sin
+ * duplicados y en el orden guardado. Vacío/corrupto/desconocido → []
+ * (sin selección explícita → el público muestra el catálogo completo).
+ */
+export function parsePaymentMethodsEnabled(
+  raw: string | string[] | null | undefined
+): string[] {
+  let arr: unknown = raw;
+  if (typeof raw === "string") {
+    const s = raw.trim();
+    if (!s) return [];
+    try {
+      arr = JSON.parse(s);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  const known = new Set<string>(ENABLED_PAYMENT_METHOD_IDS);
+  const out: string[] = [];
+  for (const item of arr) {
+    const id = String(item ?? "").trim();
+    if (known.has(id) && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * Serializa la selección a la forma canónica que vive en
+ * Event.paymentMethodsEnabled: JSON array de ids válidos sin duplicados;
+ * sin selección ([]) → "" para que la columna distinga limpiamente entre
+ * «legado sin selección» y una selección explícita real.
+ */
+export function normalizePaymentMethodsEnabled(
+  raw: string | string[] | null | undefined
+): string {
+  const ids = parsePaymentMethodsEnabled(raw);
+  return ids.length > 0 ? JSON.stringify(ids) : "";
+}
+
+/**
+ * ¿Cobra el evento según el payload del panel? Un evento es GRATUITO
+ * (no exige métodos de pago) cuando ningún precio base cuesta: precio del
+ * evento, de cada pestaña de distancia o de la prenda opcional del kit.
+ * Las categorías viajan por su propio endpoint — la validación de
+ * categorías con precio la cubre el formulario (cliente).
+ */
+export function eventPayloadChargesMoney(body: {
+  price?: unknown;
+  priceBs?: unknown;
+  shirtPrice?: unknown;
+  hasShirtOption?: unknown;
+  distances?: Array<Record<string, unknown>> | null;
+}): boolean {
+  const num = (v: unknown): number => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  if (num(body.price) > 0 || num(body.priceBs) > 0) return true;
+  if (
+    body.hasShirtOption === "OPTIONAL" &&
+    num(body.shirtPrice) > 0
+  )
+    return true;
+  for (const d of body.distances || []) {
+    if (!d || typeof d !== "object") continue;
+    if (num(d.price) > 0 || num(d.priceBs) > 0) return true;
+  }
+  return false;
+}
+
 /** Parsea el JSON de paymentAccounts del evento (tolerante a formatos legacy) */
 export function parsePaymentAccounts(
   raw: string | string[] | PaymentAccount[] | null | undefined

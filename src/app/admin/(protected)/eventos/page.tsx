@@ -1479,8 +1479,8 @@ export default function AdminEventosPage() {
             </div>
 
             <div className="sm:col-span-2">
-              <Label htmlFor="prizes">Premios</Label>
-              <Textarea id="prizes" value={formData.prizes} onChange={(e) => setFormData((p) => ({ ...p, prizes: e.target.value }))} placeholder="Descripción de premios..." rows={2} className="mt-1" />
+              <Label htmlFor="prizes">Premiaciones</Label>
+              <Textarea id="prizes" value={formData.prizes} onChange={(e) => setFormData((p) => ({ ...p, prizes: e.target.value }))} placeholder="Descripción de la premiación..." rows={2} className="mt-1" />
             </div>
 
             <div className="sm:col-span-2">

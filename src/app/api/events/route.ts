@@ -7,6 +7,11 @@ import {
   parseWindowValueToUtc,
 } from "@/lib/registration-window";
 import { serializeBibBoxCuts } from "@/lib/payment-accounts";
+import {
+  normalizePaymentMethodsEnabled,
+  parsePaymentMethodsEnabled,
+  eventPayloadChargesMoney,
+} from "@/lib/payment-accounts";
 import { normalizeCronograma } from "@/lib/cronograma";
 import { normalizeRouteMaps } from "@/lib/route-maps";
 import { validateDistancesPayload } from "@/lib/distances";
@@ -182,6 +187,9 @@ export async function POST(request: NextRequest) {
       requiresFederationLicense, bannerHorizontalUrl, bannerVerticalUrl,
       shirtImage, kitInfoDetails, prizesImages, rulesFile, sponsorsLogos,
       paymentAccounts, bibBoxSize,
+      // Métodos y pasarelas de pago habilitados PARA ESTE EVENTO (selección
+      // manual del organizador): JSON array de ids
+      paymentMethodsEnabled,
       // Cortes de caja definidos por el organizador (Desde/Hasta por caja)
       bibBoxCuts,
       includesJersey, hasJerseyGuide,
@@ -208,6 +216,30 @@ export async function POST(request: NextRequest) {
     }
 
     const db = await getDb();
+
+    // Selección manual de métodos de pago: un evento que COBRA exige al
+    // menos un método habilitado (el corredor necesita saber por dónde
+    // pagar); uno GRATUITO puede quedar sin ninguno. Defensa en profundidad:
+    // la validación también corre en el formulario del panel.
+    const enabledMethods = parsePaymentMethodsEnabled(paymentMethodsEnabled);
+    if (
+      eventPayloadChargesMoney({
+        price,
+        priceBs,
+        shirtPrice,
+        hasShirtOption,
+        distances,
+      }) &&
+      enabledMethods.length === 0
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Selecciona al menos un método o pasarela de pago para este evento (sección 3 · Datos de pago). Solo un evento gratuito puede guardarse sin ninguno.",
+        },
+        { status: 400 }
+      );
+    }
 
     // Validar las distancias ANTES de crear el evento (evita eventos a medias)
     const distValidation = validateDistancesPayload(distances);
@@ -259,6 +291,12 @@ export async function POST(request: NextRequest) {
         requiresFederationLicense: requiresFederationLicense || false,
         // Cuentas de destino de pago del evento (JSON array)
         paymentAccounts: paymentAccounts || "[]",
+        // Métodos y pasarelas habilitados PARA ESTE EVENTO: JSON canónico
+        // validado (ids conocidos, sin duplicados); "" = sin selección
+        // explícita (legado)
+        paymentMethodsEnabled: normalizePaymentMethodsEnabled(
+          paymentMethodsEnabled
+        ),
         // Tamaño del bloque de cajas físicas (100 o 150)
         bibBoxSize: bibBoxSize != null && Number(bibBoxSize) > 0 ? Number(bibBoxSize) : 100,
         // Cortes de caja definidos por el organizador (JSON canónico validado;

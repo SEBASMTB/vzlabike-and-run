@@ -65,6 +65,7 @@ import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { renderInfoGeneral } from "@/lib/info-general";
 import { parseCronograma } from "@/lib/cronograma";
 import { parseRouteMaps } from "@/lib/route-maps";
+import { parsePaymentMethodsEnabled } from "@/lib/payment-accounts";
 
 // ============================================================
 // Interfaces
@@ -110,6 +111,10 @@ interface EventData {
   hasShirt: boolean;
   includesJersey?: boolean;   // El evento incluye maillot/jersey (Ajuste FIT)
   hasJerseyGuide?: boolean;   // Mostrar la guía ilustrada de tallas del jersey
+  paymentAccounts?: string;
+  // Métodos y pasarelas de pago habilitados PARA ESTE EVENTO (selección
+  // manual del organizador): JSON array de ids — "" = legado sin selección
+  paymentMethodsEnabled?: string;
   categories: string;
   // Ventana de inscripción autoprogramada (hora America/Caracas)
   registrationOpensAt?: string | null;
@@ -451,6 +456,25 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
     () => parseRouteMaps(event.routeMaps),
     [event.routeMaps]
   );
+
+  // Métodos y pasarelas habilitados PARA ESTE EVENTO (selección manual del
+  // organizador): la vista previa de la ficha muestra SOLO esos — un evento
+  // sin selección explícita (legados, "") conserva la lista de siempre.
+  const paymentMethodBadges = useMemo(() => {
+    const enabled = parsePaymentMethodsEnabled(event.paymentMethodsEnabled);
+    const all = [
+      { id: "binance", label: "Binance" },
+      { id: "zelle", label: "Zelle" },
+      { id: "movil", label: t("detalle.pagoMovil") },
+      { id: "transferencia", label: t("detalle.transferencia") },
+    ];
+    const filtered =
+      enabled.length === 0
+        ? all
+        : all.filter((b) => enabled.includes(b.id));
+    return filtered;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.paymentMethodsEnabled, lang]);
   // Etiqueta de la pestaña de distancia asociada al mapa (traducida si EN;
   // las claves dist{i} de txItems van por índice de event.distances).
   const routeMapDistanceLabel = (distanceId: string | null): string => {
@@ -1656,18 +1680,25 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                   </div>
                 </motion.div>
 
-                {/* Payment Methods Preview */}
-                <div className="bg-gray-50 rounded-xl p-4 border">
-                  <p className="text-xs font-medium text-muted-foreground mb-2">
-                    {t("detalle.metodosPago")}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Badge variant="outline" className="text-xs">Binance</Badge>
-                    <Badge variant="outline" className="text-xs">Zelle</Badge>
-                    <Badge variant="outline" className="text-xs">{t("detalle.pagoMovil")}</Badge>
-                    <Badge variant="outline" className="text-xs">{t("detalle.transferencia")}</Badge>
+                {/* Payment Methods Preview — SOLO los métodos habilitados
+                    para ESTE evento (selección manual del organizador en el
+                    panel); sin selección explícita (legados) = lista de
+                    siempre. Si la selección explícita no deja ninguno de la
+                    vista previa, el bloque no se pinta. */}
+                {paymentMethodBadges.length > 0 && (
+                  <div className="bg-gray-50 rounded-xl p-4 border">
+                    <p className="text-xs font-medium text-muted-foreground mb-2">
+                      {t("detalle.metodosPago")}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {paymentMethodBadges.map((b) => (
+                        <Badge key={b.id} variant="outline" className="text-xs">
+                          {b.label}
+                        </Badge>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </div>
           </div>

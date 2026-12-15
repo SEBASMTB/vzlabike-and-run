@@ -24,6 +24,7 @@ import {
   Radio,
   Hash,
   Landmark,
+  CreditCard,
   GripVertical,
   ArrowUp,
   ArrowDown,
@@ -82,6 +83,9 @@ import {
   bibBoxBloquesRangeLabel,
   bibBoxCutsRangeLabel,
   bibBoxCajasSummary,
+  ENABLED_PAYMENT_METHOD_IDS,
+  parsePaymentMethodsEnabled,
+  normalizePaymentMethodsEnabled,
 } from "@/lib/payment-accounts";
 import {
   getCategoryPresets,
@@ -234,6 +238,9 @@ interface EventFormData {
   sponsors: string;
   sponsorsLogos: string;       // JSON array of {logo, name, url}
   paymentAccounts: string;     // JSON array de cuentas de destino de pago
+  /** Métodos y pasarelas habilitados PARA ESTE EVENTO (selección manual del
+      organizador): JSON array de ids. "" = sin selección explícita (legado) */
+  paymentMethodsEnabled: string;
   bibBoxSize: string;          // Capacidad de cada caja física — CONFIGURABLE por evento: presets (10/20/100/150/200/300) o VALOR LIBRE (ej. 120); nunca quemada a 100/150
   bibBoxCuts: string;          // CORTES DE CAJA definidos por el organizador (Desde/Hasta por caja): JSON [{start,end}] → Caja 1 = 1–150, Caja 2 = 151–300…; "[]" = derivar por tamaño de bloque
   includesJersey: boolean;     // El evento incluye maillot/jersey (Ajuste FIT)
@@ -296,6 +303,7 @@ const defaultFormData: EventFormData = {
   sponsors: "",
   sponsorsLogos: "[]",
   paymentAccounts: "[]",
+  paymentMethodsEnabled: "",
   bibBoxSize: "100",
   bibBoxCuts: "[]",
   includesJersey: false,
@@ -623,7 +631,19 @@ export default function EventFormPage({
       : base.hasShirtOption !== "NONE"
         ? "franela"
         : "ninguna";
-    return { ...base, kitGarment };
+    // Selección manual de métodos/pasarelas de pago (sección 3):
+    //  - CREAR: arranca SIN nada marcado — nada se activa automáticamente;
+    //    el organizador elige solo lo que aplica a ESTE evento.
+    //  - EDITAR evento legado sin selección guardada: se prellena con TODOS
+    //    porque ese es el estado efectivo actual del público (ve el catálogo
+    //    completo); al guardar queda explícito lo que el organizador deje.
+    //  - EDITAR con selección guardada: exactamente la guardada.
+    const storedMethods = parsePaymentMethodsEnabled(base.paymentMethodsEnabled);
+    const paymentMethodsEnabled =
+      mode === "edit" && storedMethods.length === 0
+        ? normalizePaymentMethodsEnabled([...ENABLED_PAYMENT_METHOD_IDS])
+        : normalizePaymentMethodsEnabled(storedMethods);
+    return { ...base, kitGarment, paymentMethodsEnabled };
   });
   const [categories, setCategories] = useState<CategoryRow[]>(
     () => withGuaranteedDiscapacidadRows(initialCategories || [], initialDistances || [])
@@ -2230,6 +2250,40 @@ export default function EventFormPage({
       return;
     }
 
+    // Selección manual de métodos/pasarelas de pago: un evento que COBRA
+    // exige al menos un método habilitado (el corredor público necesita a
+    // través de qué canal pagar); uno GRATUITO (ningún precio base cuesta:
+    // evento, pestañas de distancia, categorías o prenda opcional) puede
+    // guardarse sin ninguno.
+    const selectedMethods = parsePaymentMethodsEnabled(
+      formData.paymentMethodsEnabled
+    );
+    const chargesMoney =
+      (parseFloat(formData.price) || 0) > 0 ||
+      (parseFloat(formData.priceBs) || 0) > 0 ||
+      distances.some(
+        (d) => (parseFloat(d.price) || 0) > 0 || (parseFloat(d.priceBs) || 0) > 0
+      ) ||
+      categories.some((c) => (parseFloat(c.price) || 0) > 0) ||
+      (formData.kitGarment !== "ninguna" &&
+        formData.hasShirtOption === "OPTIONAL" &&
+        (parseFloat(formData.shirtPrice) || 0) > 0);
+    if (chargesMoney && selectedMethods.length === 0) {
+      toast({
+        title: "Selecciona al menos un método de pago",
+        description:
+          "Este evento cobra la inscripción — marca en «3 · Datos de pago» los métodos o pasarelas que aplican (Pago Móvil, Zelle, depósito, etc.). Solo un evento gratuito puede guardarse sin ninguno.",
+        variant: "destructive",
+      });
+      // Llevar la vista a la sección para que la corrección sea un clic
+      if (typeof document !== "undefined") {
+        document
+          .getElementById("pago-cajas")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      return;
+    }
+
     setSaving(true);
 
     try {
@@ -2301,6 +2355,11 @@ export default function EventFormPage({
         sponsors: formData.sponsors,
         sponsorsLogos: formData.sponsorsLogos,
         paymentAccounts: formData.paymentAccounts,
+        // Métodos y pasarelas habilitados PARA ESTE EVENTO — JSON canónico;
+        // el API valida y persiste (un evento que cobra exige ≥1 método)
+        paymentMethodsEnabled: normalizePaymentMethodsEnabled(
+          formData.paymentMethodsEnabled
+        ),
         bibBoxSize: parseInt(formData.bibBoxSize) || 100,
         // Cortes de caja definidos por el organizador (Desde/Hasta por caja):
         // JSON canónico validado — solo filas completas viajan al guardado
@@ -3505,6 +3564,87 @@ export default function EventFormPage({
         >
 
           <div className="space-y-5">
+            {/* Selección MANUAL de métodos y pasarelas de pago del evento:
+                nada se activa automáticamente al crear o editar — el público
+                ve ÚNICAMENTE lo marcado aquí. Un evento que cobra exige al
+                menos un método; uno gratuito puede quedar sin ninguno. */}
+            <div className="space-y-2">
+              <Label className="flex items-center gap-1 text-sm font-semibold">
+                <CreditCard className="size-3.5" /> Métodos y pasarelas de pago del evento
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Marca ÚNICAMENTE los métodos o pasarelas que aplican para ESTE
+                evento — en la inscripción pública el corredor verá solo estos.
+                Nada se activa solo: si no marcas ninguno, el evento debe ser
+                gratuito para poder guardar.
+              </p>
+              {mode === "edit" &&
+                parsePaymentMethodsEnabled(
+                  String(initialData?.paymentMethodsEnabled || "")
+                ).length === 0 && (
+                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                    Evento existente sin selección guardada: hoy el público ve
+                    todos los métodos (por eso aparecen marcados). Deja solo
+                    los que apliquen y guarda para dejarlo fijo.
+                  </p>
+                )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {ENABLED_PAYMENT_METHOD_IDS.map((id) => {
+                  const selected = parsePaymentMethodsEnabled(
+                    formData.paymentMethodsEnabled
+                  ).includes(id);
+                  const accountCount = (() => {
+                    try {
+                      const arr = JSON.parse(formData.paymentAccounts || "[]");
+                      return Array.isArray(arr)
+                        ? arr.filter((a) => a?.method === id).length
+                        : 0;
+                    } catch {
+                      return 0;
+                    }
+                  })();
+                  return (
+                    <label
+                      key={id}
+                      className={cn(
+                        "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors",
+                        selected
+                          ? "border-red-300 bg-red-50/60 ring-1 ring-red-100"
+                          : "border-gray-200 bg-white hover:bg-gray-50"
+                      )}
+                    >
+                      <Checkbox
+                        checked={selected}
+                        onCheckedChange={(checked) => {
+                          const current = parsePaymentMethodsEnabled(
+                            formData.paymentMethodsEnabled
+                          );
+                          const next = checked
+                            ? [...current, id]
+                            : current.filter((m) => m !== id);
+                          updateField(
+                            "paymentMethodsEnabled",
+                            normalizePaymentMethodsEnabled(next)
+                          );
+                        }}
+                        className="mt-0.5"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium text-gray-900">
+                          {PAYMENT_METHOD_LABELS[id]}
+                        </span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          {accountCount > 0
+                            ? `${accountCount} cuenta(s) configurada(s) para este método`
+                            : "Sin cuenta configurada — el corredor verá las demás cuentas del evento"}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Cuentas de destino de pago (visibles solo en el Paso 3 del wizard).
                 El panel "Dorsales y Cajas de entrega" (con los Cortes de caja)
                 vive en la sección 4, debajo de la tabla de categorías. */}
@@ -5385,23 +5525,23 @@ export default function EventFormPage({
               />
             </div>
 
-            {/* === MÓDULO DE PREMIOS === */}
+            {/* === PREMIACIONES === */}
             <div className="space-y-3 border rounded-lg p-4 bg-amber-50/30">
               <Label className="flex items-center gap-1 text-base font-semibold">
-                <Trophy className="size-4 text-amber-600" /> Módulo de Premios
+                <Trophy className="size-4 text-amber-600" /> Premiaciones
               </Label>
               <Textarea
                 value={formData.prizes}
                 onChange={(e) => updateField("prizes", e.target.value)}
-                placeholder="Describe los premios por categoría: 1er lugar $500, 2do lugar $300, etc."
+                placeholder="Describe la premiación por categoría: 1er lugar $500, 2do lugar $300, etc."
                 rows={4}
               />
               <div>
-                <Label className="text-sm">Imágenes explicativas / Afiches de premios</Label>
+                <Label className="text-sm">Imágenes / afiches de las Premiaciones</Label>
                 <MultiImageUpload
                   value={formData.prizesImages}
                   onChange={(json) => updateField("prizesImages", json)}
-                  hint="Sube afiches o imágenes explicativas de los premios"
+                  hint="Sube afiches o imágenes explicativas de las premiaciones"
                 />
               </div>
             </div>

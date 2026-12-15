@@ -86,6 +86,10 @@ export default function EventEditPage({
     sponsors: String(eventData.sponsors || ""),
     sponsorsLogos: String(eventData.sponsorsLogos || "[]"),
     paymentAccounts: String(eventData.paymentAccounts || "[]"),
+    // Métodos y pasarelas habilitados PARA ESTE EVENTO (selección manual del
+    // organizador): JSON array de ids; "" = legado sin selección explícita
+    // (el formulario lo prellena con todos: es el estado efectivo actual)
+    paymentMethodsEnabled: String(eventData.paymentMethodsEnabled || ""),
     bibBoxSize: String(eventData.bibBoxSize ?? 100),
     // Cortes de caja definidos por el organizador (Desde/Hasta por caja,
     // JSON en Event.bibBoxCuts): vacío/corrupto → "[]" = derivar por tamaño

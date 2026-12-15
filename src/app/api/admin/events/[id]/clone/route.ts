@@ -132,6 +132,10 @@ export async function POST(
 
           // --- Formularios creados (config del wizard) ---
           paymentAccounts: source.paymentAccounts,
+          // Métodos y pasarelas habilitados PARA ESTE EVENTO (selección
+          // manual): parte de la configuración — el clon nace con la misma
+          // selección que el original
+          paymentMethodsEnabled: source.paymentMethodsEnabled,
           requiresFederationLicense: source.requiresFederationLicense,
           includesJersey: source.includesJersey,
           hasJerseyGuide: source.hasJerseyGuide,
