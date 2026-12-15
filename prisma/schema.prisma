@@ -604,6 +604,16 @@ model Popup {
   active        Boolean   @default(false)
   startAt       DateTime? // programación (null = activo ya)
   endAt         DateTime? // null = sin fecha de fin
+
+  // Fondo configurable del cuadro (tarjeta) del pop-up. 'none' = tarjeta
+  // blanca de siempre. El degradado es un PRESET con id conocido (jamás CSS
+  // libre); el color siempre #RRGGBB; la imagen se pinta "cover" centrada
+  // con una capa de oscurecimiento (bgOverlay 25–85 %) para legibilidad.
+  bgType        String    @default("none") // 'none' | 'color' | 'gradient' | 'image'
+  bgColor       String    @default("")     // '#RRGGBB' cuando bgType='color'
+  bgGradient    String    @default("")     // id de preset (popup-bg.ts) cuando bgType='gradient'
+  bgImageUrl    String    @default("")     // data URI base64 o URL cuando bgType='image'
+  bgOverlay     Int       @default(50)     // % de oscurecimiento sobre imagen (25–85)
 }
 
 /// Lote de importación masiva de inscripciones (Excel/CSV) por evento.

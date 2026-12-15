@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { normalizePopupBgInput } from "@/lib/popup-bg";
 
 /**
  * PUT    /api/admin/popups/[id]  — edita un pop-up (incluye el toggle activo)
@@ -69,6 +70,15 @@ export async function PUT(
         { status: 413 }
       );
     }
+    // Fondo configurable del cuadro: mismas garantías que el POST —
+    // normalización estricta, jamás CSS libre, imagen dentro del tope.
+    if (String(body.bgImageUrl ?? "").length > 3_500_000) {
+      return NextResponse.json(
+        { error: "La imagen de fondo es demasiado grande (máximo ~2.5 MB)" },
+        { status: 413 }
+      );
+    }
+    const bg = normalizePopupBgInput(body);
 
     const popup = await db.popup.update({
       where: { id },
@@ -84,6 +94,11 @@ export async function PUT(
         active: Boolean(body.active),
         startAt: parseDate(body.startAt),
         endAt: parseDate(body.endAt),
+        bgType: bg.bgType,
+        bgColor: bg.bgColor,
+        bgGradient: bg.bgGradient,
+        bgImageUrl: bg.bgImageUrl,
+        bgOverlay: bg.bgOverlay,
       },
     });
 

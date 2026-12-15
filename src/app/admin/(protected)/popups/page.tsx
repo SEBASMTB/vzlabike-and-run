@@ -30,6 +30,18 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
+import {
+  POPUP_BG_COLORS,
+  POPUP_BG_GRADIENTS,
+  POPUP_BG_OVERLAY_MAX,
+  POPUP_BG_OVERLAY_MIN,
+  clampPopupBgOverlay,
+  isLightColor,
+  isPopupBgType,
+  popupGradientCss,
+  type PopupBgType,
+} from "@/lib/popup-bg";
 import {
   MessageSquarePlus,
   Pencil,
@@ -47,6 +59,9 @@ import {
  * crear, editar, activar/desactivar, programar (vigencia) y eliminar.
  * El pop-up navideño de bienvenida ya viene preconfigurado en la BD y se
  * edita desde aquí (título, mensaje, imagen, botones, audiencia, fechas).
+ * Además, el FONDO del cuadro (tarjeta) es configurable: color plano,
+ * degradado (presets) o imagen con capa de oscurecimiento — con vista
+ * previa en vivo antes de guardar.
  */
 
 interface PopupRow {
@@ -62,6 +77,12 @@ interface PopupRow {
   active: boolean;
   startAt: string | null;
   endAt: string | null;
+  // Fondo configurable del cuadro (puede faltar en filas viejas)
+  bgType?: string;
+  bgColor?: string;
+  bgGradient?: string;
+  bgImageUrl?: string;
+  bgOverlay?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -78,6 +99,12 @@ interface FormState {
   active: boolean;
   startAt: string; // datetime-local ("" = sin límite)
   endAt: string;
+  // Fondo del cuadro: none = tarjeta blanca de siempre
+  bgType: PopupBgType;
+  bgColor: string;
+  bgGradient: string;
+  bgImageUrl: string;
+  bgOverlay: number;
 }
 
 const EMPTY_FORM: FormState = {
@@ -92,7 +119,19 @@ const EMPTY_FORM: FormState = {
   active: true,
   startAt: "",
   endAt: "",
+  bgType: "none",
+  bgColor: "",
+  bgGradient: "",
+  bgImageUrl: "",
+  bgOverlay: 50,
 };
+
+const BG_TYPE_OPTIONS: { value: PopupBgType; label: string }[] = [
+  { value: "none", label: "Ninguno" },
+  { value: "color", label: "Color" },
+  { value: "gradient", label: "Degradado" },
+  { value: "image", label: "Imagen" },
+];
 
 function toLocalInput(iso: string | null): string {
   if (!iso) return "";
@@ -119,6 +158,130 @@ function fmtVigencia(p: PopupRow): string {
   const hasta = fmt(p.endAt);
   if (!desde && !hasta) return "Sin programación (siempre que esté activo)";
   return `Desde ${desde ?? "ya"} hasta ${hasta ?? "sin fin"}`;
+}
+
+/** Botón de muestra (color o degradado) del selector de fondo. */
+function BgSwatch({
+  selected,
+  onClick,
+  title,
+  style,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  title: string;
+  style?: React.CSSProperties;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+      aria-pressed={selected}
+      className={cn(
+        "h-10 w-full rounded-lg border-2 transition-all",
+        selected
+          ? "border-red-500 ring-2 ring-red-200"
+          : "border-gray-200 hover:border-gray-400"
+      )}
+      style={style}
+    />
+  );
+}
+
+/**
+ * Vista previa en vivo del pop-up con el fondo elegido — replica la lógica
+ * de <SitePopup /> (capas absolutas + texto claro/oscuro según luminancia)
+ * con los valores ACTUALES del formulario, sin guardar nada.
+ */
+function PopupBgPreview({ form }: { form: FormState }) {
+  const bgTypeRaw: PopupBgType = isPopupBgType(form.bgType) ? form.bgType : "none";
+  const gradientCss =
+    bgTypeRaw === "gradient" ? popupGradientCss(form.bgGradient) : "";
+  const bgImageOk =
+    !!form.bgImageUrl &&
+    (form.bgImageUrl.startsWith("data:image/") ||
+      /^https?:\/\//i.test(form.bgImageUrl));
+  const effectiveBg: PopupBgType =
+    bgTypeRaw === "image"
+      ? bgImageOk
+        ? "image"
+        : "none"
+      : bgTypeRaw === "gradient"
+      ? gradientCss
+        ? "gradient"
+        : "none"
+      : bgTypeRaw;
+  const lightText =
+    effectiveBg === "image" ||
+    effectiveBg === "gradient" ||
+    (effectiveBg === "color" && !isLightColor(form.bgColor || ""));
+  const overlayOpacity = clampPopupBgOverlay(form.bgOverlay) / 100;
+
+  return (
+    <div className="mx-auto w-full max-w-[260px] rounded-xl overflow-hidden border shadow-lg bg-white">
+      <div className="relative">
+        {effectiveBg === "image" && (
+          <>
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-cover bg-center"
+              style={{ backgroundImage: `url("${form.bgImageUrl}")` }}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-black"
+              style={{ opacity: overlayOpacity }}
+            />
+          </>
+        )}
+        {effectiveBg === "gradient" && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{ backgroundImage: gradientCss }}
+          />
+        )}
+        {effectiveBg === "color" && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{ backgroundColor: form.bgColor }}
+          />
+        )}
+        <div className="relative">
+          <div className="h-1.5 w-full gradient-primary" />
+          <div className="px-4 pb-4 pt-3 text-center">
+            <p
+              className={cn(
+                "text-sm font-extrabold leading-snug",
+                lightText ? "text-white" : "text-[#1A1A2E]"
+              )}
+            >
+              {form.title.trim() || "Título del pop-up"}
+            </p>
+            <p
+              className={cn(
+                "mt-1.5 text-xs leading-relaxed whitespace-pre-line",
+                lightText ? "text-white/85" : "text-gray-600"
+              )}
+            >
+              {form.message.trim() || "Mensaje de ejemplo que verá el visitante…"}
+            </p>
+            <div className="mt-3 flex flex-col gap-1.5">
+              <span className="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-[#DC2626] to-[#EF4444] px-3 py-1.5 text-xs font-bold text-white">
+                {form.primaryText.trim() || "Botón principal"}
+              </span>
+              <span className="inline-flex items-center justify-center rounded-lg border border-[#0F3460]/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F3460]">
+                {form.secondaryText.trim() || "Botón secundario"}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function PopupsPage() {
@@ -165,6 +328,11 @@ export default function PopupsPage() {
       active: p.active,
       startAt: toLocalInput(p.startAt),
       endAt: toLocalInput(p.endAt),
+      bgType: isPopupBgType(p.bgType) ? p.bgType : "none",
+      bgColor: p.bgColor || "",
+      bgGradient: p.bgGradient || "",
+      bgImageUrl: p.bgImageUrl || "",
+      bgOverlay: clampPopupBgOverlay(p.bgOverlay ?? 50),
     });
     setDialogOpen(true);
   };
@@ -371,8 +539,8 @@ export default function PopupsPage() {
               {editingId ? "Editar pop-up" : "Nuevo pop-up"}
             </DialogTitle>
             <DialogDescription>
-              Define el mensaje, la imagen, los botones, a quién se muestra y
-              cuándo (vigencia programada).
+              Define el mensaje, la imagen, el fondo del cuadro, los botones,
+              a quién se muestra y cuándo (vigencia programada).
             </DialogDescription>
           </DialogHeader>
 
@@ -409,6 +577,145 @@ export default function PopupsPage() {
                 hint="Recomendado: 800×400px — se muestra arriba del mensaje"
                 aspectRatio="wide"
               />
+            </div>
+
+            {/* Fondo configurable del cuadro (tarjeta) del pop-up */}
+            <div className="space-y-2 rounded-lg border bg-gray-50/60 p-3">
+              <div>
+                <Label>Fondo del cuadro (opcional)</Label>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Elige color, degradado o una imagen para el interior del
+                  pop-up. En móvil y PC se ajusta recortando desde el centro —
+                  nunca se estira ni se corta feo.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2">
+                {BG_TYPE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() =>
+                      setForm({ ...form, bgType: opt.value })
+                    }
+                    aria-pressed={form.bgType === opt.value}
+                    className={cn(
+                      "rounded-lg border px-2 py-2 text-xs font-semibold transition-all",
+                      form.bgType === opt.value
+                        ? "border-red-500 bg-red-50 text-red-600 ring-1 ring-red-200"
+                        : "border-gray-200 bg-white text-gray-600 hover:border-gray-400"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {form.bgType === "color" && (
+                <div className="space-y-2 pt-1">
+                  <div className="grid grid-cols-5 gap-2 sm:grid-cols-9">
+                    {POPUP_BG_COLORS.map((c) => (
+                      <BgSwatch
+                        key={c.value}
+                        selected={
+                          form.bgColor.toUpperCase() === c.value.toUpperCase()
+                        }
+                        onClick={() =>
+                          setForm({ ...form, bgColor: c.value, bgType: "color" })
+                        }
+                        title={c.es}
+                        style={{ backgroundColor: c.value }}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={form.bgColor || "#FFFFFF"}
+                      onChange={(e) =>
+                        setForm({ ...form, bgColor: e.target.value.toUpperCase(), bgType: "color" })
+                      }
+                      aria-label="Color personalizado del fondo"
+                      className="h-9 w-14 cursor-pointer rounded-lg border bg-white p-0.5"
+                    />
+                    <span className="text-xs text-gray-500">
+                      Color personalizado — el texto cambia automáticamente a
+                      claro u oscuro para que siempre se lea bien.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {form.bgType === "gradient" && (
+                <div className="space-y-2 pt-1">
+                  <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+                    {POPUP_BG_GRADIENTS.map((g) => (
+                      <BgSwatch
+                        key={g.id}
+                        selected={form.bgGradient === g.id}
+                        onClick={() =>
+                          setForm({ ...form, bgGradient: g.id, bgType: "gradient" })
+                        }
+                        title={g.es}
+                        style={{ backgroundImage: g.css }}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    {POPUP_BG_GRADIENTS.find((g) => g.id === form.bgGradient)?.es ??
+                      "Elige un degradado — todos garantizan texto claro legible"}
+                  </p>
+                </div>
+              )}
+
+              {form.bgType === "image" && (
+                <div className="space-y-2 pt-1">
+                  <FileUpload
+                    value={form.bgImageUrl}
+                    onChange={(base64) =>
+                      setForm({ ...form, bgImageUrl: base64 })
+                    }
+                    accept="image/*"
+                    maxSize={5}
+                    label="Subir imagen de fondo"
+                    hint="Se pinta recortando desde el centro (cover) — no se deforma"
+                    aspectRatio="tall"
+                  />
+                  <div className="space-y-1">
+                    <Label className="text-xs">
+                      Capa de oscurecimiento (para que el texto se lea bien)
+                    </Label>
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="range"
+                        min={POPUP_BG_OVERLAY_MIN}
+                        max={POPUP_BG_OVERLAY_MAX}
+                        step={5}
+                        value={form.bgOverlay}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            bgOverlay: Number(e.target.value),
+                          })
+                        }
+                        aria-label="Porcentaje de oscurecimiento del fondo"
+                        className="h-2 w-full cursor-pointer accent-red-500"
+                      />
+                      <span className="w-16 text-right text-xs font-semibold text-gray-600">
+                        {form.bgOverlay}% oscuro
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Vista previa en vivo con los valores actuales */}
+              <div className="pt-1">
+                <Label className="text-xs text-gray-500">Vista previa</Label>
+                <div className="mt-1.5">
+                  <PopupBgPreview form={form} />
+                </div>
+              </div>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4">

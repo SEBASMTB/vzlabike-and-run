@@ -180,6 +180,89 @@ check("pop-up eliminado fuera del listado admin", pid not in ids)
 st, hd, body = req("GET", "/api/admin/popups")
 check("listado admin SIN cookie → 401 (protegido)", st == 401, str(st))
 
+# ── 2b. FONDO CONFIGURABLE del cuadro del pop-up (nuevo) ──
+print("\n[2b] Fondo configurable del pop-up (color / degradado / imagen, validado)")
+# Degradado por PRESET (jamás CSS libre)
+st, hd, body = req(
+    "POST", "/api/admin/popups",
+    {"title": "E2E FONDO GRADIENT", "message": "fondo", "bgType": "gradient",
+     "bgGradient": "navidad", "active": True, "audience": "all"},
+    cookie=admin_cookie,
+)
+check("POST pop-up con fondo degradado navidad → 201", st == 201, str(st))
+pgrad = json.loads(body).get("popup", {})
+pid_g = pgrad.get("id", "")
+check("bgType=gradient persistido", pgrad.get("bgType") == "gradient", str(pgrad.get("bgType")))
+check("bgGradient=navidad persistido", pgrad.get("bgGradient") == "navidad", str(pgrad.get("bgGradient")))
+# El API público expone los campos de fondo del pop-up servido
+# (verificado AHORA, antes de crear más pop-ups: /active sirve solo los 3 más recientes)
+st, hd, body = req("GET", "/api/popups/active")
+act = json.loads(body).get("popups", [])
+served = next((p for p in act if p.get("id") == pid_g), None)
+check("pop-up con degradado servido al público", served is not None)
+if served:
+    check("API público expone bgType/bgGradient", served.get("bgType") == "gradient" and served.get("bgGradient") == "navidad", str(served.get("bgType")))
+# Imagen de fondo con overlay fuera de rango → normalizado a 25–85
+TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+st, hd, body = req(
+    "POST", "/api/admin/popups",
+    {"title": "E2E FONDO IMAGEN", "message": "fondo", "bgType": "image",
+     "bgImageUrl": TINY_PNG, "bgOverlay": 999, "active": True, "audience": "all"},
+    cookie=admin_cookie,
+)
+check("POST pop-up con fondo imagen → 201", st == 201, str(st))
+pimg = json.loads(body).get("popup", {})
+pid_i = pimg.get("id", "")
+check("bgType=image persistido", pimg.get("bgType") == "image", str(pimg.get("bgType")))
+check("bgImageUrl persistido (data URI)", (pimg.get("bgImageUrl") or "").startswith("data:image/"))
+check("bgOverlay 999 → normalizado a 85 (tope)", pimg.get("bgOverlay") == 85, str(pimg.get("bgOverlay")))
+# Color plano válido
+st, hd, body = req(
+    "POST", "/api/admin/popups",
+    {"title": "E2E FONDO COLOR", "message": "fondo", "bgType": "color",
+     "bgColor": "#0F3460", "active": True, "audience": "all"},
+    cookie=admin_cookie,
+)
+check("POST pop-up con fondo color → 201", st == 201, str(st))
+pcol = json.loads(body).get("popup", {})
+pid_c = pcol.get("id", "")
+check("bgType=color persistido", pcol.get("bgType") == "color", str(pcol.get("bgType")))
+check("bgColor #0F3460 persistido", pcol.get("bgColor") == "#0F3460", str(pcol.get("bgColor")))
+# Valores MALICIOSOS/inválidos → normalizados a seguro (nada de CSS/JS libre)
+st, hd, body = req(
+    "POST", "/api/admin/popups",
+    {"title": "E2E FONDO INVALIDO", "message": "fondo", "bgType": "weird",
+     "bgColor": "javascript:alert(1)", "bgGradient": "<script>",
+     "bgImageUrl": "javascript:alert(1)", "bgOverlay": -50,
+     "active": True, "audience": "all"},
+    cookie=admin_cookie,
+)
+check("POST pop-up con fondo inválido → 201 (normalizado, no rechazado)", st == 201, str(st))
+pinv = json.loads(body).get("popup", {})
+pid_x = pinv.get("id", "")
+check("bgType inválido → none", pinv.get("bgType") == "none", str(pinv.get("bgType")))
+check("bgColor javascript: → vacío", pinv.get("bgColor") == "", str(pinv.get("bgColor")))
+check("bgGradient <script> → vacío", pinv.get("bgGradient") == "", str(pinv.get("bgGradient")))
+check("bgImageUrl javascript: → vacío", pinv.get("bgImageUrl") == "", str(pinv.get("bgImageUrl")))
+check("bgOverlay -50 → 25 (piso de legibilidad)", pinv.get("bgOverlay") == 25, str(pinv.get("bgOverlay")))
+# PUT cambia el fondo (degradado → color)
+st, hd, body = req(
+    "PUT", f"/api/admin/popups/{pid_g}",
+    {"title": "E2E FONDO GRADIENT", "message": "fondo", "active": True,
+     "audience": "all", "bgType": "color", "bgColor": "#DC2626"},
+    cookie=admin_cookie,
+)
+pup = json.loads(body).get("popup", {})
+check("PUT cambia fondo a color → 200", st == 200 and pup.get("bgType") == "color", str(st))
+check("PUT limpia bgGradient al cambiar tipo", pup.get("bgGradient") == "", str(pup.get("bgGradient")))
+# Limpieza de los 4 pop-ups E2E
+deleted = 0
+for pidx in (pid_g, pid_i, pid_c, pid_x):
+    st, hd, body = req("DELETE", f"/api/admin/popups/{pidx}", cookie=admin_cookie)
+    if st == 200:
+        deleted += 1
+check("limpieza: 4 pop-ups de fondo eliminados", deleted == 4, f"{deleted}/4")
+
 # ── 3-8. Importación masiva ──
 print("\n[3] Sembrar evento E2E + inscripción MANUAL preexistente (dorsal 7)")
 EV_ID = "e2e-import-evento-id-001"

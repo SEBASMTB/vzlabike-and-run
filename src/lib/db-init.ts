@@ -180,7 +180,13 @@ CREATE TABLE IF NOT EXISTS "Popup" (
     "audience" TEXT NOT NULL DEFAULT 'all',
     "active" BOOLEAN NOT NULL DEFAULT 0,
     "startAt" DATETIME,
-    "endAt" DATETIME
+    "endAt" DATETIME,
+    -- Fondo configurable del cuadro (preset/imagen/color — jamás CSS libre)
+    "bgType" TEXT NOT NULL DEFAULT 'none',
+    "bgColor" TEXT NOT NULL DEFAULT '',
+    "bgGradient" TEXT NOT NULL DEFAULT '',
+    "bgImageUrl" TEXT NOT NULL DEFAULT '',
+    "bgOverlay" INTEGER NOT NULL DEFAULT 50
 );
 
 -- Lotes de importación masiva (Excel/CSV) de inscripciones por evento con
@@ -500,6 +506,13 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     active: 'BOOLEAN NOT NULL DEFAULT 0',
     startAt: 'DATETIME',
     endAt: 'DATETIME',
+    // Fondo configurable del cuadro (tarjeta) del pop-up. Con DEFAULT para
+    // que ALTER TABLE pueda añadirlas a bases de datos antiguas.
+    bgType: "TEXT NOT NULL DEFAULT 'none'",
+    bgColor: "TEXT NOT NULL DEFAULT ''",
+    bgGradient: "TEXT NOT NULL DEFAULT ''",
+    bgImageUrl: "TEXT NOT NULL DEFAULT ''",
+    bgOverlay: 'INTEGER NOT NULL DEFAULT 50',
   },
   // Lotes de importación masiva (Excel/CSV) por evento
   ImportBatch: {
@@ -771,6 +784,10 @@ export async function ensureDbInitialized(): Promise<void> {
               active: true,
               startAt: new Date("2026-12-15T00:00:00.000Z"),
               endAt: new Date("2027-01-07T03:59:59.000Z"), // 6 ene 23:59 (Venezuela)
+              // Fondo navideño preconfigurado (preset de popup-bg.ts) —
+              // el organizador lo cambia desde el panel si quiere otro.
+              bgType: "gradient",
+              bgGradient: "navidad",
             },
           });
           console.log("[db-init] Pop-up navideño de bienvenida creado.");

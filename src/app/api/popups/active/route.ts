@@ -42,6 +42,12 @@ export async function GET() {
         secondaryUrl: true,
         audience: true,
         updatedAt: true,
+        // Fondo configurable del cuadro (validado/normalizado al guardar)
+        bgType: true,
+        bgColor: true,
+        bgGradient: true,
+        bgImageUrl: true,
+        bgOverlay: true,
       },
     });
 

@@ -4,6 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
+import {
+  clampPopupBgOverlay,
+  cssUrl,
+  isLightColor,
+  isPopupBgType,
+  popupGradientCss,
+  type PopupBgType,
+} from "@/lib/popup-bg";
 
 /**
  * SitePopup — pop-ups del sitio gestionados desde el panel admin
@@ -35,6 +43,13 @@ interface ActivePopup {
   secondaryUrl: string;
   audience: string;
   updatedAt: string;
+  // Fondo configurable del cuadro (validado/normalizado al guardar en el
+  // panel: tipo permitido, color hex, preset conocido, overlay 25–85)
+  bgType?: string;
+  bgColor?: string;
+  bgGradient?: string;
+  bgImageUrl?: string;
+  bgOverlay?: number;
 }
 
 const STORAGE_PREFIX = "vbr-popup-closed-";
@@ -169,6 +184,37 @@ export function SitePopup() {
     }
   })();
 
+  // ── Fondo configurable del cuadro ─────────────────────────────────────
+  // Todo llega ya validado del API; aquí solo se degrada a "none" si algún
+  // valor no cuadra (defensa extra en el cliente). La imagen se pinta con
+  // cover centrada (NUNCA se estira) y con capa de oscurecimiento 25–85 %
+  // para que el texto y los botones se lean siempre bien en móvil y PC.
+  const bgTypeRaw: PopupBgType = isPopupBgType(popup.bgType) ? popup.bgType : "none";
+  const gradientCss =
+    bgTypeRaw === "gradient" ? popupGradientCss(popup.bgGradient || "") : "";
+  const bgImageOk =
+    !!popup.bgImageUrl &&
+    (popup.bgImageUrl.startsWith("data:image/") ||
+      /^https?:\/\//i.test(popup.bgImageUrl));
+  const effectiveBg: PopupBgType =
+    bgTypeRaw === "image"
+      ? bgImageOk
+        ? "image"
+        : "none"
+      : bgTypeRaw === "gradient"
+      ? gradientCss
+        ? "gradient"
+        : "none"
+      : bgTypeRaw;
+  // Texto claro sobre degradados (son oscuros por diseño) e imágenes (la
+  // capa de oscurecimiento lo garantiza); sobre color plano lo decide la
+  // luminancia del color elegido.
+  const lightText =
+    effectiveBg === "image" ||
+    effectiveBg === "gradient" ||
+    (effectiveBg === "color" && !isLightColor(popup.bgColor || ""));
+  const overlayOpacity = clampPopupBgOverlay(popup.bgOverlay) / 100;
+
   return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center p-4"
@@ -184,6 +230,40 @@ export function SitePopup() {
         className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Fondo configurable del cuadro (capas absolutas bajo el contenido).
+            Imagen: bg-cover bg-center — se recorta desde el centro, jamás se
+            deforma; + capa negra ajustable (25–85 %) para contraste. */}
+        {effectiveBg === "image" && (
+          <>
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-cover bg-center"
+              style={{ backgroundImage: cssUrl(popup.bgImageUrl || "") }}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-black"
+              style={{ opacity: overlayOpacity }}
+            />
+          </>
+        )}
+        {effectiveBg === "gradient" && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{ backgroundImage: gradientCss }}
+          />
+        )}
+        {effectiveBg === "color" && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{ backgroundColor: popup.bgColor }}
+          />
+        )}
+
+        {/* Contenido SIEMPRE por encima del fondo configurable */}
+        <div className="relative">
         {/* Barra superior de marca (navideña en temporada) */}
         <div
           className={`h-1.5 w-full ${
@@ -227,11 +307,19 @@ export function SitePopup() {
         )}
 
         <div className="px-6 pb-6 pt-4 text-center">
-          <h2 className="text-xl font-extrabold text-[#1A1A2E] leading-snug">
+          <h2
+            className={`text-xl font-extrabold leading-snug ${
+              lightText ? "text-white" : "text-[#1A1A2E]"
+            }`}
+          >
             {popup.title}
           </h2>
           {popup.message && (
-            <p className="mt-2 text-sm text-gray-600 leading-relaxed whitespace-pre-line">
+            <p
+              className={`mt-2 text-sm leading-relaxed whitespace-pre-line ${
+                lightText ? "text-white/85" : "text-gray-600"
+              }`}
+            >
               {popup.message}
             </p>
           )}
@@ -256,11 +344,16 @@ export function SitePopup() {
             <button
               type="button"
               onClick={close}
-              className="text-xs text-gray-400 hover:text-gray-600 underline underline-offset-2 mt-1"
+              className={`text-xs underline underline-offset-2 mt-1 transition-colors ${
+                lightText
+                  ? "text-white/70 hover:text-white"
+                  : "text-gray-400 hover:text-gray-600"
+              }`}
             >
               {t("popup.seguirNavegando")}
             </button>
           </div>
+        </div>
         </div>
       </div>
     </div>,
