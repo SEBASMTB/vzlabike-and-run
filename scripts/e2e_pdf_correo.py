@@ -16,10 +16,10 @@ Verifica contra el servidor de producción real (next start):
    reglamentoPdfUrlFor) responden 200 PDF.
 4. Limpieza total (evento de prueba + inscripción de prueba, cascada).
 """
-import base64, hashlib, hmac, json, sqlite3, subprocess, sys, time, urllib.request, urllib.parse
+import base64, hashlib, hmac, json, os, sqlite3, subprocess, sys, time, urllib.request, urllib.parse
 
 DB = "db/custom.db"
-BASE = "http://localhost:3000"
+BASE = os.environ.get("E2E_BASE", "http://localhost:3000")
 SECRET = "vzlabike-admin-secret-key"  # fallback local (.env solo tiene DATABASE_URL)
 
 failures = []
@@ -119,7 +119,9 @@ for needle in [
     "Apertura de inscripciones:",
     "Cierre de inscripciones:",
     "hora de Venezuela",
-    "REGLAMENTO OFICIAL - RUNNING",
+    "REGLAMENTO GENERAL DE COMPETENCIA - RUNNING",
+    "ARTÍCULO 1",
+    "ARTÍCULO 12",
     "E2E MEDIA MARATON DE PRUEBA",
     "CLÁUSULAS PROPIAS DEL ORGANIZADOR",
     "Articulo 1: cada corredor firma",

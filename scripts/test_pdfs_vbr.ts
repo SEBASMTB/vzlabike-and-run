@@ -124,7 +124,35 @@ const regMembrete = await buildDocumentPdf({
 });
 check("reglamento sin imágenes se genera válido (≥1 página)", (await pageCount(regNormal)) >= 1);
 check("reglamento con membrete: imágenes embebidas (más pesado)", regMembrete.length > regNormal.length + 30000, `${regMembrete.length} vs ${regNormal.length}`);
-check("reglamento: ficha normativa intacta", reglamentoText.includes("REGLAMENTO OFICIAL"));
+check("reglamento: título REGLAMENTO GENERAL DE COMPETENCIA", reglamentoText.includes("REGLAMENTO GENERAL DE COMPETENCIA"));
+
+// ── 3b. Reglamento General de Competencia: ARTÍCULOS 1 AL 12 ÍNTEGROS ──
+const ARTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+for (const n of ARTS) {
+  check(`reglamento: ARTÍCULO ${n} presente`, reglamentoText.includes(`ARTÍCULO ${n} —`));
+}
+check("reglamento: exactamente 12 encabezados de artículo", (reglamentoText.match(/ARTÍCULO \d+ —/g) || []).length === 12);
+for (const [art, needle] of [
+  ["2", "World Athletics, la Federación Venezolana de Atletismo (FVA)"],
+  ["3", "FICHA TÉCNICA OFICIAL"],
+  ["4", "ventana de inscripciones publicada"],
+  ["5", "NO son reembolsables bajo ninguna circunstancia"],
+  ["6", "PERSONALES E INTRANSFERIBLES"],
+  ["7", "AMARRADO CON LAS TRENZAS, SIN DOBLAR y SIN PERFORAR"],
+  ["8", "registro fotográfico y audiovisual"],
+  ["9", "CERO TOLERANCIA contra el fraude"],
+  ["10", "quien cruzó, cruzó"],
+  ["11", "VETO DE POR VIDA"],
+  ["12", "ceremonia de premiación"],
+] as const) {
+  check(`reglamento: Artículo ${art} — cláusula íntegra presente`, reglamentoText.includes(needle));
+}
+check("reglamento: garantía del chip 50 $ (running)", reglamentoText.includes("DEPÓSITO DE 50 $"));
+check("reglamento EN: 12 artículos (screen)", (generateReglamentoDocument(EVENT, "en").match(/ARTICLE \d+ —/g) || []).length === 12);
+const regCiclismo = generateReglamentoDocument({ ...EVENT, sportType: "cycling" }, "es");
+check("reglamento CICLISMO: base normativa UCI/FVC", regCiclismo.includes("Unión Ciclista Internacional (UCI)"));
+check("reglamento CICLISMO: garantía del chip retornable", regCiclismo.includes("RETORNABLE") && regCiclismo.includes("CÉDULA DE IDENTIDAD"));
+check("reglamento CICLISMO: 12 artículos", (regCiclismo.match(/ARTÍCULO \d+ —/g) || []).length === 12);
 
 // ── 4. resolveImageSource: data URI + formatos raros → null (no rompe) ──
 const png1px =

@@ -1,12 +1,29 @@
 /**
  * ============================================================
- * Reglamento automático por DISCIPLINA (Running vs. Ciclismo).
+ * REGLAMENTO GENERAL DE COMPETENCIA — Venezuela Bike and Run.
  *
  * Cada evento genera SIEMPRE su reglamento automáticamente según
  * su `sportType` (running → RUNNING/ATLETISMO, cycling → CICLISMO/
- * DMTB), con las cláusulas oficiales de Venezuela Bike and Run.
- * El texto libre del organizador (event.rules) se AÑADE al final
+ * DMTB), organizado ARTÍCULO POR ARTÍCULO (Artículo 1 al Artículo 12)
+ * con las cláusulas oficiales de Venezuela Bike and Run — íntegras,
+ * sin recortes ni resúmenes. El texto libre del organizador
+ * (event.rules) se AÑADE al final como cláusulas complementarias
  * — jamás reemplaza la base normativa.
+ *
+ * Estructura (12 artículos):
+ *  1  Objeto y aceptación del reglamento
+ *  2  Base normativa (World Athletics/FVA o UCI/FVC)
+ *  3  Ficha técnica oficial del evento (distancias, categorías,
+ *     cupos, horarios, tiempos límite y ventana de inscripciones)
+ *  4  De las inscripciones (canales, cupos, datos veraces, pago)
+ *  5  No reembolso
+ *  6  No transferibilidad y control de suplantación
+ *  7  Cronometraje, chip y su colocación correcta
+ *  8  Prohibido transferir el chip para marcar tiempo
+ *  9  Cero tolerancia, informe a la federación y carácter definitivo
+ *  10 Reingreso por meta para buscar a otro corredor
+ *  11 Doble retiro de medalla, refrigerio o insumos
+ *  12 Premiaciones, resultados y facultades de la Organización
  *
  * Base normativa:
  * - Running: World Athletics, Federación Venezolana de Atletismo
@@ -35,6 +52,9 @@ export interface ReglamentoSection {
   paragraphs: string[];
 }
 
+/** Número total de artículos del Reglamento General de Competencia */
+export const REGLAMENTO_TOTAL_ARTICULOS = 12;
+
 /** Disciplina del evento a partir de su sportType */
 export function disciplinaOf(sportType: string | null | undefined): Disciplina {
   return String(sportType || "").toLowerCase() === "cycling"
@@ -42,7 +62,14 @@ export function disciplinaOf(sportType: string | null | undefined): Disciplina {
     : "RUNNING";
 }
 
-/** Secciones del reglamento según la disciplina (ES por defecto, EN opcional) */
+/** Encabezado numerado de artículo ("ARTÍCULO 3 — FICHA TÉCNICA…") */
+function articulo(n: number, titulo: string, en: boolean): string {
+  return en ? `ARTICLE ${n} — ${titulo}` : `ARTÍCULO ${n} — ${titulo}`;
+}
+
+/** Secciones del Reglamento General de Competencia según la disciplina
+ *  (12 artículos completos, ES por defecto, EN opcional). Cada cláusula
+ *  oficial histórica se conserva VERBATIM dentro de su artículo. */
 export function reglamentoSections(
   disciplina: Disciplina,
   lang: ReglamentoLang = "es"
@@ -96,15 +123,93 @@ export function reglamentoSections(
           ],
         };
 
+  // Cláusula de colocación correcta del chip (misma guía oficial que llega
+  // en el correo de aprobación: vertical sobre el empeine, trenzas, sin
+  // doblar ni perforar) — se añade DENTRO del artículo de cronometraje.
+  const chipColocacion = en
+    ? `The chip must be placed CORRECTLY to record your time: VERTICALLY on the shoe instep, TIED WITH THE BRAIDS, NOT FOLDED and NOT PUNCTURED. A folded, punctured, horizontal chip or one placed on any other part of the body or shoe may NOT record the time: incorrect chip placement is the participant's sole responsibility and gives no right to claim times or results.`
+    : `El chip debe colocarse CORRECTAMENTE para registrar el tiempo: en VERTICAL sobre el empeine del zapato, AMARRADO CON LAS TRENZAS, SIN DOBLAR y SIN PERFORAR. Un chip doblado, perforado, horizontal o colocado en otra parte del cuerpo o del zapato puede NO registrar el tiempo: la incorrecta colocación del chip es responsabilidad exclusiva del participante y no da derecho a reclamo de tiempos ni resultados.`;
+
   return [
     {
-      heading: en ? "GOVERNING RULES" : "BASE NORMATIVA",
+      heading: articulo(1, "OBJETO Y ACEPTACIÓN DEL REGLAMENTO", en),
+      paragraphs: [
+        en
+          ? `This GENERAL COMPETITION REGULATIONS governs all events organized, timed and administered by Venezuela Bike and Run and establishes the mandatory sporting, disciplinary and administrative rules for each event, together with its official event sheet. Registration for any event —in any of its modalities and channels— implies full knowledge and acceptance of these regulations, its event sheet and the event's own clauses; claiming ignorance shall be no defense.`
+          : `El presente REGLAMENTO GENERAL DE COMPETENCIA regula todos los eventos organizados, cronometrados y administrados por Venezuela Bike and Run, y establece las normas deportivas, disciplinarias y administrativas obligatorias para cada evento, junto con su ficha técnica oficial. La inscripción en cualquier evento —en cualquiera de sus modalidades y canales— implica conocer y aceptar íntegramente este reglamento, su ficha técnica y las cláusulas propias del evento; alegar desconocimiento no exime de su cumplimiento.`,
+      ],
+    },
+    {
+      heading: articulo(2, "BASE NORMATIVA", en),
       paragraphs: [baseNormativa],
     },
     {
-      heading: en
-        ? "ZERO TOLERANCE, FEDERATION REPORT AND FINAL DECISIONS"
-        : "CERO TOLERANCIA, INFORME A LA FEDERACIÓN Y CARÁCTER DEFINITIVO",
+      heading: articulo(3, "FICHA TÉCNICA OFICIAL DEL EVENTO", en),
+      paragraphs: [
+        en
+          ? `Each event is governed by its OFFICIAL EVENT SHEET, an integral and inseparable part of these regulations, automatically generated from the event's real data: name, date, venue and organizer; distances and modalities with their quotas; age, gender, team (dupla) and disability categories; the official event schedule (start and course-closure / time-limit hours per modality) and the registration window (opening and closing, Venezuela time). The event sheet data are the official data of the event and prevail over any promotional material or third-party publication.`
+          : `Cada evento se rige por su FICHA TÉCNICA OFICIAL, parte integral e inseparable de este reglamento, generada automáticamente con los datos reales del evento: nombre, fecha, lugar y organizador; distancias y modalidades con sus cupos; categorías por edad, género, dupla y discapacidad; cronograma oficial del evento (horas de salida y de cierre de meta / tiempos límite por modalidad) y ventana de inscripciones (apertura y cierre en hora de Venezuela). Los datos de la ficha técnica son los datos oficiales del evento y prevalecen sobre cualquier material promocional o publicación de terceros.`,
+      ],
+    },
+    {
+      heading: articulo(4, "DE LAS INSCRIPCIONES", en),
+      paragraphs: [
+        en
+          ? `Registrations are made exclusively through the official platform channels, within the registration window published in the event sheet. Each registration is subject to the quota of the selected modality or distance; when the quota is exhausted, the modality closes. The participant is responsible for the accuracy and truthfulness of their data (full name, ID card or passport, date of birth and emergency contact), which is the basis of the assigned category and bib number. A registration is confirmed only when its associated payment has been verified and approved by the Organization; the enabled payment methods are those the organizer defines for each event.`
+          : `Las inscripciones se realizan exclusivamente por los canales oficiales de la plataforma, dentro de la ventana de inscripciones publicada en la ficha técnica del evento. Cada inscripción está sujeta al cupo de la modalidad o distancia seleccionada; agotado el cupo, la modalidad se cierra. El participante responde por la exactitud y veracidad de sus datos (nombre completo, cédula o pasaporte, fecha de nacimiento y contacto de emergencia), que son la base de la categoría y del dorsal asignado. Una inscripción queda confirmada únicamente cuando el pago asociado ha sido verificado y aprobado por la Organización; los métodos de pago habilitados son los que el organizador define para cada evento.`,
+      ],
+    },
+    {
+      heading: articulo(5, "NO REEMBOLSO", en),
+      paragraphs: [
+        en
+          ? `Registrations are NON-REFUNDABLE under any circumstances, EXCEPT for natural causes or force majeure determined by the Organization (suspension, cancellation or rescheduling of the event due to force majeure). An approved payment is final and does not admit refunds for changed plans, absence on event day or any other cause not attributable to the Organization.`
+          : `Las inscripciones NO son reembolsables bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor dispuestas por la Organización (suspensión, cancelación o reprogramación del evento por razones de fuerza mayor). El pago aprobado es definitivo y no admite devolución por cambio de planes, ausencia el día del evento o cualquier otra causa no atribuible a la Organización.`,
+      ],
+    },
+    {
+      heading: articulo(6, "NO TRANSFERIBILIDAD Y CONTROL DE SUPLANTACIÓN", en),
+      paragraphs: [
+        en
+          ? `The race number (bib) and the chip are PERSONAL AND NON-TRANSFERABLE. Transferring the number or already-picked-up material WITHOUT notifying and WITHOUT prior authorization from the Organization alters the standings and the awards, and may constitute fraud or identity impersonation. The registered participant is responsible for the accuracy of their data; participating with someone else's registration equals impersonation.`
+          : `El número de corredor (dorsal) y el chip son PERSONALES E INTRANSFERIBLES. Ceder el número o el material ya retirado SIN notificar y SIN contar con autorización previa de la Organización altera las clasificaciones y las premiaciones, y puede constituir fraude o suplantación de identidad. El participante inscrito responde por la exactitud de sus datos; participar con la inscripción de otra persona equivale a suplantación.`,
+      ],
+    },
+    {
+      heading: articulo(
+        7,
+        en
+          ? `TIMING, CHIP AND CORRECT PLACEMENT${esCiclismo ? " (CYCLING/DMTB)" : " (RUNNING)"}`
+          : `CRONOMETRAJE, CHIP Y SU COLOCACIÓN CORRECTA${esCiclismo ? " (CICLISMO/DMTB)" : " (RUNNING)"}`,
+        en
+      ),
+      paragraphs: [
+        ...chipClause.paragraphs,
+        chipColocacion,
+      ],
+    },
+    {
+      heading: articulo(
+        8,
+        en
+          ? "TRANSFERRING THE CHIP TO RECORD TIMES IS PROHIBITED"
+          : "PROHIBIDO TRANSFERIR EL CHIP PARA MARCAR TIEMPO",
+        en
+      ),
+      paragraphs: [
+        en
+          ? `It is PROHIBITED to hand the chip to another runner to record or complete race time. The entire event is backed by photographic and audiovisual registration (finish-line photos, timed video, checkpoints) capable of detecting such practices. The sanction is immediate DISQUALIFICATION and, where the conduct constitutes criminal offenses —such as fraud or extortion—, the Organization will initiate the applicable LEGAL ACTIONS.`
+          : `Está PROHIBIDO ceder el chip a otro corredor para marcar o completar tiempo de la prueba. Todo el evento cuenta con respaldo de registro fotográfico y audiovisual (fotos de meta, video cronometrado, checkpoints) que permite detectar estas prácticas. La sanción es la DESCALIFICACIÓN inmediata y, cuando la conducta configure ilícitos penales —como estafa o extorsión—, la Organización iniciará las ACCIONES LEGALES aplicables.`,
+      ],
+    },
+    {
+      heading: articulo(
+        9,
+        en
+          ? "ZERO TOLERANCE, FEDERATION REPORT AND FINAL DECISIONS"
+          : "CERO TOLERANCIA, INFORME A LA FEDERACIÓN Y CARÁCTER DEFINITIVO",
+        en
+      ),
       paragraphs: [
         en
           ? `The Organization applies ZERO TOLERANCE against fraud, impersonation, shortcutting, aggression, sabotage and any unsportsmanlike conduct against participants, organizers, volunteers or spectators.`
@@ -113,37 +218,13 @@ export function reglamentoSections(
       ],
     },
     {
-      heading: en ? "NO REFUNDS" : "NO REEMBOLSO",
-      paragraphs: [
+      heading: articulo(
+        10,
         en
-          ? `Registrations are NON-REFUNDABLE under any circumstances, EXCEPT for natural causes or force majeure determined by the Organization (suspension, cancellation or rescheduling of the event due to force majeure). An approved payment is final and does not admit refunds for changed plans, absence on event day or any other cause not attributable to the Organization.`
-          : `Las inscripciones NO son reembolsables bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor dispuestas por la Organización (suspensión, cancelación o reprogramación del evento por razones de fuerza mayor). El pago aprobado es definitivo y no admite devolución por cambio de planes, ausencia el día del evento o cualquier otra causa no atribuible a la Organización.`,
-      ],
-    },
-    {
-      heading: en
-        ? "NO TRANSFERS AND ANTI-IMPERSONATION CONTROL"
-        : "NO TRANSFERIBILIDAD Y CONTROL DE SUPLANTACIÓN",
-      paragraphs: [
+          ? "RE-ENTERING THE FINISH LINE TO LOOK FOR ANOTHER RUNNER"
+          : "REINGRESO POR META PARA BUSCAR A OTRO CORREDOR",
         en
-          ? `The race number (bib) and the chip are PERSONAL AND NON-TRANSFERABLE. Transferring the number or already-picked-up material WITHOUT notifying and WITHOUT prior authorization from the Organization alters the standings and the awards, and may constitute fraud or identity impersonation. The registered participant is responsible for the accuracy of their data; participating with someone else's registration equals impersonation.`
-          : `El número de corredor (dorsal) y el chip son PERSONALES E INTRANSFERIBLES. Ceder el número o el material ya retirado SIN notificar y SIN contar con autorización previa de la Organización altera las clasificaciones y las premiaciones, y puede constituir fraude o suplantación de identidad. El participante inscrito responde por la exactitud de sus datos; participar con la inscripción de otra persona equivale a suplantación.`,
-      ],
-    },
-    {
-      heading: en
-        ? "TRANSFERRING THE CHIP TO RECORD TIMES IS PROHIBITED"
-        : "PROHIBIDO TRANSFERIR EL CHIP PARA MARCAR TIEMPO",
-      paragraphs: [
-        en
-          ? `It is PROHIBITED to hand the chip to another runner to record or complete race time. The entire event is backed by photographic and audiovisual registration (finish-line photos, timed video, checkpoints) capable of detecting such practices. The sanction is immediate DISQUALIFICATION and, where the conduct constitutes criminal offenses — such as fraud or extortion — the Organization will initiate the applicable LEGAL ACTIONS.`
-          : `Está PROHIBIDO ceder el chip a otro corredor para marcar o completar tiempo de la prueba. Todo el evento cuenta con respaldo de registro fotográfico y audiovisual (fotos de meta, video cronometrado, checkpoints) que permite detectar estas prácticas. La sanción es la DESCALIFICACIÓN inmediata y, cuando la conducta configure ilícitos penales —como estafa o extorsión—, la Organización iniciará las ACCIONES LEGALES aplicables.`,
-      ],
-    },
-    {
-      heading: en
-        ? "RE-ENTERING THE FINISH LINE TO LOOK FOR ANOTHER RUNNER"
-        : "REINGRESO POR META PARA BUSCAR A OTRO CORREDOR",
+      ),
       paragraphs: [
         en
           ? `A runner who CROSSES THE FINISH LINE and re-enters through the same finish to look for, accompany or escort another runner will be AUTOMATICALLY DISQUALIFIED, even if they are within award positions. The finish line is a closing line: once you cross, you cross.`
@@ -151,27 +232,46 @@ export function reglamentoSections(
       ],
     },
     {
-      heading: en
-        ? "DOUBLE PICKUP OF MEDAL, REFRESHMENTS OR SUPPLIES"
-        : "DOBLE RETIRO DE MEDALLA, REFRIGERIO O INSUMOS",
+      heading: articulo(
+        11,
+        en
+          ? "DOUBLE PICKUP OF MEDAL, REFRESHMENTS OR SUPPLIES"
+          : "DOBLE RETIRO DE MEDALLA, REFRIGERIO O INSUMOS",
+        en
+      ),
       paragraphs: [
         en
           ? `Anyone who picks up a medal, refreshments or any supplies from the distribution, HANDS THEM OUTSIDE to another person and RE-ENTERS (or does another lap) to claim again commits fraud against the Organization and the other participants. The sanction is a LIFETIME BAN from all Venezuela Bike and Run events.`
           : `Quien RETIRE medalla, refrigerio o cualquier insumo de la entrega, lo ENTREGUE AFUERA a otra persona y REINGRESE (o dé otra vuelta) para reclamar de nuevo, incurre en fraude contra la Organización y los demás participantes. La sanción es el VETO DE POR VIDA a todos los eventos de Venezuela Bike and Run.`,
       ],
     },
-    chipClause,
+    {
+      heading: articulo(
+        12,
+        en
+          ? "AWARDS, RESULTS AND ORGANIZATION POWERS"
+          : "PREMIACIONES, RESULTADOS Y FACULTADES DE LA ORGANIZACIÓN",
+        en
+      ),
+      paragraphs: [
+        en
+          ? `Awards (premiaciones) are presented according to the official categories defined in the event sheet, after the provisional results are published; the awards ceremony takes place at the time indicated in the official event schedule. Official times are those recorded by the electronic timing system; any claim about results must be filed with the Organizer within the deadline it establishes. The Organization keeps the power to modify the course, the schedules or any operational aspect of the event for safety or force majeure reasons, announcing it through its official channels; such modifications do not generate refunds (Article 5 — NO REFUNDS). Cases not covered by these regulations will be resolved in a FINAL manner by the Organization.`
+          : `Las premiaciones se realizan según las categorías oficiales definidas en la ficha técnica del evento, previa publicación de los resultados provisionales; la ceremonia de premiación se celebra a la hora indicada en el cronograma oficial del evento. Los tiempos oficiales son los registrados por el sistema electrónico de cronometraje; cualquier reclamo sobre resultados debe presentarse ante el Organizador dentro del plazo que este establezca. La Organización conserva la facultad de modificar el recorrido, los horarios o cualquier aspecto operativo del evento por razones de seguridad o fuerza mayor, informándolo por sus canales oficiales; dichas modificaciones no generan reembolso (Artículo 5 — NO REEMBOLSO). Los casos no previstos en este reglamento serán resueltos de manera DEFINITIVA por la Organización.`,
+      ],
+    },
   ];
 }
 
-/** Documento completo del reglamento del evento (texto plano; es por defecto, en opcional)
+/** Documento completo del Reglamento General de Competencia del evento
+ *  (texto plano; es por defecto, en opcional)
  *
- * `fichaText` (OPCIONAL): bloque «FICHA TÉCNICA DEL EVENTO» (distancias, categorías,
- * cronograma y ventana de inscripciones generados de la BD real — ver
- * src/lib/event-ficha.ts) que se inserta tras el encabezado, ANTES de las secciones
- * normativas. Los llamadores existentes (página pública) no lo pasan y no cambian en
- * nada; el endpoint del PDF del reglamento es el único que lo compone, y el PDF se
- * genera SIEMPRE en español — por eso la ficha solo entra en la rama es.
+ * `fichaText` (OPCIONAL): bloque «FICHA TÉCNICA DEL EVENTO» (distancias,
+ * categorías, cronograma y ventana de inscripciones generados de la BD real
+ * — ver src/lib/event-ficha.ts) que se inserta tras el encabezado, ANTES de
+ * los artículos. Los llamadores existentes (página pública) no lo pasan y no
+ * cambian en nada; el endpoint del PDF del reglamento es el único que lo
+ * compone, y el PDF se genera SIEMPRE en español — por eso la ficha solo
+ * entra en la rama es.
  */
 export function generateReglamentoDocument(
   event: ReglamentoInput,
@@ -205,11 +305,11 @@ export function generateReglamentoDocument(
     : "";
 
   const header = en
-    ? `OFFICIAL REGULATIONS — ${disciplina === "CICLISMO" ? "CYCLING" : "RUNNING"}
+    ? `GENERAL COMPETITION REGULATIONS — ${disciplina === "CICLISMO" ? "CYCLING" : "RUNNING"}
 Event: ${title}
 Date: ${date}${lugar}
 Organizer: ${org}`
-    : `REGLAMENTO OFICIAL — ${disciplina}
+    : `REGLAMENTO GENERAL DE COMPETENCIA — ${disciplina}
 Evento: ${title}
 Fecha: ${date}${lugar}
 Organizador: ${org}`;
@@ -222,7 +322,7 @@ Organizador: ${org}`;
     .join("\n");
 
   // Ficha técnica del evento real (solo cuando el llamador la compone —
-  // el PDF de descarga directa); entre el encabezado y la normativa.
+  // el PDF de descarga directa); entre el encabezado y los artículos.
   const fichaBlock = fichaText?.trim() ? `\n\n${fichaText.trim()}` : "";
 
   return en
