@@ -6,9 +6,12 @@ import { bibBoxLabelFor, parseBibBoxCuts } from "@/lib/payment-accounts";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
 import { reglamentoPdfUrlFor } from "@/lib/reglamento";
+import { siteOriginFromRequest } from "@/lib/site-url";
 
-/** Envía el correo de aprobación; jamás bloquea ni lanza */
-async function notifyApproval(regId: string): Promise<{
+/** Envía el correo de aprobación; jamás bloquea ni lanza. siteUrl = origen
+ *  público real de la petición (para que los PDF y «Ver detalles del evento»
+ *  del correo apunten al dominio que sirvió la aprobación) */
+async function notifyApproval(regId: string, siteUrl?: string): Promise<{
   emailSent?: boolean;
   emailSkipped?: boolean;
   emailError?: string;
@@ -41,13 +44,15 @@ async function notifyApproval(regId: string): Promise<{
       bibBoxLabel: reg.bibBoxLabel || null,
       eventSlug: event?.slug || null,
       // Paquete automático de aprobación: liberación YA RELLENADA (atleta/dupla
-      // + evento + fecha) lista para imprimir y reglamento del evento
+      // + evento + fecha) lista para imprimir y reglamento del evento — con el
+      // origen real de la petición; sin él, APP_BASE_URL (fallback del deployment)
       waiverUrl: event?.slug
-        ? waiverPdfUrlFor(APP_BASE_URL, event.slug, reg.id)
+        ? waiverPdfUrlFor(siteUrl || APP_BASE_URL, event.slug, reg.id)
         : null,
       reglamentoUrl: event?.slug
-        ? reglamentoPdfUrlFor(APP_BASE_URL, event.slug)
+        ? reglamentoPdfUrlFor(siteUrl || APP_BASE_URL, event.slug)
         : null,
+      siteUrl,
     });
     return {
       emailSent: result.sent,
@@ -231,6 +236,9 @@ export async function PATCH(
 
     const { id } = await params;
     const body = await request.json();
+    // Dominio público desde el que el organizador aprobó: los enlaces del correo
+    // (PDFs + detalles del evento) deben apuntar AL MISMO sitio
+    const emailSiteUrl = siteOriginFromRequest(request);
 
     const data: Record<string, unknown> = {};
     if (body.status !== undefined) data.status = body.status;
@@ -370,7 +378,7 @@ export async function PATCH(
       const assigned = await assignBibForRegistration(registration.id);
       if (assigned.bibNumber != null) {
         // Correo automático al corredor (dorsal + caja + evento), nunca bloquea
-        const email = await notifyApproval(registration.id);
+        const email = await notifyApproval(registration.id, emailSiteUrl);
         return NextResponse.json({
           ...registration,
           bibNumber: assigned.bibNumber,
@@ -380,7 +388,7 @@ export async function PATCH(
         });
       }
       // Aprobado sin dorsal (lote lleno): correo avisando que va "en asignación"
-      const email = await notifyApproval(registration.id);
+      const email = await notifyApproval(registration.id, emailSiteUrl);
       return NextResponse.json({
         ...registration,
         bibNumber: null,
@@ -400,7 +408,7 @@ export async function PATCH(
       String(existing.status || "").toUpperCase() !== "APPROVED"
     ) {
       const refreshed = await assignBibForRegistration(registration.id);
-      const email = await notifyApproval(registration.id);
+      const email = await notifyApproval(registration.id, emailSiteUrl);
       return NextResponse.json({
         ...registration,
         bibNumber: refreshed.bibNumber ?? registration.bibNumber,

@@ -236,7 +236,8 @@ ${body}
 Documento generado automáticamente por Venezuela Bike and Run según la disciplina del evento (${disciplina}). El organizador puede añadir cláusulas propias; estas NO reemplazan ni reducen las presentes.`;
 }
 
-/** URL absoluta del PDF del reglamento para DESCARGA DIRECTA (correos/portal) */
+/** URL absoluta del PDF del reglamento para DESCARGA DIRECTA (correos/portal).
+ *  Slug encodeURIComponent: slugs con espacio romperían el href del correo. */
 export function reglamentoPdfUrlFor(baseUrl: string, eventSlug: string): string {
-  return `${baseUrl}/api/events/${eventSlug}/reglamento/pdf`;
+  return `${baseUrl}/api/events/${encodeURIComponent(eventSlug)}/reglamento/pdf`;
 }

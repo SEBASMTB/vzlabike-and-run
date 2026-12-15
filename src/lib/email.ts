@@ -3,7 +3,13 @@ import { formatEventDate } from "@/lib/date-utils";
 
 const FROM_EMAIL = process.env.FROM_EMAIL || "venezuelabikeandrun@gmail.com";
 const FROM_NAME = process.env.FROM_NAME || "Venezuela Bike and Run";
-const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL || "https://vzlabikeandrun.com";
+// Base pública de los enlaces del correo. Fallback: el deployment ACTIVO
+// de Vercel (vzlabike-and-run.vercel.app) — vzlabikeandrun.com hoy no sirve
+// la app (pantalla de verificación) y ningún enlace llegaría a su destino.
+// Si se configura NEXT_PUBLIC_BASE_URL, ese valor SIEMPRE gana. Las rutas
+// de aprobación además pasan el ORIGEN REAL de la petición (siteOriginFromRequest).
+const SITE_URL =
+  process.env.NEXT_PUBLIC_BASE_URL || "https://vzlabike-and-run.vercel.app";
 
 interface EmailRegistrationData {
   firstName: string;
@@ -264,9 +270,15 @@ interface ApprovalEmailData {
   // - reglamentoUrl: reglas/reglamento del evento en su página pública.
   waiverUrl?: string | null;
   reglamentoUrl?: string | null;
+  // Origen PÚBLICO REAL desde el que el organizador aprobó (siteOriginFromRequest):
+  // el «Ver detalles del evento» y el footer apuntan al mismo dominio que sirvió
+  // la aprobación; si no viene, se usa SITE_URL (fallback del deployment).
+  siteUrl?: string | null;
 }
 
-function generateApprovalHTML(data: ApprovalEmailData): string {
+// Exportado SOLO para pruebas unitarias (test_email_siteurl): el HTML que
+// recibirá el atleta debe verificar sus enlaces con y sin siteUrl dinámico.
+export function generateApprovalHTML(data: ApprovalEmailData): string {
   const formattedDate = data.eventDate
     ? formatEventDate(data.eventDate, {
         weekday: "long",
@@ -275,7 +287,10 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
         day: "numeric",
       })
     : "";
-  const eventUrl = `${SITE_URL}${data.eventSlug ? `/eventos/${data.eventSlug}` : "/eventos"}`;
+  const siteUrl = (data.siteUrl || SITE_URL).replace(/\/+$/, "");
+  // Slug encodeURIComponent: slugs con espacio (ej. «…de-san sebastian»)
+  // romperían el href del correo — el cliente que corta la URL en el espacio.
+  const eventUrl = `${siteUrl}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
 
   return `
 <!DOCTYPE html>
@@ -471,7 +486,7 @@ function generateApprovalHTML(data: ApprovalEmailData): string {
                 ${FROM_EMAIL}
               </p>
               <p style="margin: 0; font-size: 12px; color: #bbb;">
-                <a href="${SITE_URL}" style="color: #0f3460; text-decoration: none;">${SITE_URL}</a>
+                <a href="${siteUrl}" style="color: #0f3460; text-decoration: none;">${siteUrl}</a>
               </p>
             </td>
           </tr>
@@ -549,7 +564,7 @@ function generateRejectionHTML(data: RejectionEmailData): string {
         day: "numeric",
       })
     : "";
-  const eventUrl = `${SITE_URL}${data.eventSlug ? `/eventos/${data.eventSlug}` : "/eventos"}`;
+  const eventUrl = `${SITE_URL}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
   // Escape básico para que el motivo escrito por el organizador no rompa el HTML
   const reason = String(data.rejectReason || "")
     .replace(/&/g, "&amp;")

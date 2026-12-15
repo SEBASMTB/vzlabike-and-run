@@ -28,9 +28,13 @@ const WAIVER_SECRET =
   process.env.TOKEN_SECRET ||
   "vzlabike-admin-secret-key";
 
-/** Base pública del sitio para construir enlaces de documentos (correos) */
+/** Base pública del sitio para construir enlaces de documentos (correos).
+ *  Fallback: el deployment ACTIVO de Vercel (vzlabike-and-run.vercel.app) —
+ *  el dominio vzlabikeandrun.com hoy no sirve la app (queda en una pantalla
+ *  de verificación y ningún enlace del correo llegaría a su destino).
+ *  Si se configura NEXT_PUBLIC_BASE_URL, ese valor SIEMPRE gana. */
 export const APP_BASE_URL =
-  process.env.NEXT_PUBLIC_BASE_URL || "https://vzlabikeandrun.com";
+  process.env.NEXT_PUBLIC_BASE_URL || "https://vzlabike-and-run.vercel.app";
 
 // ── Tipos ────────────────────────────────────────────────────────
 
@@ -197,19 +201,26 @@ export function waiverUrlFor(
   registrationId: string
 ): string {
   const t = waiverTokenFor(registrationId);
-  return `${baseUrl}/eventos/${eventSlug}/liberacion?reg=${encodeURIComponent(
-    registrationId
-  )}&t=${encodeURIComponent(t)}`;
+  return `${baseUrl}/eventos/${encodeURIComponent(
+    eventSlug
+  )}/liberacion?reg=${encodeURIComponent(registrationId)}&t=${encodeURIComponent(
+    t
+  )}`;
 }
 
-/** URL absoluta del PDF PRE-RELLENADO para DESCARGA DIRECTA (correos) */
+/** URL absoluta del PDF PRE-RELLENADO para DESCARGA DIRECTA (correos).
+ *  El slug viaja encodeURIComponent: slugs con espacio (ej. «…de-san
+ *  sebastian») romperían el href del correo en clientes que cortan la URL
+ *  en el espacio — Next decodifica el param y el matching por slug es igual. */
 export function waiverPdfUrlFor(
   baseUrl: string,
   eventSlug: string,
   registrationId: string
 ): string {
   const t = waiverTokenFor(registrationId);
-  return `${baseUrl}/api/events/${eventSlug}/liberacion/pdf?reg=${encodeURIComponent(
-    registrationId
-  )}&t=${encodeURIComponent(t)}`;
+  return `${baseUrl}/api/events/${encodeURIComponent(
+    eventSlug
+  )}/liberacion/pdf?reg=${encodeURIComponent(registrationId)}&t=${encodeURIComponent(
+    t
+  )}`;
 }

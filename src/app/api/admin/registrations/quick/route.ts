@@ -6,6 +6,7 @@ import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { sendApprovalEmail } from "@/lib/email";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
 import { reglamentoPdfUrlFor } from "@/lib/reglamento";
+import { siteOriginFromRequest } from "@/lib/site-url";
 
 /**
  * POST /api/admin/registrations/quick
@@ -28,6 +29,9 @@ export async function POST(request: NextRequest) {
     if (authError) return authError;
 
     const body = await request.json();
+    // Dominio público desde el que el organizador registra en sitio: los PDF
+    // del correo de aprobación deben apuntar AL MISMO sitio
+    const emailSiteUrl = siteOriginFromRequest(request);
     const {
       eventId,
       firstName,
@@ -210,12 +214,14 @@ export async function POST(request: NextRequest) {
         bibBoxLabel: assigned.bibBoxLabel,
         eventSlug: event.slug || null,
         // Mismo paquete automático que el PATCH: liberación rellenada + reglamento
+        // — con el origen real de la petición; sin él, APP_BASE_URL (fallback)
         waiverUrl: event.slug
-          ? waiverPdfUrlFor(APP_BASE_URL, event.slug, registration.id)
+          ? waiverPdfUrlFor(emailSiteUrl || APP_BASE_URL, event.slug, registration.id)
           : null,
         reglamentoUrl: event.slug
-          ? reglamentoPdfUrlFor(APP_BASE_URL, event.slug)
+          ? reglamentoPdfUrlFor(emailSiteUrl || APP_BASE_URL, event.slug)
           : null,
+        siteUrl: emailSiteUrl,
       });
       emailSent = emailResult.sent;
       emailSkipped = emailResult.skipped;

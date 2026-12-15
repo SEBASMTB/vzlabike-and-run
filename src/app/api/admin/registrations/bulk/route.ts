@@ -5,9 +5,15 @@ import { assignBibForRegistration } from "@/lib/bib-assignment";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
 import { reglamentoPdfUrlFor } from "@/lib/reglamento";
+import { siteOriginFromRequest } from "@/lib/site-url";
 
-/** Correo de aprobación por inscripción; jamás lanza */
-async function notifyApprovalSafe(regId: string): Promise<boolean> {
+/** Correo de aprobación por inscripción; jamás lanza. siteUrl = origen
+ *  público real de la petición (los PDF del correo apuntan al dominio que
+ *  sirvió la aprobación) */
+async function notifyApprovalSafe(
+  regId: string,
+  siteUrl?: string
+): Promise<boolean> {
   try {
     const reg = await db.registration.findUnique({ where: { id: regId } });
     if (!reg?.email) return false;
@@ -35,13 +41,15 @@ async function notifyApprovalSafe(regId: string): Promise<boolean> {
       bibBoxLabel: reg.bibBoxLabel || null,
       eventSlug: event?.slug || null,
       // Paquete automático: liberación rellenada + reglamento (idéntico al
-      // envío individual del PATCH)
+      // envío individual del PATCH) — con el origen real de la petición;
+      // sin él, APP_BASE_URL (fallback del deployment)
       waiverUrl: event?.slug
-        ? waiverPdfUrlFor(APP_BASE_URL, event.slug, reg.id)
+        ? waiverPdfUrlFor(siteUrl || APP_BASE_URL, event.slug, reg.id)
         : null,
       reglamentoUrl: event?.slug
-        ? reglamentoPdfUrlFor(APP_BASE_URL, event.slug)
+        ? reglamentoPdfUrlFor(siteUrl || APP_BASE_URL, event.slug)
         : null,
+      siteUrl,
     });
     return result.sent;
   } catch {
@@ -101,6 +109,9 @@ export async function POST(request: NextRequest) {
     if (authError) return authError;
 
     const body = await request.json();
+    // Dominio público desde el que el organizador ejecuta la acción: los PDF
+    // del correo de aprobación masiva deben apuntar AL MISMO sitio
+    const emailSiteUrl = siteOriginFromRequest(request);
     const action = String(body.action || "");
     const ids: string[] = Array.isArray(body.ids) ? body.ids.map(String) : [];
 
@@ -190,7 +201,7 @@ export async function POST(request: NextRequest) {
         // Correo al corredor solo en transiciones NUEVAS a aprobado
         const emailSent =
           !wasApproved && action === "approve"
-            ? await notifyApprovalSafe(id)
+            ? await notifyApprovalSafe(id, emailSiteUrl)
             : false;
         if (emailSent) emailsSent++;
         approved.push({
