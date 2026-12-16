@@ -28,6 +28,8 @@ import {
 import { CountdownTimer } from "./CountdownTimer";
 import type { EventCardProps } from "./EventCard";
 import { renderInfoGeneral } from "@/lib/info-general";
+import { useLanguage } from "@/lib/i18n";
+import { currencySymbol, currencyLabel, bsDisplay, formatBs } from "@/lib/currency-display";
 
 interface EventDetailDialogProps {
   event: EventCardProps | null;
@@ -52,6 +54,17 @@ export function EventDetailDialog({
   onRegister,
 }: EventDetailDialogProps) {
   const [registrationCount, setRegistrationCount] = useState<number | null>(null);
+  const { t } = useLanguage();
+  // Precio en la moneda base configurada (€10 EUR / $25 USD / $5 COP)
+  // + equivalente en Bolívares con la tasa BCV del día o el manual.
+  const priceSymbol = currencySymbol(event?.currency);
+  const priceLabel = currencyLabel(event?.currency);
+  const bsInfo = bsDisplay(
+    event?.price,
+    event?.currency,
+    event?.bcv ?? null,
+    event?.priceBs ?? null
+  );
 
   useEffect(() => {
     if (event?.slug && open) {
@@ -183,7 +196,17 @@ export function EventDetailDialog({
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm opacity-90">Inscripcion</p>
-                <p className="text-3xl font-bold">${event.price.toFixed(0)} USD</p>
+                <p className="text-3xl font-bold">
+                  {priceSymbol}
+                  {(event?.price ?? 0).toFixed(0)} {priceLabel}
+                </p>
+                {bsInfo && (
+                  <p className="text-xs mt-1 opacity-90">
+                    {bsInfo.kind === "auto"
+                      ? `≈ Bs. ${formatBs(bsInfo.bs)} · ${t("bcv.tasaDia")}`
+                      : `Bs. ${formatBs(bsInfo.bs)} (${t("bcv.referencia")})`}
+                  </p>
+                )}
               </div>
               <div className="text-right">
                 <Badge className="bg-white/20 text-white border-white/30 text-xs">

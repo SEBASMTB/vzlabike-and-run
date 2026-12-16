@@ -1244,6 +1244,25 @@ export default function EventFormPage({
     return Math.round(a * rate * 100) / 100;
   };
 
+  // ── AUTO-RELLENO del «Precio Bs (referencia)» con la tasa BCV del día ──
+  // Se rellena SOLO cuando el organizador no ha escrito un valor propio:
+  // campo vacío/0 o el último valor lo puso este auto (ref). Si el organizador
+  // escribe un valor manual, se RESPETA y no se pisa (puede borrarlo o
+  // dejarlo en 0 para volver al cálculo automático).
+  // La web pública calcula SIEMPRE el ≈ Bs con la tasa vigente de la API
+  // (se actualiza sola a diario) — este campo es una referencia/respaldo.
+  const priceBsAutoRef = useRef(true);
+  useEffect(() => {
+    const bs = calcBs(formData.price, formData.currency);
+    if (bs == null) return;
+    const cur = parseFloat(formData.priceBs || "0") || 0;
+    if (priceBsAutoRef.current || cur <= 0) {
+      if (cur !== bs) updateField("priceBs", String(bs));
+      priceBsAutoRef.current = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.price, formData.currency, bcvRates]);
+
   // ── Helpers de pestañas (distancias) ──
 
   /** Filas de categorías visibles para la pestaña activa ("" = general) */
@@ -2771,21 +2790,41 @@ export default function EventFormPage({
                 step="0.01"
                 min="0"
                 value={formData.priceBs}
-                onChange={(e) => updateField("priceBs", e.target.value)}
+                onChange={(e) => {
+                  // Escritura manual del organizador: se respeta tal cual
+                  // (el auto solo rellena cuando está vacío/0 o lo dejó auto).
+                  priceBsAutoRef.current = false;
+                  updateField("priceBs", e.target.value);
+                }}
                 placeholder="0"
               />
               {(() => {
                 const bs = calcBs(formData.price, formData.currency);
-                return bs != null ? (
-                  <button
-                    type="button"
-                    onClick={() => updateField("priceBs", String(bs))}
-                    className="text-[11px] font-medium text-emerald-700 hover:underline inline-flex items-center gap-1"
-                  >
-                    <Calculator className="size-3" /> ≈ Bs. {bs.toLocaleString("es-VE", { maximumFractionDigits: 2 })} — usar tasa BCV
-                  </button>
-                ) : (
-                  <p className="text-[11px] text-amber-600">Tasa BCV no disponible — fija una tasa manual abajo</p>
+                const manual = parseFloat(formData.priceBs || "0") || 0;
+                const isAuto = priceBsAutoRef.current || manual <= 0;
+                if (bs != null) {
+                  return (
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          priceBsAutoRef.current = true;
+                          updateField("priceBs", String(bs));
+                        }}
+                        className="text-[11px] font-medium text-emerald-700 hover:underline inline-flex items-center gap-1"
+                      >
+                        <Calculator className="size-3" /> ≈ Bs. {bs.toLocaleString("es-VE", { maximumFractionDigits: 2 })} — usar tasa BCV
+                      </button>
+                      <p className="text-[11px] text-muted-foreground">
+                        {isAuto
+                          ? `Se calcula solo con la tasa BCV del día (se actualiza al cambiar el precio o la moneda). La web pública muestra ≈ Bs. ${bs.toLocaleString("es-VE", { maximumFractionDigits: 2 })} automáticamente.`
+                          : `Valor manual activo — la web lo usa de referencia. Tasa BCV hoy: ≈ Bs. ${bs.toLocaleString("es-VE", { maximumFractionDigits: 2 })}.`}
+                      </p>
+                    </div>
+                  );
+                }
+                return (
+                  <p className="text-[11px] text-amber-600">Tasa BCV no disponible — fija una tasa manual abajo (mientras tanto la web mostrará este valor como referencia si es mayor que 0)</p>
                 );
               })()}
             </div>

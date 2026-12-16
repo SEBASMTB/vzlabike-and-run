@@ -66,6 +66,13 @@ import { renderInfoGeneral } from "@/lib/info-general";
 import { parseCronograma } from "@/lib/cronograma";
 import { parseRouteMaps } from "@/lib/route-maps";
 import { parsePaymentMethodsEnabled } from "@/lib/payment-accounts";
+import {
+  currencySymbol,
+  currencyLabel,
+  bsDisplay,
+  formatBs,
+  type BcvRatesLite,
+} from "@/lib/currency-display";
 
 // ============================================================
 // Interfaces
@@ -88,8 +95,11 @@ interface EventData {
   bannerVerticalUrl?: string | null;
   price: number;
   priceBs: number;
-  /** Moneda base del evento (tasa BCV): 'USD' | 'EUR' */
+  /** Moneda base del evento (tasa BCV): 'USD' | 'EUR' | 'COP' */
   currency?: string;
+  /** Snapshot de tasas BCV adjunto por /api/events/[slug] — el ≈ Bs.
+      de la ficha se calcula con la tasa del día de ESTA divisa. */
+  bcv?: BcvRatesLite | null;
   status: string;
   maxParticipants: number;
   eventTime: string;
@@ -885,9 +895,30 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                             ) : (
                               <p className="shrink-0 text-right">
                                 <span className="text-base font-bold text-red-600">
-                                  {(d.currency || event.currency || "USD") === "EUR" ? "€" : "$"}{(d.price ?? 0).toFixed(2)}
+                                  {currencySymbol(d.currency || event.currency)}
+                                  {(d.price ?? 0).toFixed(2)}
                                 </span>
-                                <span className="block text-[10px] uppercase text-gray-400">{(d.currency || event.currency || "USD").toUpperCase() === "COP" ? "COP" : (d.currency || event.currency || "USD") === "EUR" ? "EUR" : "USD"}</span>
+                                <span className="block text-[10px] uppercase text-gray-400">
+                                  {currencyLabel(d.currency || event.currency)}
+                                </span>
+                                {/* ≈ Bs. de esta pestaña con la tasa BCV del día
+                                    de SU moneda (o el priceBs guardado) */}
+                                {(() => {
+                                  const tabBs = bsDisplay(
+                                    d.price,
+                                    d.currency || event.currency,
+                                    event.bcv ?? null,
+                                    d.priceBs
+                                  );
+                                  if (!tabBs) return null;
+                                  return (
+                                    <span className="block text-[10px] text-gray-500 mt-0.5">
+                                      {tabBs.kind === "auto"
+                                        ? `≈ Bs. ${formatBs(tabBs.bs)}`
+                                        : `Bs. ${formatBs(tabBs.bs)} (${t("bcv.referencia")})`}
+                                    </span>
+                                  );
+                                })()}
                               </p>
                             )}
                           </div>
@@ -1573,15 +1604,35 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     <p className="text-sm opacity-90 mb-1">{t("detalle.inversion")}</p>
                     <div className="flex items-center justify-center gap-3">
                       <div>
-                        <span className="text-4xl font-bold">{event.currency === "EUR" ? "€" : "$"}{event.price.toFixed(0)}</span>
-                        <span className="text-sm opacity-80 ml-1">{event.currency === "COP" ? "COP" : event.currency === "EUR" ? "EUR" : "USD"}</span>
+                        <span className="text-4xl font-bold">
+                          {currencySymbol(event.currency)}
+                          {event.price.toFixed(0)}
+                        </span>
+                        <span className="text-sm opacity-80 ml-1">
+                          {currencyLabel(event.currency)}
+                        </span>
                       </div>
                     </div>
-                    {event.priceBs > 0 && (
-                      <p className="text-sm opacity-80 mt-1">
-                        Bs. {event.priceBs.toFixed(0)}
-                      </p>
-                    )}
+                    {/* Equivalente en Bolívares: AUTO con la tasa BCV del día
+                        de la moneda base (se actualiza solo — el organizador
+                        no tiene que tocar el campo manual) o, si la tasa no
+                        está disponible, el Precio Bs (referencia) guardado. */}
+                    {(() => {
+                      const bs = bsDisplay(
+                        event.price,
+                        event.currency,
+                        event.bcv ?? null,
+                        event.priceBs
+                      );
+                      if (!bs) return null;
+                      return (
+                        <p className="text-sm opacity-80 mt-1">
+                          {bs.kind === "auto"
+                            ? `≈ Bs. ${formatBs(bs.bs)} · ${t("bcv.tasaDia")}`
+                            : `Bs. ${formatBs(bs.bs)} (${t("bcv.referencia")})`}
+                        </p>
+                      );
+                    })()}
                   </div>
 
                   <div className="p-6 space-y-4">

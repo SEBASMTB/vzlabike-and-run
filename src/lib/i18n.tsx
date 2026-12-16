@@ -156,6 +156,11 @@ export const STR: Record<string, Entry> = {
   "eventcard.desde": { es: "Desde", en: "From" },
   "eventcard.inscribirme": { es: "Inscribirme", en: "Register" },
   "eventcard.verEvento": { es: "Ver Evento", en: "View Event" },
+
+  // ─── Bolívares (tasa BCV) ───────────────────────────────────────────
+  // Línea «≈ Bs. X» bajo el precio de las tarjetas y de la ficha del evento
+  "bcv.tasaDia": { es: "tasa BCV del día", en: "BCV daily rate" },
+  "bcv.referencia": { es: "referencia", en: "reference" },
   "countdown.dias": { es: "Días", en: "Days" },
   "countdown.horas": { es: "Horas", en: "Hours" },
   "countdown.min": { es: "Min", en: "Min" },

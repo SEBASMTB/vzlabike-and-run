@@ -8,6 +8,13 @@ import { Button } from "@/components/ui/button";
 import { CountdownTimer } from "./CountdownTimer";
 import { formatEventDate } from "@/lib/date-utils";
 import { useLanguage } from "@/lib/i18n";
+import {
+  currencySymbol,
+  currencyLabel,
+  bsDisplay,
+  formatBs,
+  type BcvRatesLite,
+} from "@/lib/currency-display";
 
 export interface EventCardProps {
   id: string;
@@ -20,8 +27,14 @@ export interface EventCardProps {
   category: string;
   imageUrl: string;
   price: number;
-  /** Moneda base del evento (tasa BCV): 'USD' | 'EUR' */
+  /** Moneda base del evento (tasa BCV): 'USD' | 'EUR' | 'COP' — la tarjeta
+      SIEMPRE muestra el símbolo/etiqueta de ESTA moneda (€10 EUR, $25 USD). */
   currency?: string;
+  /** Precio Bs (referencia) guardado en el admin — respaldo cuando la tasa
+      BCV del día no está disponible. */
+  priceBs?: number | null;
+  /** Snapshot de tasas BCV que adjunta /api/events (≈ Bs. automático). */
+  bcv?: BcvRatesLite | null;
   featured?: boolean;
   sportType?: string;
   bannerImage?: string;
@@ -93,6 +106,8 @@ export function EventCard({
   imageUrl,
   price,
   currency,
+  priceBs,
+  bcv,
   featured,
   sportType,
   bannerImage,
@@ -114,6 +129,13 @@ export function EventCard({
   // automáticamente 5 días después (lo hace la API /api/events).
   const isFinished = new Date(date).getTime() <= Date.now();
 
+  // ── Precio en la MONEDA BASE configurada del evento (€10 EUR, $25 USD,
+  //    $5 COP) + equivalente en Bolívares con la tasa BCV del día (auto) o
+  //    el Precio Bs (referencia) guardado como respaldo. ──
+  const priceSymbol = currencySymbol(currency);
+  const priceLabel = currencyLabel(currency);
+  const bsInfo = bsDisplay(price, currency, bcv, priceBs);
+
   const eventData: EventCardProps = {
     id,
     slug,
@@ -126,6 +148,8 @@ export function EventCard({
     imageUrl,
     price,
     currency,
+    priceBs,
+    bcv,
     featured,
     sportType,
     bannerImage,
@@ -246,9 +270,16 @@ export function EventCard({
           <div>
             <span className="text-sm text-muted-foreground">{t("eventcard.desde")}</span>
             <div className="text-2xl font-bold text-foreground">
-              {currency === "EUR" ? "€" : "$"}{price.toFixed(0)}
-              <span className="text-sm font-normal text-muted-foreground ml-1">{currency === "EUR" ? "EUR" : "USD"}</span>
+              {priceSymbol}{price.toFixed(0)}
+              <span className="text-sm font-normal text-muted-foreground ml-1">{priceLabel}</span>
             </div>
+            {bsInfo && (
+              <div className="text-[11px] text-muted-foreground mt-0.5">
+                {bsInfo.kind === "auto"
+                  ? `≈ Bs. ${formatBs(bsInfo.bs)} · ${t("bcv.tasaDia")}`
+                  : `Bs. ${formatBs(bsInfo.bs)} (${t("bcv.referencia")})`}
+              </div>
+            )}
           </div>
           <Button
             size="lg"

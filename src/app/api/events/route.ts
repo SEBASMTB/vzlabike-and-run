@@ -21,6 +21,7 @@ import {
   invalidateEventsCache,
   isEventsCacheFresh,
 } from "@/lib/events-cache";
+import { getBcvRates } from "@/lib/bcv";
 
 export { invalidateEventsCache };
 
@@ -29,6 +30,51 @@ function stringifySafe(value: unknown): string {
   return JSON.stringify(value, (_k, v) =>
     typeof v === "bigint" ? Number(v) : v
   );
+}
+
+interface BcvRatesPublic {
+  USD: number | null;
+  EUR: number | null;
+  COP: number | null;
+  fetchedAt: string | null;
+  source: string | null;
+}
+
+/**
+ * Adjunta el snapshot de tasas BCV (USD/EUR/COP) a cada evento de la lista.
+ * 100% ADITIVO: agrega la clave `bcv` a cada fila — nadie que consuma la
+ * lista se rompe por el campo extra. Las tarjetas/fichas calculan el
+ * «≈ Bs.» con la tasa del día de la moneda base de CADA evento.
+ * Si la tabla BcvRate no existe o falla, bcv queda en nulls (la UI degrada
+ * elegante y no pinta la línea de Bolívares).
+ */
+async function attachBcvSnapshot(
+  rows: unknown
+): Promise<Array<Record<string, unknown> & { bcv: BcvRatesPublic }>> {
+  let snap: BcvRatesPublic = {
+    USD: null,
+    EUR: null,
+    COP: null,
+    fetchedAt: null,
+    source: null,
+  };
+  try {
+    const rates = await getBcvRates();
+    snap = {
+      USD: rates.USD && rates.USD.rate > 0 ? rates.USD.rate : null,
+      EUR: rates.EUR && rates.EUR.rate > 0 ? rates.EUR.rate : null,
+      COP: rates.COP && rates.COP.rate > 0 ? rates.COP.rate : null,
+      fetchedAt:
+        rates.USD?.fetchedAt || rates.EUR?.fetchedAt || rates.COP?.fetchedAt || null,
+      source: rates.USD?.source || rates.EUR?.source || rates.COP?.source || null,
+    };
+  } catch {
+    // degradación elegante: snapshot vacío, la UI no pinta Bs
+  }
+  const list = Array.isArray(rows)
+    ? (rows as Array<Record<string, unknown>>)
+    : [];
+  return list.map((e) => ({ ...e, bcv: snap }));
 }
 
 /**
@@ -89,7 +135,10 @@ export async function GET(request: NextRequest) {
          FROM Event
          ORDER BY date ASC`
       );
-      return new NextResponse(stringifySafe(events), {
+      // Snapshot de tasas BCV adjunto a cada fila (ADITIVO — el panel lo
+      // usa para previsualizar el ≈ Bs de cada evento con la tasa del día).
+      const bcvFresh = await attachBcvSnapshot(events);
+      return new NextResponse(stringifySafe(bcvFresh), {
         headers: {
           "Content-Type": "application/json",
           "Cache-Control": "no-store, must-revalidate",
@@ -151,7 +200,11 @@ export async function GET(request: NextRequest) {
         return !Number.isFinite(t) || nowMs - t <= FINISHED_HIDE_AFTER_MS;
       });
 
-    const data = stringifySafe(publicEvents);
+    // Snapshot de tasas BCV para las tarjetas (≈ Bs. con la tasa del día,
+    // USD/EUR según la moneda base de cada evento — ver currency-display.ts).
+    const withBcv = await attachBcvSnapshot(publicEvents);
+
+    const data = stringifySafe(withBcv);
 
     // Store in cache
     setEventsCache(data, now);

@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { computeTakenByDistance, computeDistanceSlots } from "@/lib/distances";
 import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
+import { getBcvRates } from "@/lib/bcv";
 
 // Nunca cachear: el evento se edita desde el admin y la web pública debe
 // reflejar los cambios al instante (sin caché de build ni de CDN).
@@ -155,8 +156,34 @@ export async function GET(
       distances = [];
     }
 
+    // ── Snapshot de tasas BCV (≈ Bs. automático con la tasa del día) ──
+    // ADITIVO: la ficha pública calcula el equivalente en Bolívares del
+    // precio en la moneda base del evento (y de cada pestaña) con la tasa
+    // vigente de ESA divisa. Si la tabla no existe o falla, nulls y la UI
+    // degrada elegante (muestra solo el precio en la divisa base).
+    let bcv: {
+      USD: number | null;
+      EUR: number | null;
+      COP: number | null;
+      fetchedAt: string | null;
+      source: string | null;
+    } | null = null;
+    try {
+      const rates = await getBcvRates();
+      bcv = {
+        USD: rates.USD && rates.USD.rate > 0 ? rates.USD.rate : null,
+        EUR: rates.EUR && rates.EUR.rate > 0 ? rates.EUR.rate : null,
+        COP: rates.COP && rates.COP.rate > 0 ? rates.COP.rate : null,
+        fetchedAt:
+          rates.USD?.fetchedAt || rates.EUR?.fetchedAt || rates.COP?.fetchedAt || null,
+        source: rates.USD?.source || rates.EUR?.source || rates.COP?.source || null,
+      };
+    } catch {
+      bcv = null;
+    }
+
     return NextResponse.json(
-      { ...publicEvent, registrationCount, distances },
+      { ...publicEvent, registrationCount, distances, bcv },
       { headers: { "Cache-Control": "no-store, must-revalidate" } }
     );
   } catch {

@@ -177,7 +177,10 @@ check("normativa World Athletics", "World Athletics" in txt3)
 
 # ── 5. Las URLs EXACTAS que pega el correo de aprobación responden PDF ──
 print("\n[4] URLs del correo de aprobación (waiverPdfUrlFor / reglamentoPdfUrlFor)")
-APP = "http://localhost:3000"
+# Respeta E2E_BASE (como el resto de las suites): antes estaba fijo al
+# servidor de desarrollo :3000 y fallaba con «Connection refused» cuando
+# ese proceso no está corriendo (p. ej. pruebas contra next start :3001).
+APP = os.environ.get("E2E_BASE", "http://localhost:3000")
 mail_waiver = f"{APP}/api/events/e2e-pdf-evento/liberacion/pdf?reg={REG_ID}&t={sig}"
 mail_reglamento = f"{APP}/api/events/e2e-pdf-evento/reglamento/pdf"
 st, hd, body = get_bytes(mail_waiver)

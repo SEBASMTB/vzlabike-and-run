@@ -67,6 +67,7 @@ import {
   type CategoryPreset,
 } from "@/lib/categories";
 import { cn } from "@/lib/utils";
+import { currencySymbol, currencyLabel } from "@/lib/currency-display";
 
 // ============================================================
 // Types
@@ -85,6 +86,9 @@ interface Event {
   bannerImage: string;
   price: number;
   priceBs: number;
+  /** Moneda base del evento (tasa BCV): 'USD' | 'EUR' | 'COP' — la lista del
+      panel muestra el símbolo/etiqueta correcto (€10 EUR, $25 USD). */
+  currency?: string;
   status: string;
   maxParticipants: number;
   featured: boolean;
@@ -804,7 +808,11 @@ export default function AdminEventosPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className="hidden sm:table-cell text-sm font-medium">
-                        ${Number(event.price || 0).toFixed(0)}
+                        {currencySymbol(event.currency)}
+                        {Number(event.price || 0).toFixed(0)}
+                        <span className="text-xs text-muted-foreground ml-1">
+                          {currencyLabel(event.currency)}
+                        </span>
                       </TableCell>
                       <TableCell className="hidden lg:table-cell">
                         <div className="flex items-center gap-1 text-sm">
