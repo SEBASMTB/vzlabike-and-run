@@ -621,7 +621,11 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
           principal — antes ambas imágenes se bajaban siempre. */}
       <div className="relative pt-16 md:pt-20">
         {mainBannerSrc ? (
-          <div className="relative h-[280px] sm:h-[350px] md:h-[420px] w-full overflow-hidden">
+          /* En pantallas CORTAS (laptops ~720–800px de alto a 100 %) el banner
+             baja a 320px y el contenido sube (pt-6) para que la tarjeta de
+             inscripción — con el botón «Inscribirse» — entre completa en
+             pantalla al abrir. Teléfonos y monitores altos no cambian. */
+          <div className="relative h-[280px] sm:h-[350px] md:h-[420px] md:[@media(max-height:820px)]:h-[320px] w-full overflow-hidden">
             {verticalBanner && !verticalBanner.startsWith("data:") ? (
               <picture>
                 <source
@@ -661,7 +665,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
           </div>
         ) : (
-          <div className="relative h-[280px] sm:h-[350px] md:h-[420px] w-full gradient-primary">
+          <div className="relative h-[280px] sm:h-[350px] md:h-[420px] md:[@media(max-height:820px)]:h-[320px] w-full gradient-primary">
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
           </div>
         )}
@@ -717,7 +721,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
 
       {/* Main Content */}
       <main className="flex-1">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:[@media(max-height:820px)]:pt-6">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Left Column - Event Info */}
             <div className="lg:col-span-2 space-y-8">
@@ -1592,7 +1596,12 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 toda la información debajo; en tablet/PC vuelve a su columna
                 derecha fija (lg:order-none restaura el orden del DOM). */}
             <div className="lg:col-span-1 order-first lg:order-none">
-              <div className="sticky top-24 space-y-4">
+              {/* Sticky seguro en laptops: cuando la tarjeta es más alta que la
+                  pantalla (viewport ≤ 820px de alto en desktop), se limita a la
+                  altura visible y hace scroll INTERNO — nada queda cortado por
+                  debajo del borde de la ventana y el botón (ahora arriba) nunca
+                  se pierde. En pantallas altas no cambia nada. */}
+              <div className="sticky top-24 space-y-4 lg:[@media(max-height:820px)]:max-h-[calc(100vh-7rem)] lg:[@media(max-height:820px)]:overflow-y-auto">
                 {/* Price Card */}
                 <motion.div
                   initial={{ opacity: 0, scale: 0.95 }}
@@ -1600,7 +1609,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                   className="bg-white rounded-2xl border shadow-lg overflow-hidden"
                 >
                   {/* Price Header */}
-                  <div className="gradient-primary p-6 text-white text-center">
+                  <div className="gradient-primary p-6 lg:p-5 text-white text-center">
                     <p className="text-sm opacity-90 mb-1">{t("detalle.inversion")}</p>
                     <div className="flex items-center justify-center gap-3">
                       <div>
@@ -1635,9 +1644,15 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     })()}
                   </div>
 
-                  <div className="p-6 space-y-4">
+                  {/* En desktop (lg+) el botón «Inscribirse» pasa ARRIBA del
+                      cuerpo (justo bajo el precio) — siempre visible al abrir
+                      en laptops, nunca cortado por el borde inferior; la info
+                      (fecha/lugar, cupos y Busca tu dorsal) queda debajo. En
+                      móvil el orden del DOM — que ya funciona bien — se
+                      conserva intacto (solo se reordena con lg:order-*). */}
+                  <div className="p-6 lg:p-5 space-y-4 lg:flex lg:flex-col lg:gap-4 lg:space-y-0">
                     {/* Quick info */}
-                    <div className="space-y-2 text-sm">
+                    <div className="space-y-2 text-sm lg:order-4">
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <Calendar className="size-4 shrink-0" />
                         <span>{formatDateFull(event.date, lang)}</span>
@@ -1654,10 +1669,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       </div>
                     </div>
 
-                    <Separator />
+                    <Separator className="lg:order-5" />
 
                     {/* Spots */}
-                    <div className="space-y-1">
+                    <div className="space-y-1 lg:order-6">
                       <div className="flex items-center justify-between text-sm">
                         <span className="text-muted-foreground">{t("detalle.cuposDisponibles")}</span>
                         <span className={spotsLeft <= 10 ? "text-red-600 font-semibold" : "font-medium"}>
@@ -1694,7 +1709,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       </div>
                     </div>
 
-                    <Separator />
+                    <Separator className="lg:order-7" />
 
                     {/* Register Button */}
                     {/* Aviso de la ventana programada (hora Venezuela) */}
@@ -1702,10 +1717,10 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       <div
                         className={
                           windowClosed
-                            ? "rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 mb-3"
+                            ? "rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 mb-3 lg:order-1 lg:mb-0"
                             : win.state === "before"
-                              ? "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 mb-3"
-                              : "rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700 mb-3"
+                              ? "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 mb-3 lg:order-1 lg:mb-0"
+                              : "rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700 mb-3 lg:order-1 lg:mb-0"
                         }
                         role="status"
                       >
@@ -1713,21 +1728,21 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       </div>
                     )}
                     {event.status === "cancelled" ? (
-                      <Button disabled className="w-full" size="lg">
+                      <Button disabled className="w-full lg:order-2" size="lg">
                         {t("detalle.eventoCancelado")}
                       </Button>
                     ) : windowClosed ? (
-                      <Button disabled className="w-full" size="lg">
+                      <Button disabled className="w-full lg:order-2" size="lg">
                         {win?.state === "before"
                           ? t("detalle.inscProximamente")
                           : t("detalle.inscCerradas")}
                       </Button>
                     ) : spotsLeft <= 0 ? (
-                      <Button disabled className="w-full" size="lg">
+                      <Button disabled className="w-full lg:order-2" size="lg">
                         {t("detalle.cuposAgotados")}
                       </Button>
                     ) : (
-                      <Link href={`/eventos/${event.slug}/inscribirse`} className="block">
+                      <Link href={`/eventos/${event.slug}/inscribirse`} className="block lg:order-2">
                         <Button
                           className="w-full gradient-primary text-white border-0 hover:opacity-90"
                           size="lg"
@@ -1741,7 +1756,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     {/* Enlaces de recorrido (PlotARoute) — un botón por enlace;
                         se abre en pestaña nueva. Oculto si el evento no tiene. */}
                     {routeLinks.length > 0 && (
-                      <div className="space-y-2">
+                      <div className="space-y-2 lg:order-8">
                         {routeLinks.map((r, i) => (
                           <a
                             key={i}
@@ -1758,7 +1773,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       </div>
                     )}
 
-                    <p className="text-xs text-center text-muted-foreground">
+                    <p className="text-xs text-center text-muted-foreground lg:order-3">
                       {t("detalle.aceptaLiberacion")}
                     </p>
                   </div>
