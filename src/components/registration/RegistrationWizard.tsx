@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,8 @@ import {
   PARENTESCOS,
   CLUBES_VENEZUELA,
   CLUB_OPCIONES_ESPECIALES,
+  clubesParaDisciplina,
+  type ClubDeportivo,
   TALLAS_FRANELA,
   METODOS_PAGO,
   PAISES_RESIDENCIA,
@@ -547,18 +549,32 @@ function isoToInputDate(iso: string): string {
   return d ? toInputDate(d) : "";
 }
 
-/** team del Runner → valores del Select de club del wizard */
-function mapClubToForm(team: string): { club: string; clubOtro: string } {
+/** team del Runner → valores del Select de club del wizard.
+ *
+ *  `clubesPermitidos`: listado YA FILTRADO por la disciplina del evento
+ *  (clubesParaDisciplina(event.sportType)). Un team guardado que pertenece a
+ *  otra disciplina (ej. club de ciclismo en una carrera running) NO está en
+ *  el Select filtrado → cae en «Otro club (especificar)» con el nombre
+ *  conservado en el campo de texto: el dato nunca desaparece. */
+function mapClubToForm(
+  team: string,
+  clubesPermitidos: ClubDeportivo[] = CLUBES_VENEZUELA
+): { club: string; clubOtro: string } {
   if (!team) return { club: "", clubOtro: "" };
   if (CLUB_OPCIONES_ESPECIALES.some((c) => c === team))
     return { club: team, clubOtro: "" };
-  if (CLUBES_VENEZUELA.some((c) => c.nombre === team)) return { club: team, clubOtro: "" };
+  if (clubesPermitidos.some((c) => c.nombre === team)) return { club: team, clubOtro: "" };
   return { club: CLUB_OPCIONES_ESPECIALES[0], clubOtro: team };
 }
 
-/** Perfil guardado del atleta → campos del formulario (editable siempre) */
-function runnerLookupToForm(runner: RunnerProfile): Partial<RegFormData> {
-  const clubMap = mapClubToForm(runner.team || "");
+/** Perfil guardado del atleta → campos del formulario (editable siempre).
+ *  `clubesPermitidos`: clubes filtrados por la disciplina del evento (el team
+ *  guardado que no aplica para ESTA carrera cae en «Otro club (especificar)»). */
+function runnerLookupToForm(
+  runner: RunnerProfile,
+  clubesPermitidos?: ClubDeportivo[]
+): Partial<RegFormData> {
+  const clubMap = mapClubToForm(runner.team || "", clubesPermitidos);
   // Código telefónico: si el teléfono guardado trae prefijo "+" se extrae;
   // si no, se deriva del país guardado del atleta
   const telSplit = splitTelefono(runner.telefono, "");
@@ -680,6 +696,13 @@ export function RegistrationWizard({
 
   const { toast } = useToast();
 
+  // ── Clubes del desplegable «Club o Team» filtrados por la DISCIPLINA del
+  // evento (panel administrativo): running/trail → solo atletismo + multi;
+  // ciclismo/mtb → solo ciclismo + multi; triatlón/virtual/desconocida →
+  // lista completa, como siempre. El corredor nunca busca entre clubes de
+  // deportes que no corresponden a la carrera que va a correr.
+  const clubesEvento = clubesParaDisciplina(event.sportType);
+
   // ─── ORDEN EXACTO (sin precargar datos de sesión) ───
   // El formulario SIEMPRE arranca limpio pidiendo primero la CÉDULA —
   // aunque haya sesión iniciada. Al escribirla, el lookup por cédula carga
@@ -775,7 +798,7 @@ export function RegistrationWizard({
         registrationType: "self",
         distanceId: d.distanceId,
         cedula: sessionRunner.cedula || "",
-        ...runnerLookupToForm(sessionRunner),
+        ...runnerLookupToForm(sessionRunner, clubesEvento),
       }));
     } else {
       setFormData((d) => ({
@@ -833,7 +856,7 @@ export function RegistrationWizard({
         if (!res.ok) return;
         const data = await res.json();
         if (data?.found && data.runner) {
-          setFormData((d) => ({ ...d, ...runnerLookupToForm(data.runner) }));
+          setFormData((d) => ({ ...d, ...runnerLookupToForm(data.runner, clubesEvento) }));
           setLookupInfo({
             nombre: `${data.runner.nombres} ${data.runner.apellidos}`.trim(),
           });
@@ -3508,6 +3531,17 @@ function renderStep2({
   const discapacidadAvailable =
     !duplaMode && selectedDistance?.discapacidad === true;
   const isDiscapacidadCategory = formData.discapacidad && discapacidadAvailable;
+  // ── Clubes filtrados por la DISCIPLINA del evento (panel administrativo):
+  // running/trail → atletismo + multi · ciclismo/mtb → ciclismo + multi ·
+  // triatlón/virtual/desconocida → lista completa. Los grupos que quedan
+  // vacíos con el filtro NO se pintan: el corredor jamás ve un encabezado
+  // («Ciclismo») sin opciones debajo ni mezcla deportes que no le aplican.
+  const clubesEvento = clubesParaDisciplina(event.sportType);
+  const clubGrupos: { label: string; items: ClubDeportivo[] }[] = [
+    { label: "Ciclismo", items: clubesEvento.filter((c) => c.tipo === "ciclismo") },
+    { label: "Atletismo", items: clubesEvento.filter((c) => c.tipo === "atletismo") },
+    { label: "Multi-deporte", items: clubesEvento.filter((c) => c.tipo === "multi") },
+  ].filter((g) => g.items.length > 0);
 
   return (
     <div className="space-y-6">
@@ -3541,39 +3575,24 @@ function renderStep2({
                 </SelectItem>
               ))}
             </SelectGroup>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel className="text-xs font-semibold uppercase text-gray-400">
-                Ciclismo
-              </SelectLabel>
-              {CLUBES_VENEZUELA.filter((c) => c.tipo === "ciclismo").map((c) => (
-                <SelectItem key={c.nombre} value={c.nombre}>
-                  {c.nombre}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel className="text-xs font-semibold uppercase text-gray-400">
-                Atletismo
-              </SelectLabel>
-              {CLUBES_VENEZUELA.filter((c) => c.tipo === "atletismo").map((c) => (
-                <SelectItem key={c.nombre} value={c.nombre}>
-                  {c.nombre}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel className="text-xs font-semibold uppercase text-gray-400">
-                Multi-deporte
-              </SelectLabel>
-              {CLUBES_VENEZUELA.filter((c) => c.tipo === "multi").map((c) => (
-                <SelectItem key={c.nombre} value={c.nombre}>
-                  {c.nombre}
-                </SelectItem>
-              ))}
-            </SelectGroup>
+            {/* Grupos SOLO con los clubes que aplican a la disciplina del
+                evento (clubesParaDisciplina) — los grupos vacíos se omiten:
+                un evento RUNNING no muestra «Ciclismo» y viceversa. */}
+            {clubGrupos.map((g) => (
+              <Fragment key={g.label}>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel className="text-xs font-semibold uppercase text-gray-400">
+                    {g.label}
+                  </SelectLabel>
+                  {g.items.map((c) => (
+                    <SelectItem key={c.nombre} value={c.nombre}>
+                      {c.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </Fragment>
+            ))}
           </SelectContent>
         </Select>
         <FieldError message={errors.club} />

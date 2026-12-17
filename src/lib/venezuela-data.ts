@@ -131,6 +131,43 @@ export const CLUB_OPCIONES_ESPECIALES = [
 ] as const;
 
 // ============================================================
+// Filtro de clubes por disciplina del evento — el desplegable «Club o Team»
+// de la inscripción solo ofrece clubes coherentes con el deporte configurado
+// en el panel: un evento RUNNING (5K, 10K, 21K…) nunca mezcla clubes de
+// ciclismo (Rueda Delta, CicloApure…) con los de atletismo, y un evento de
+// ciclismo (ruta, MTB…) nunca mezcla clubes de running.
+// ============================================================
+
+/**
+ * Disciplina del evento (Event.sportType del panel administrativo) → clubes
+ * que aplican. Retorna la lista COMPLETA cuando la disciplina no es claramente
+ * de una sola rama (triatlón, virtual, vacía o desconocida): esos eventos son
+ * multi-disciplina y ven todos los clubes, como siempre.
+ *  - running / trail / atletismo → clubes de ATLETISMO (+ multi-deporte)
+ *  - ciclismo / mtb / mtb-ruta / cycling → clubes de CICLISMO (+ multi-deporte)
+ * Los clubes "multi" (VzlaBike and Run Team…) siempre aplican: no pertenecen
+ * a una sola rama.
+ */
+export function clubesParaDisciplina(
+  sportType: string | null | undefined
+): ClubDeportivo[] {
+  const st = (sportType || "").toLowerCase().trim();
+  let tipos: ClubDeportivo["tipo"][] | null = null;
+  if (st === "running" || st === "trail" || st === "atletismo") {
+    tipos = ["atletismo", "multi"];
+  } else if (
+    st === "ciclismo" ||
+    st === "mtb" ||
+    st === "mtb-ruta" ||
+    st === "cycling"
+  ) {
+    tipos = ["ciclismo", "multi"];
+  }
+  if (!tipos) return CLUBES_VENEZUELA;
+  return CLUBES_VENEZUELA.filter((c) => tipos.includes(c.tipo));
+}
+
+// ============================================================
 // Países de residencia (misma lista en el wizard de inscripción,
 // Mi Perfil y la ficha editable del admin)
 // ============================================================

@@ -82,6 +82,31 @@ export async function GET(
       dbCategories.map((c) => ({ id: c.id, distanceId: c.distanceId })),
       distRows.map((d) => d.id)
     );
+
+    // ── Silla de ruedas / Discapacidad: validación DINÁMICA por pestaña ──
+    // La casilla «Persona con discapacidad» solo se muestra en las pestañas
+    // donde el organizador creó REALMENTE una categoría Discapacidad
+    // (isDiscapacidad=true enlazada a ESA pestaña) además de tener el toggle
+    // de la pestaña activado. Así el corredor ve la opción ÚNICAMENTE en la
+    // modalidad que la tiene configurada (ej. solo en 10K, nunca en 6K ni
+    // 21K), aunque quede algún toggle encendido a medias de ediciones
+    // anteriores en pestañas sin la categoría. Una categoría Discapacidad
+    // GENERAL del evento (sin pestaña) aplica a todas; y en eventos legacy
+    // sin categorías en BD (fallback de defaults) el toggle manda solo, como
+    // siempre.
+    const tabsConCatDiscapacidad = new Set(
+      dbCategories
+        .filter((c) => c.isDiscapacidad === true && c.distanceId)
+        .map((c) => c.distanceId as string)
+    );
+    const hayCatDiscapacidadGeneral = dbCategories.some(
+      (c) => c.isDiscapacidad === true && !c.distanceId
+    );
+    const discapacidadVisiblePorTab = (tabId: string): boolean =>
+      dbCategories.length === 0 ||
+      hayCatDiscapacidadGeneral ||
+      tabsConCatDiscapacidad.has(tabId);
+
     const publicDistances = distRows.map((d) => {
       const slots = computeDistanceSlots(d.maxParticipants, takenByDistance.get(d.id) || 0);
       return {
@@ -98,8 +123,11 @@ export async function GET(
         // Moneda de la pestaña ('' = hereda del evento): 'USD' | 'EUR'
         currency: (d as { currency?: string }).currency || "",
         // Categoría Discapacidad habilitada en ESTA pestaña → el wizard muestra
-        // la casilla "Persona con discapacidad" solo si es true
-        discapacidad: d.discapacidadEnabled === true,
+        // la casilla "Persona con discapacidad" solo si es true. Validación
+        // dinámica: true = toggle activado Y existe la categoría Discapacidad
+        // configurada en esta pestaña (o general del evento).
+        discapacidad:
+          d.discapacidadEnabled === true && discapacidadVisiblePorTab(d.id),
         taken: slots.taken,
         remaining: slots.remaining,
         soldOut: slots.soldOut,
