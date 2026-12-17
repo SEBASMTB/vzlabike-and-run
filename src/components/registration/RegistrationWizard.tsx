@@ -64,6 +64,7 @@ import {
 } from "@/lib/payment-accounts";
 import { useToast } from "@/hooks/use-toast";
 import { formatEventDateLong } from "@/lib/date-utils";
+import { calculateAge } from "@/lib/categories";
 import { JerseySizeGuide } from "@/components/JerseySizeGuide";
 import {
   Dialog,
@@ -143,6 +144,12 @@ interface RegEvent {
   paymentMethodsEnabled?: string;
   /** Pestañas de distancia (vacío = modo clásico sin distancias) */
   distances?: RegDistance[];
+  /** Regla de cálculo de la EDAD DE COMPETENCIA del evento:
+   *  'calendar_year' (default) = año del evento − año de nacimiento
+   *  (la edad que el participante cumple durante el año de la carrera,
+   *  hasta el 31 de diciembre); 'event_day' = edad exacta al día del
+   *  evento. Rige la asignación de categoría y el bloqueo por edad. */
+  ageCalcMode?: string;
 }
 
 interface RegCategory {
@@ -530,7 +537,10 @@ function toDisplayDate(d: Date): string {
   return `${day}/${m}/${y}`;
 }
 
-/** Calculate full years of age from a birth date */
+/** Calculate full years of age from a birth date (edad real de HOY —
+ *  sanity de la fecha: futura, <5, >100). La EDAD DE COMPETENCIA que rige
+ *  categorías y bloqueos se calcula aparte con calculateAge() según la
+ *  regla del evento (ageCalcMode). */
 function calcAge(birth: Date): number {
   const today = new Date();
   let age = today.getFullYear() - birth.getFullYear();
@@ -994,16 +1004,23 @@ export function RegistrationWizard({
     if (!formData.fechaNacimiento) return null;
     const d = parseAnyDate(formData.fechaNacimiento);
     if (!d) return null;
-    return calcAge(d);
-  }, [formData.fechaNacimiento]);
+    // Edad de COMPETENCIA bajo la regla del evento (ageCalcMode):
+    //  - calendar_year (default): año del evento − año de nacimiento — la
+    //    edad que el participante cumple durante el año de la carrera.
+    //  - event_day: edad exacta cumplida al día del evento.
+    // Es la edad que rige la asignación automática de categoría, el
+    // bloqueo por edad mínima y la ficha final — la MISMA regla que
+    // aplica el backend al registrar (calculateAge + event.ageCalcMode).
+    return calculateAge(formData.fechaNacimiento, event.date, event.ageCalcMode);
+  }, [formData.fechaNacimiento, event.date, event.ageCalcMode]);
 
-  // ── Dupla: edad del integrante 2 (cálculo en vivo, mismo criterio) ──
+  // ── Dupla: edad de competencia del integrante 2 (misma regla del evento) ──
   const partnerAge = useMemo(() => {
     if (!duplaMode || !formData.partnerFechaNacimiento) return null;
     const d = parseAnyDate(formData.partnerFechaNacimiento);
     if (!d) return null;
-    return calcAge(d);
-  }, [duplaMode, formData.partnerFechaNacimiento]);
+    return calculateAge(formData.partnerFechaNacimiento, event.date, event.ageCalcMode);
+  }, [duplaMode, formData.partnerFechaNacimiento, event.date, event.ageCalcMode]);
 
   const partnerBirthDateIssue = useMemo(() => {
     if (!duplaMode || !formData.partnerFechaNacimiento) return null;
@@ -1120,6 +1137,63 @@ export function RegistrationWizard({
         : baseCategoryPool.filter((c) => c.modality !== "DUPLA"),
     [baseCategoryPool, duplaMode]
   );
+
+  // ─── BLOQUEO POR EDAD DE COMPETENCIA (regla del evento) ───
+  // Con la edad de competencia ya calculada bajo la regla del evento
+  // (Año Calendario por defecto), la inscripción se BLOQUEA cuando el
+  // participante no entra en NINGUNA categoría real de la modalidad
+  // elegida — típicamente un menor de 15 años en una carrera cuya
+  // categoría más joven empieza en 15 (normativa: no participan niños
+  // menores de 15). Las filas sintéticas (pestañas sin categorías
+  // configuradas) aceptan cualquier edad y NUNCA bloquean. En dupla la
+  // categoría es compartida: debe existir UNA fila que acepte a AMBOS
+  // integrantes. El mensaje distingue "no alcanza la edad mínima" del
+  // rango general para que el corredor entienda el motivo exacto.
+  const ageCategoryIssue = useMemo(() => {
+    // Eventos con pestañas: sin modalidad elegida aún no se evalúa nada
+    if (eventDistances.length > 0 && !formData.distanceId) return null;
+    const pool = categoriesForDistance;
+    if (pool.length === 0) return null;
+    const fits = (c: RegCategory, age: number) =>
+      age >= c.minAge &&
+      (c.maxAge === 0 || c.maxAge >= 100 || age <= c.maxAge);
+    if (duplaMode) {
+      if (calculatedAge === null || partnerAge === null) return null;
+      if (pool.some((c) => fits(c, calculatedAge) && fits(c, partnerAge)))
+        return null;
+      return `Ninguna categoría de dupla acepta las edades de competencia de los dos integrantes (${calculatedAge} y ${partnerAge} años) bajo la regla de este evento. Verifica las fechas de nacimiento o contacta al organizador.`;
+    }
+    if (calculatedAge === null) return null;
+    if (pool.some((c) => fits(c, calculatedAge))) return null;
+    const minAge = Math.min(...pool.map((c) => c.minAge));
+    const maxAge = Math.max(
+      ...pool.map((c) => (c.maxAge === 0 || c.maxAge >= 100 ? 999 : c.maxAge))
+    );
+    // Por debajo del mínimo configurado (caso típico: menores de 15 en
+    // carreras 15+) → mensaje de edad mínima; encima del rango → rango.
+    if (calculatedAge < minAge) {
+      return `La edad de competencia (${calculatedAge} años) no alcanza la edad mínima de esta modalidad (${minAge} años) bajo la regla del evento. Verifica la fecha de nacimiento o contacta al organizador.`;
+    }
+    return maxAge >= 999
+      ? `La edad de competencia (${calculatedAge} años) no entra en ninguna categoría de esta modalidad — la categoría más joven pide mínimo ${minAge} años. Verifica la fecha de nacimiento o contacta al organizador.`
+      : `La edad de competencia (${calculatedAge} años) no entra en ninguna categoría de esta modalidad (rango configurado: ${minAge}–${maxAge} años). Verifica la fecha de nacimiento o contacta al organizador.`;
+  }, [
+    categoriesForDistance,
+    calculatedAge,
+    partnerAge,
+    duplaMode,
+    eventDistances.length,
+    formData.distanceId,
+  ]);
+
+  // Diagnóstico COMPLETO del campo fecha de nacimiento: sanity de la fecha
+  // (futura, <5, >100 — edad real de hoy) + bloqueo por edad de competencia
+  // (no entra en ninguna categoría bajo la regla del evento). Ambos bloquean
+  // el avance del Paso 1 y el envío final.
+  const fechaNacimientoIssue = birthDateIssue || ageCategoryIssue;
+  // Dupla: el integrante 2 comparte el bloqueo conjunto por edades
+  const partnerFechaNacimientoIssue =
+    partnerBirthDateIssue || (duplaMode ? ageCategoryIssue : null);
 
   // ── ¿El evento tiene DUPAS reales para la pestaña elegida? ──
   // La tarjeta "Dupla / Pareja" del Paso 1 SOLO existe si el pool de la
@@ -1362,12 +1436,22 @@ export function RegistrationWizard({
   // primero, luego la de rango más estrecho) — el lote Desde–Hasta de esa
   // fila es el que el asignador usará al aprobar. El modo clásico (sin
   // pestañas) conserva su comportamiento actual.
+  // EXCEPCIÓN — EDAD DE COMPETENCIA: si la edad bajo la regla del evento
+  // NO entra en NINGUNA fila de la pestaña, NO se fuerza categoría: manda
+  // el bloqueo del Paso 1 (fechaNacimientoIssue) y el flujo no avanza —
+  // nadie queda inscrito en una categoría que no le corresponde.
   useEffect(() => {
     if (duplaMode) return;
     if (eventDistances.length === 0 || !formData.distanceId) return;
     if (formData.categoryId) return;
     const pool = categoriesForDistance;
     if (pool.length === 0) return;
+    const ageFits = (c: RegCategory, age: number) =>
+      age >= c.minAge &&
+      (c.maxAge === 0 || c.maxAge >= 100 || age <= c.maxAge);
+    if (calculatedAge !== null && !pool.some((c) => ageFits(c, calculatedAge))) {
+      return;
+    }
     const compatible = pool.filter(
       (c) =>
         !c.gender ||
@@ -1390,6 +1474,7 @@ export function RegistrationWizard({
     formData.distanceId,
     formData.categoryId,
     categoriesForDistance,
+    calculatedAge,
     update,
   ]);
 
@@ -1442,7 +1527,7 @@ export function RegistrationWizard({
       if (!formData.apellidos.trim()) newErrors.apellidos = "Apellidos requeridos";
       if (!formData.fechaNacimiento)
         newErrors.fechaNacimiento = "Fecha de nacimiento requerida";
-      else if (birthDateIssue) newErrors.fechaNacimiento = birthDateIssue;
+      else if (fechaNacimientoIssue) newErrors.fechaNacimiento = fechaNacimientoIssue;
       if (!formData.genero) newErrors.genero = "Selecciona el género";
       if (!formData.email.trim()) newErrors.email = "Correo requerido";
       else if (!emailRegex.test(formData.email)) newErrors.email = "Correo inválido";
@@ -1479,8 +1564,8 @@ export function RegistrationWizard({
           newErrors.partnerApellidos = "Apellidos requeridos";
         if (!formData.partnerFechaNacimiento)
           newErrors.partnerFechaNacimiento = "Fecha de nacimiento requerida";
-        else if (partnerBirthDateIssue)
-          newErrors.partnerFechaNacimiento = partnerBirthDateIssue;
+        else if (partnerFechaNacimientoIssue)
+          newErrors.partnerFechaNacimiento = partnerFechaNacimientoIssue;
         if (!formData.partnerGenero)
           newErrors.partnerGenero = "Selecciona el género";
         if (!formData.partnerEmail.trim())
@@ -2306,6 +2391,7 @@ export function RegistrationWizard({
                         lookupInfo,
                         calculatedAge,
                         birthDateIssue,
+                        fechaNacimientoIssue,
                         errors,
                         update,
                         handleCedulaChange,
@@ -2316,6 +2402,7 @@ export function RegistrationWizard({
                         duplaAvailable,
                         partnerAge,
                         partnerBirthDateIssue,
+                        partnerFechaNacimientoIssue,
                         partnerLookupInfo,
                         handlePartnerCedulaChange,
                         sessionIdentityDoc,
@@ -2534,6 +2621,9 @@ interface Step1Props {
   lookupInfo: { nombre: string } | null;
   calculatedAge: number | null;
   birthDateIssue: string | null;
+  /** Diagnóstico COMPLETO de la fecha (sanity + bloqueo por edad de
+   *  competencia bajo la regla del evento) — manda sobre birthDateIssue */
+  fechaNacimientoIssue: string | null;
   errors: Partial<Record<keyof RegFormData | "waiverAccepted", string>>;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   handleCedulaChange: (value: string) => void;
@@ -2551,6 +2641,8 @@ interface Step1Props {
   /** Integrante 2: edad en vivo + diagnóstico de fecha + lookup */
   partnerAge: number | null;
   partnerBirthDateIssue: string | null;
+  /** Bloqueo conjunto por edades de competencia (dupla) */
+  partnerFechaNacimientoIssue: string | null;
   partnerLookupInfo: { nombre: string } | null;
   handlePartnerCedulaChange: (value: string) => void;
   /** Identidad: documento de la sesión cuando NO coincide con el escrito
@@ -2563,6 +2655,7 @@ function renderStep1({
   lookupInfo,
   calculatedAge,
   birthDateIssue,
+  fechaNacimientoIssue,
   errors,
   update,
   handleCedulaChange,
@@ -2573,6 +2666,7 @@ function renderStep1({
   duplaAvailable,
   partnerAge,
   partnerBirthDateIssue,
+  partnerFechaNacimientoIssue,
   partnerLookupInfo,
   handlePartnerCedulaChange,
   sessionIdentityDoc,
@@ -2968,18 +3062,18 @@ function renderStep1({
             value={formData.fechaNacimiento}
             onChange={(e) => update("fechaNacimiento", e.target.value)}
             max={toInputDate(new Date())}
-            aria-invalid={!!errors.fechaNacimiento || !!birthDateIssue}
+            aria-invalid={!!errors.fechaNacimiento || !!fechaNacimientoIssue}
           />
           <FieldError message={errors.fechaNacimiento} />
         </div>
 
         <div>
           <Label className="mb-1.5 block">
-            <Trophy className="size-3.5" /> Edad calculada
+            <Trophy className="size-3.5" /> Edad de competencia
           </Label>
           <div
             className={`flex h-9 items-center rounded-md border px-3 text-sm ${
-              birthDateIssue
+              fechaNacimientoIssue
                 ? "border-red-300 bg-red-50"
                 : "border-gray-200 bg-gray-50"
             }`}
@@ -2987,7 +3081,7 @@ function renderStep1({
             {calculatedAge !== null ? (
               <span
                 className={`font-semibold ${
-                  birthDateIssue ? "text-red-600" : "text-gray-800"
+                  fechaNacimientoIssue ? "text-red-600" : "text-gray-800"
                 }`}
               >
                 {calculatedAge} años
@@ -2998,9 +3092,16 @@ function renderStep1({
               </span>
             )}
           </div>
-          {birthDateIssue && (
+          {/* Regla del evento: cómo se calcula la edad de competencia que
+              rige categorías y bloqueos (Año Calendario por defecto). */}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {(event.ageCalcMode || "calendar_year") !== "event_day"
+              ? "Regla del evento: Año Calendario — se toma la edad que cumples durante el año de la carrera (hasta el 31 de diciembre)."
+              : "Regla del evento: edad exacta cumplida al día de la carrera."}
+          </p>
+          {fechaNacimientoIssue && (
             <p className="mt-1 flex items-center gap-1 text-xs font-medium text-red-600">
-              <AlertCircle className="size-3" /> {birthDateIssue}
+              <AlertCircle className="size-3" /> {fechaNacimientoIssue}
             </p>
           )}
         </div>
@@ -3306,18 +3407,18 @@ function renderStep1({
                 value={formData.partnerFechaNacimiento}
                 onChange={(e) => update("partnerFechaNacimiento", e.target.value)}
                 max={toInputDate(new Date())}
-                aria-invalid={!!errors.partnerFechaNacimiento || !!partnerBirthDateIssue}
+                aria-invalid={!!errors.partnerFechaNacimiento || !!partnerFechaNacimientoIssue}
               />
               <FieldError message={errors.partnerFechaNacimiento} />
             </div>
 
             <div>
               <Label className="mb-1.5 block">
-                <Trophy className="size-3.5" /> Edad calculada
+                <Trophy className="size-3.5" /> Edad de competencia
               </Label>
               <div
                 className={`flex h-9 items-center rounded-md border px-3 text-sm ${
-                  partnerBirthDateIssue
+                  partnerFechaNacimientoIssue
                     ? "border-red-300 bg-red-50"
                     : "border-gray-200 bg-gray-50"
                 }`}
@@ -3325,7 +3426,7 @@ function renderStep1({
                 {partnerAge !== null ? (
                   <span
                     className={`font-semibold ${
-                      partnerBirthDateIssue ? "text-red-600" : "text-gray-800"
+                      partnerFechaNacimientoIssue ? "text-red-600" : "text-gray-800"
                     }`}
                   >
                     {partnerAge} años
@@ -3336,9 +3437,9 @@ function renderStep1({
                   </span>
                 )}
               </div>
-              {partnerBirthDateIssue && (
+              {partnerFechaNacimientoIssue && (
                 <p className="mt-1 flex items-center gap-1 text-xs font-medium text-red-600">
-                  <AlertCircle className="size-3" /> {partnerBirthDateIssue}
+                  <AlertCircle className="size-3" /> {partnerFechaNacimientoIssue}
                 </p>
               )}
             </div>
@@ -3822,7 +3923,7 @@ function renderStep2({
                   <Lock className="size-3" />
                   {isDiscapacidadCategory
                     ? `Categoría Discapacidad de ${selectedDistance?.label || "esta distancia"} · tu edad real: ${calculatedAge} años`
-                    : `Calculada con tu edad actual: ${calculatedAge} años`}
+                    : `Calculada con tu edad de competencia: ${calculatedAge} años`}
                 </p>
               </div>
               <div className="shrink-0 text-right">

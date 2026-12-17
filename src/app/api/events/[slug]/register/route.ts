@@ -195,6 +195,18 @@ export async function POST(
       );
     }
 
+    // ── EDAD DE COMPETENCIA bajo la regla del evento (ageCalcMode) ──
+    // 'calendar_year' (default, normativa general): año del evento − año de
+    // nacimiento — la edad que el participante cumple durante el año de la
+    // carrera hasta el 31 de diciembre. 'event_day': edad exacta al día del
+    // evento. Es LA MISMA regla que aplica el formulario público: rige la
+    // validación de categorías y el bloqueo por edad mínima en TODO evento.
+    const competitionAge = calculateAge(
+      dateOfBirth,
+      event.date.toISOString(),
+      event.ageCalcMode || "calendar_year"
+    );
+
     // ── Métodos y pasarelas habilitados por el organizador (sección 3) ──
     // El filtro que ve el formulario público se refuerza AQUÍ server-side:
     // si el evento tiene una selección explícita y el método enviado no está
@@ -413,7 +425,7 @@ export async function POST(
       }
     }
     if (event.sportType === "mtb" && !skipCategoryValidation && !wantsDiscapacidad) {
-      const age = calculateAge(dateOfBirth, event.date.toISOString(), event.ageCalcMode || "calendar_year");
+      const age = competitionAge;
       const legacyCats: CategoryOption[] = parseEventCategories(event.categories, "mtb");
 
       let validation: { valid: boolean; error?: string };
@@ -597,6 +609,95 @@ export async function POST(
         }
       } catch {
         // Si la verificación falla, continúa (no bloquea el flujo clásico)
+      }
+    }
+
+    // ── EDAD DE COMPETENCIA vs CATEGORÍAS DEL EVENTO (no-MTB, sin discapacidad) ──
+    // Refuerzo server-side de la regla general de edad (ageCalcMode — Año
+    // Calendario por defecto), espejo EXACTO del bloqueo del formulario
+    // público: si la edad de competencia NO entra en NINGUNA categoría real
+    // de la pestaña elegida (o generales del evento si aquella no tiene), la
+    // inscripción se RECHAZA con 400 — nadie inscrito en una categoría que no
+    // le corresponde aunque la petición se arme a mano o llegue de una página
+    // vieja. Y si la categoría resuelta por nombre/hint no le corresponde por
+    // edad, se REASIGNA automáticamente a la fila que sí encaja (género
+    // compatible primero, rango más estrecho después) — el precio de la
+    // categoría se calcula MÁS ADELANTE desde categoryId, así que la
+    // reasignación arrastra el precio correcto. La fila Discapacidad de una
+    // pestaña modal (10K Silla de Ruedas) es elegible como cualquier fila.
+    // Eventos sin categorías configuradas (pestaña vacía y sin generales) o
+    // inscripciones de discapacidad: SIN bloqueo (compatibilidad total).
+    if (!wantsDiscapacidad && event.sportType !== "mtb") {
+      try {
+        let poolRows = chosenDistance
+          ? await db.category.findMany({
+              where: { eventId: event.id, distanceId: chosenDistance.id },
+            })
+          : [];
+        if (poolRows.length === 0) {
+          poolRows = await db.category.findMany({
+            where: { eventId: event.id, distanceId: null },
+          });
+        }
+        if (poolRows.length > 0) {
+          const modoRegla =
+            (event.ageCalcMode || "calendar_year") === "event_day"
+              ? "edad exacta al día del evento"
+              : "año calendario";
+          const ageFits = (c: { minAge: number; maxAge: number }) =>
+            competitionAge >= c.minAge &&
+            (c.maxAge === 0 || c.maxAge >= 100 || competitionAge <= c.maxAge);
+          const fitting = poolRows.filter(ageFits);
+          if (fitting.length === 0) {
+            const minA = Math.min(...poolRows.map((c) => c.minAge));
+            const maxA = Math.max(
+              ...poolRows.map((c) =>
+                c.maxAge === 0 || c.maxAge >= 100 ? 999 : c.maxAge
+              )
+            );
+            // Por debajo del mínimo configurado → mensaje de edad mínima
+            // (el caso típico: menores de 15 en carreras 15+). Encima del
+            // rango completo → mensaje de rango.
+            const msg =
+              competitionAge < minA
+                ? `La edad de competencia (${competitionAge} años) no alcanza la edad mínima del evento (${minA} años) bajo la regla de edad: ${modoRegla}. No se completó la inscripción.`
+                : maxA >= 999
+                  ? `La edad de competencia (${competitionAge} años) no entra en ninguna categoría de este evento — la categoría más joven pide mínimo ${minA} años (regla de edad: ${modoRegla}). No se completó la inscripción.`
+                  : `La edad de competencia (${competitionAge} años) no entra en ninguna categoría de este evento (rango configurado: ${minA}–${maxA} años). No se completó la inscripción.`;
+            return NextResponse.json(
+              { error: msg },
+              { status: 400 }
+            );
+          }
+          const resolved = categoryId
+            ? poolRows.find((c) => c.id === categoryId)
+            : undefined;
+          if ((resolved && !ageFits(resolved)) || !categoryId) {
+            // La fila resuelta no le corresponde por edad (o no hubo fila:
+            // nombre sintético, vacío o no matcheado) → mejor fila que SÍ
+            // encaje: género compatible primero, rango más estrecho después
+            const compatGender = fitting.filter(
+              (c) =>
+                !c.gender ||
+                c.gender === "Mixto" ||
+                c.gender === "MIX" ||
+                c.gender === "ALL" ||
+                c.gender === gender
+            );
+            const pick = (compatGender.length > 0 ? compatGender : fitting)
+              .slice()
+              .sort(
+                (a, b) =>
+                  a.maxAge - a.minAge - (b.maxAge - b.minAge)
+              )[0];
+            if (pick && (!resolved || resolved.id !== pick.id)) {
+              categoryId = pick.id;
+              categoryName = pick.name;
+            }
+          }
+        }
+      } catch {
+        // Si la verificación falla, no bloquea el flujo (compatibilidad)
       }
     }
 

@@ -393,29 +393,104 @@ export async function POST(
 
       // ── Montos SERVER-SIDE (tasa BCV congelada por participante) ──
       // Categoría real del participante → precio de la pestaña → precio del evento
+      // ── EDAD DE COMPETENCIA vs CATEGORÍAS (no-MTB) — regla del evento ──
+      // La categoría del participante se valida y se ASIGNA por su edad de
+      // competencia bajo la regla del evento (ageCalcMode — Año Calendario
+      // por defecto): si NO entra en ninguna fila de SU pestaña (o generales
+      // si aquella no tiene), la inscripción del grupo se RECHAZA con 400;
+      // si la fila que casaba por nombre no le corresponde por edad, se
+      // reasigna a la mejor fila que sí encaje (género compatible primero,
+      // rango más estrecho después) — el precio sale de la fila asignada.
       let pCategoryId: string | null = null;
       let pDiscapacidad = false;
       let pCategoryPrice: number | null = null;
       let pHasCategoryPrice = false;
-      try {
-        const catMatch = await db.category.findFirst({
-          where: {
-            eventId: event.id,
-            name: p.category,
-            ...(pDist ? { distanceId: pDist.id } : {}),
-          },
-          select: { id: true, price: true, isDiscapacidad: true },
-        });
-        if (catMatch) {
-          pCategoryId = catMatch.id;
-          pCategoryPrice = catMatch.price;
-          pHasCategoryPrice = true;
-          // Discapacidad (Task B): si la categoría del participante es la
-          // Discapacidad de la pestaña, la inscripción queda marcada.
-          pDiscapacidad = catMatch.isDiscapacidad === true;
+      if (event.sportType !== "mtb") {
+        try {
+          let rows = await db.category.findMany({
+            where: {
+              eventId: event.id,
+              ...(pDist ? { distanceId: pDist.id } : {}),
+            },
+          });
+          if (rows.length === 0 && pDist) {
+            rows = await db.category.findMany({
+              where: { eventId: event.id, distanceId: null },
+            });
+          }
+          if (rows.length > 0) {
+            const pAge = calculateAge(
+              p.dateOfBirth,
+              event.date.toISOString(),
+              event.ageCalcMode || "calendar_year"
+            );
+            const ageFits = (c: { minAge: number; maxAge: number }) =>
+              pAge >= c.minAge &&
+              (c.maxAge === 0 || c.maxAge >= 100 || pAge <= c.maxAge);
+            const fitting = rows.filter(ageFits);
+            if (fitting.length === 0) {
+              const minA = Math.min(...rows.map((c) => c.minAge));
+              return NextResponse.json(
+                {
+                  error: `${p.firstName} ${p.lastName}: la edad de competencia (${pAge} años) no entra en ninguna categoría de este evento — la categoría más joven pide mínimo ${minA} años bajo la regla de edad del evento. No se completó la inscripción del grupo.`,
+                },
+                { status: 400 }
+              );
+            }
+            const wanted = String(p.category || "").trim().toUpperCase();
+            const byName = wanted
+              ? fitting.find(
+                  (c) => c.name.trim().toUpperCase() === wanted
+                )
+              : undefined;
+            const compatGender = fitting.filter(
+              (c) =>
+                !c.gender ||
+                c.gender === "Mixto" ||
+                c.gender === "MIX" ||
+                c.gender === "ALL" ||
+                c.gender === p.gender
+            );
+            const pick =
+              byName ||
+              (compatGender.length > 0 ? compatGender : fitting)
+                .slice()
+                .sort(
+                  (a, b) => a.maxAge - a.minAge - (b.maxAge - b.minAge)
+                )[0];
+            if (pick) {
+              pCategoryId = pick.id;
+              pCategoryPrice = pick.price;
+              pHasCategoryPrice = true;
+              // Discapacidad (Task B): si la categoría asignada es la
+              // Discapacidad de la pestaña, la inscripción queda marcada.
+              pDiscapacidad = pick.isDiscapacidad === true;
+            }
+          }
+        } catch {
+          pCategoryId = null;
         }
-      } catch {
-        pCategoryId = null;
+      } else {
+        // MTB: mantiene la resolución original por nombre (la validación
+        // edad/género/perfil ya se hizo arriba para cada participante)
+        try {
+          const catMatch = await db.category.findFirst({
+            where: {
+              eventId: event.id,
+              name: p.category,
+              ...(pDist ? { distanceId: pDist.id } : {}),
+            },
+            select: { id: true, price: true, isDiscapacidad: true },
+          });
+          if (catMatch) {
+            pCategoryId = catMatch.id;
+            pCategoryPrice = catMatch.price;
+            pHasCategoryPrice = true;
+            pDiscapacidad = catMatch.isDiscapacidad === true;
+          }
+        } catch {
+          pCategoryId = null;
+        }
       }
       const pBase = pHasCategoryPrice
         ? pCategoryPrice || 0

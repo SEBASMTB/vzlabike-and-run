@@ -579,6 +579,76 @@ export async function POST(
       }
     }
 
+    // ── EDAD DE COMPETENCIA vs CATEGORÍAS (no-MTB) — regla del evento ──
+    // La categoría de la dupla es COMPARTIDA: bajo la regla de edad del
+    // evento (ageCalcMode — Año Calendario por defecto) debe existir UNA
+    // fila que acepte a AMBOS integrantes. Si ninguna fila encaja (típicamente
+    // un menor de 15 en un evento cuya categoría más joven empieza en 15), la
+    // inscripción se RECHAZA con 400; y si la fila resuelta por nombre no le
+    // corresponde por edad a alguno de los dos, se REASIGNA a la mejor fila
+    // que sí acepte a ambos (dupla preferida, rango más estrecho) — la
+    // reasignación ocurre ANTES del snapshot de precios, que salen de
+    // categoryId. Pestaña vacía y sin generales → sin bloqueo (compatibilidad).
+    if (event.sportType !== "mtb") {
+      try {
+        const age1 = calculateAge(
+          member.dateOfBirth,
+          event.date.toISOString(),
+          event.ageCalcMode || "calendar_year"
+        );
+        const age2 = calculateAge(
+          partner.dateOfBirth,
+          event.date.toISOString(),
+          event.ageCalcMode || "calendar_year"
+        );
+        let poolRows = chosenDistance
+          ? await db.category.findMany({
+              where: { eventId: event.id, distanceId: chosenDistance.id },
+            })
+          : [];
+        if (poolRows.length === 0) {
+          poolRows = await db.category.findMany({
+            where: { eventId: event.id, distanceId: null },
+          });
+        }
+        if (poolRows.length > 0) {
+          const fitsBoth = (c: { minAge: number; maxAge: number }) =>
+            age1 >= c.minAge &&
+            (c.maxAge === 0 || c.maxAge >= 100 || age1 <= c.maxAge) &&
+            age2 >= c.minAge &&
+            (c.maxAge === 0 || c.maxAge >= 100 || age2 <= c.maxAge);
+          const fitting = poolRows.filter(fitsBoth);
+          if (fitting.length === 0) {
+            return NextResponse.json(
+              {
+                error: `Ninguna categoría del evento acepta las edades de competencia de los dos integrantes (${age1} y ${age2} años) bajo la regla de edad del evento. No se completó la inscripción.`,
+              },
+              { status: 400 }
+            );
+          }
+          const resolved = categoryId
+            ? poolRows.find((c) => c.id === categoryId)
+            : undefined;
+          if (resolved && !fitsBoth(resolved)) {
+            const duplaRows = fitting.filter(
+              (c) =>
+                (c as { modality?: string }).modality === "DUPLA" ||
+                /dupla|pareja/i.test(c.name)
+            );
+            const candidates = duplaRows.length > 0 ? duplaRows : fitting;
+            const pick = candidates.slice().sort(
+              (a, b) => a.maxAge - a.minAge - (b.maxAge - b.minAge)
+            )[0];
+            if (pick && pick.id !== resolved.id) {
+              categoryId = pick.id;
+            }
+          }
+        }
+      } catch {
+        // Si la verificación falla, no bloquea el flujo (compatibilidad)
+      }
+    }
+
     // ── Montos SERVER-SIDE por integrante (tasa BCV congelada) ──
     // COBRO POR PERSONA: cada fila guarda su propio monto; el total de la
     // dupla es la suma. Precedencia idéntica a /register: categoría real →

@@ -3886,6 +3886,56 @@ export default function EventFormPage({
             </div>
           </div>
 
+          {/* ── Cálculo de Edad (regla general por evento) ──
+              Define cómo se calcula la edad de competencia que rige la
+              asignación automática de categorías y el bloqueo por edad
+              mínima, tanto en el formulario público como en el backend.
+              Año Calendario es la opción POR DEFECTO (normativa de las
+              carreras: la edad que el participante cumple durante el año
+              del evento, hasta el 31 de diciembre). */}
+          <div className="mb-4 border rounded-lg p-4 space-y-3">
+            <div>
+              <Label className="text-sm font-semibold">Cálculo de Edad de Competencia</Label>
+              <p className="text-xs text-muted-foreground mt-1">
+                Define cómo se calcula la edad del participante para asignar su categoría y validar la edad mínima.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => updateField("ageCalcMode", "calendar_year")}
+                className={cn(
+                  "text-left p-3 rounded-lg border-2 transition-all",
+                  formData.ageCalcMode !== "event_day"
+                    ? "border-red-400 bg-red-50"
+                    : "border-gray-200 hover:border-gray-300"
+                )}
+              >
+                <p className="text-sm font-semibold">Año Calendario (recomendado)</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Edad = Año del evento − Año de nacimiento. Cuenta la edad que el participante cumple durante ese
+                  año (hasta el 31 de diciembre). Ej.: cumple 15 en diciembre del año de la carrera → compite con 15.
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => updateField("ageCalcMode", "event_day")}
+                className={cn(
+                  "text-left p-3 rounded-lg border-2 transition-all",
+                  formData.ageCalcMode === "event_day"
+                    ? "border-red-400 bg-red-50"
+                    : "border-gray-200 hover:border-gray-300"
+                )}
+              >
+                <p className="text-sm font-semibold">Fecha exacta del evento</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Edad cumplida exacta al día de la carrera (día, mes y año). Solo para eventos puntuales que lo
+                  requieran.
+                </p>
+              </button>
+            </div>
+          </div>
+
           {/* ── Mis plantillas guardadas (biblioteca reutilizable) ──
               Además de generar cada 5/10 años, el organizador puede guardar
               SUS PROPIAS plantillas con nombre y reutilizarlas en futuros

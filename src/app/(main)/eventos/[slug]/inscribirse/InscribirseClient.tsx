@@ -36,6 +36,11 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
   const [event, setEvent] = useState<any>(null);
   const [categories, setCategories] = useState<any[]>([]);
   const [distances, setDistances] = useState<any[]>([]);
+  // Regla de cálculo de la edad de competencia del evento
+  // ('calendar_year' = año calendario — por defecto — | 'event_day' = edad
+  // exacta al día de la carrera). Llega en la respuesta de /categories; si
+  // esa carga falla se usa el del propio evento (campo ageCalcMode).
+  const [ageCalcMode, setAgeCalcMode] = useState<string>("");
   const [sessionRunner, setSessionRunner] = useState<RunnerProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -63,6 +68,8 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
           ? catData.categories
           : [];
       setCategories(list);
+      // Regla de edad de competencia del evento (año calendario por defecto)
+      if (catData?.ageCalcMode) setAgeCalcMode(String(catData.ageCalcMode));
       // Pestañas de distancia con cupos VIVOS y flag "agotada" (vacío
       // = modo clásico sin distancias; el wizard no muestra selector)
       if (Array.isArray(catData?.distances)) setDistances(catData.distances);
@@ -299,6 +306,10 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     // aceptara un único método (bug reportado: solo Pago Móvil activo y el
     // público veía las 5). La API pública ya sirve la columna completa.
     paymentMethodsEnabled: event.paymentMethodsEnabled,
+    // Regla de cálculo de la edad de competencia (Año Calendario por
+    // defecto): el wizard la usa para mostrar la edad que rige categorías
+    // y bloqueos — la MISMA regla que aplica el backend al registrar.
+    ageCalcMode: ageCalcMode || event.ageCalcMode || "calendar_year",
     // Pestañas de distancia (con cupos vivos y "agotada") — del endpoint de
     // categorías (fuente fresca) o del evento como respaldo
     distances: Array.isArray(distances) && distances.length > 0
