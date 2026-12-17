@@ -4,7 +4,10 @@ import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
-import { normalizePaymentRef } from "@/lib/payment-accounts";
+import {
+  normalizePaymentRef,
+  parsePaymentMethodsEnabled,
+} from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
 import { computeTakenByDistance } from "@/lib/distances";
@@ -190,6 +193,30 @@ export async function POST(
         { error: "Evento no encontrado" },
         { status: 404 }
       );
+    }
+
+    // ── Métodos y pasarelas habilitados por el organizador (sección 3) ──
+    // El filtro que ve el formulario público se refuerza AQUÍ server-side:
+    // si el evento tiene una selección explícita y el método enviado no está
+    // en ella (página vieja abierta durante un cambio del panel, o petición
+    // armada a mano), el registro se rechaza. Selección vacía ("", eventos
+    // legados) = catálogo completo — exactamente el mismo criterio de la UI.
+    {
+      const enabledMethods = parsePaymentMethodsEnabled(
+        event.paymentMethodsEnabled
+      );
+      if (
+        enabledMethods.length > 0 &&
+        !enabledMethods.includes(String(paymentMethod))
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "El método de pago seleccionado no está disponible para este evento",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     // ── Ventana de inscripción (autoprogramación, hora America/Caracas) ──

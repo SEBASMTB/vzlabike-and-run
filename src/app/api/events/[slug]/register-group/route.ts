@@ -4,6 +4,7 @@ import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { parsePaymentMethodsEnabled } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { computeTakenByDistance } from "@/lib/distances";
 import { computeRegistrationAmounts } from "@/lib/bcv";
@@ -125,6 +126,26 @@ export async function POST(
         { error: "Evento no encontrado" },
         { status: 404 }
       );
+    }
+
+    // ── Métodos y pasarelas habilitados (mismo guard server-side que
+    // /register): la selección explícita del panel manda también en grupo.
+    {
+      const enabledMethods = parsePaymentMethodsEnabled(
+        event.paymentMethodsEnabled
+      );
+      if (
+        enabledMethods.length > 0 &&
+        !enabledMethods.includes(String(paymentMethod))
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "El método de pago seleccionado no está disponible para este evento",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     // ── Ventana de inscripción (autoprogramación, hora America/Caracas) ──

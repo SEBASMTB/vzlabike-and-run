@@ -293,6 +293,12 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     includesJersey: Boolean(event.includesJersey || event.hasJerseyGuide),
     // Cuentas de destino de pago configurables (se muestran solo en el Paso 3)
     paymentAccounts: event.paymentAccounts,
+    // Métodos y pasarelas habilitados por el organizador (sección 3 · Datos
+    // de pago del panel). SIN esta línea el wizard recibía undefined y
+    // mostraba SIEMPRE el catálogo completo de 5 tarjetas aunque el evento
+    // aceptara un único método (bug reportado: solo Pago Móvil activo y el
+    // público veía las 5). La API pública ya sirve la columna completa.
+    paymentMethodsEnabled: event.paymentMethodsEnabled,
     // Pestañas de distancia (con cupos vivos y "agotada") — del endpoint de
     // categorías (fuente fresca) o del evento como respaldo
     distances: Array.isArray(distances) && distances.length > 0

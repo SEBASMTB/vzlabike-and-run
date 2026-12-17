@@ -1235,6 +1235,20 @@ export function RegistrationWizard({
     return METODOS_PAGO.filter((m) => enabled.includes(m.id));
   }, [event.paymentMethodsEnabled]);
 
+  // Preselección automática: si el evento deja habilitado UN ÚNICO método de
+  // pago, va marcado de entrada — el corredor no tiene que «elegir» lo único
+  // posible. Se re-aplica sola tras cualquier reinicio del formulario («Para
+  // mí / Para otra persona», dupla → EMPTY_FORM) porque el efecto vigila
+  // paymentMethod: al volver a "" se vuelve a marcar. Con 2+ métodos no se
+  // marca ninguno: la elección sigue siendo del corredor.
+  useEffect(() => {
+    if (metodosDisponibles.length !== 1) return;
+    const onlyId = metodosDisponibles[0].id;
+    setFormData((d) =>
+      d.paymentMethod === onlyId ? d : { ...d, paymentMethod: onlyId }
+    );
+  }, [metodosDisponibles, formData.paymentMethod]);
+
   // Cuentas que coinciden con el método seleccionado (o todas si aún no elige)
   const visibleAccounts = useMemo(() => {
     if (!selectedPaymentMethod) return paymentAccounts;

@@ -12,7 +12,10 @@ import {
   type CategoryOption,
 } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
-import { normalizePaymentRef } from "@/lib/payment-accounts";
+import {
+  normalizePaymentRef,
+  parsePaymentMethodsEnabled,
+} from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
 import { computeTakenByDistance } from "@/lib/distances";
@@ -289,6 +292,26 @@ export async function POST(
     // 404 (como un evento inexistente) hasta que el admin lo active.
     if (!event.published) {
       return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
+    }
+
+    // ── Métodos y pasarelas habilitados (mismo guard server-side que
+    // /register): la selección explícita del panel manda también en dupla.
+    {
+      const enabledMethods = parsePaymentMethodsEnabled(
+        event.paymentMethodsEnabled
+      );
+      if (
+        enabledMethods.length > 0 &&
+        !enabledMethods.includes(String(paymentMethod))
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "El método de pago seleccionado no está disponible para este evento",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const windowInfo = evaluateRegistrationWindow(event);
