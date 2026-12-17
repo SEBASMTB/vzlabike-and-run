@@ -100,9 +100,83 @@ async function notifyRejectionSafe(regId: string): Promise<boolean> {
  *   - reject: rechaza con motivo obligatorio, libera el dorsal y envía el
  *     correo de rechazo al corredor (motivo + cómo corregir/reportar pago).
  *   - delete: elimina permanentemente.
+ *   - delete-scope: ELIMINACIÓN POR LOTES según el estado dentro de UN
+ *     evento concreto (Pendientes / Aprobadas / Rechazadas / Todas). Cuenta
+ *     dentro de la transacción y, si el organizador confirmó un número
+ *     distinto al actual (expectedCount), aborta con 409 para que revise de
+ *     nuevo — nunca borra más de lo que se le mostró.
  *
- * Body: { action: "approve" | "reject" | "delete", ids: string[], reason?: string }
+ * Body: { action: "approve" | "reject" | "delete" | "delete-scope", ids?: string[], reason?: string, eventId?: string, status?: "PENDING" | "APPROVED" | "REJECTED" | "ALL", expectedCount?: number }
  */
+
+/** Estados válidos del borrado por lotes */
+const DELETE_SCOPES = ["PENDING", "APPROVED", "REJECTED", "ALL"] as const;
+type DeleteScope = (typeof DELETE_SCOPES)[number];
+
+/** Conteo por estado (LOWER, mismo criterio del listado del panel) de un
+ *  evento. Con el estado "ALL" o sin estado devuelve el total del evento. */
+async function countByScope(
+  eventId: string,
+  scope?: DeleteScope
+): Promise<number> {
+  if (!scope || scope === "ALL") {
+    const rows = await db.$queryRaw`SELECT COUNT(*) as count FROM Registration WHERE eventId = ${eventId}`;
+    return Number((rows as Array<{ count: number | bigint }>)[0]?.count || 0);
+  }
+  const rows = await db.$queryRaw`SELECT COUNT(*) as count FROM Registration WHERE eventId = ${eventId} AND LOWER(status) = LOWER(${scope})`;
+  return Number((rows as Array<{ count: number | bigint }>)[0]?.count || 0);
+}
+
+/** GET /api/admin/registrations/bulk?eventId=…
+ *
+ * Conteos por estado del evento (para el diálogo «Eliminar por lotes»):
+ * muestra al organizador EXACTAMENTE cuántas inscripciones borraría cada
+ * lote antes de pedirle la confirmación. */
+export async function GET(request: NextRequest) {
+  try {
+    const authError = requireAuth(request);
+    if (authError) return authError;
+
+    const { searchParams } = new URL(request.url);
+    const eventId = String(searchParams.get("eventId") || "").trim();
+    if (!eventId) {
+      return NextResponse.json(
+        { error: "eventId es obligatorio" },
+        { status: 400 }
+      );
+    }
+
+    const event = await db.event.findUnique({
+      where: { id: eventId },
+      select: { id: true, title: true },
+    });
+    if (!event) {
+      return NextResponse.json(
+        { error: "Evento no encontrado" },
+        { status: 404 }
+      );
+    }
+
+    const [pending, approved, rejected, all] = await Promise.all([
+      countByScope(eventId, "PENDING"),
+      countByScope(eventId, "APPROVED"),
+      countByScope(eventId, "REJECTED"),
+      countByScope(eventId, "ALL"),
+    ]);
+
+    return NextResponse.json({
+      event: { id: event.id, title: event.title },
+      counts: { PENDING: pending, APPROVED: approved, REJECTED: rejected, ALL: all },
+    });
+  } catch (err) {
+    console.error("[API admin registrations bulk GET] Error:", err);
+    return NextResponse.json(
+      { error: "Error al contar inscripciones" },
+      { status: 500 }
+    );
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const authError = requireAuth(request);
@@ -115,9 +189,84 @@ export async function POST(request: NextRequest) {
     const action = String(body.action || "");
     const ids: string[] = Array.isArray(body.ids) ? body.ids.map(String) : [];
 
-    if (!["approve", "reject", "delete"].includes(action)) {
+    if (!["approve", "reject", "delete", "delete-scope"].includes(action)) {
       return NextResponse.json({ error: "Acción no válida" }, { status: 400 });
     }
+
+    // ── delete-scope: eliminación por lotes según estado en UN evento ──
+    if (action === "delete-scope") {
+      const eventId = String(body.eventId || "").trim();
+      const scope = String(body.status || "").toUpperCase() as DeleteScope;
+      if (!eventId) {
+        return NextResponse.json(
+          { error: "eventId es obligatorio para el borrado por lotes" },
+          { status: 400 }
+        );
+      }
+      if (!DELETE_SCOPES.includes(scope)) {
+        return NextResponse.json(
+          { error: "Estado del lote no válido (PENDING, APPROVED, REJECTED o ALL)" },
+          { status: 400 }
+        );
+      }
+      const event = await db.event.findUnique({
+        where: { id: eventId },
+        select: { id: true },
+      });
+      if (!event) {
+        return NextResponse.json(
+          { error: "Evento no encontrado" },
+          { status: 404 }
+        );
+      }
+      // El organizador confirmó una cantidad exacta: si la BD ya no coincide
+      // (alguien inscribió/borró algo entre la vista previa y el clic), se
+      // aborta SIN BORRAR NADA — re-abre el diálogo y confirma de nuevo.
+      const expectedCount =
+        typeof body.expectedCount === "number"
+          ? Math.trunc(body.expectedCount)
+          : null;
+
+      const deleted = await db.$transaction(async (tx) => {
+        let current = 0;
+        if (!scope || scope === "ALL") {
+          const rows = await tx.$queryRaw`SELECT COUNT(*) as count FROM Registration WHERE eventId = ${eventId}`;
+          current = Number((rows as Array<{ count: number | bigint }>)[0]?.count || 0);
+        } else {
+          const rows = await tx.$queryRaw`SELECT COUNT(*) as count FROM Registration WHERE eventId = ${eventId} AND LOWER(status) = LOWER(${scope})`;
+          current = Number((rows as Array<{ count: number | bigint }>)[0]?.count || 0);
+        }
+        if (expectedCount != null && current !== expectedCount) {
+          return { deleted: -1, current };
+        }
+        if (!scope || scope === "ALL") {
+          await tx.$executeRaw`DELETE FROM Registration WHERE eventId = ${eventId}`;
+        } else {
+          await tx.$executeRaw`DELETE FROM Registration WHERE eventId = ${eventId} AND LOWER(status) = LOWER(${scope})`;
+        }
+        return { deleted: current, current };
+      });
+
+      if (deleted.deleted < 0) {
+        return NextResponse.json(
+          {
+            error: `El número de inscripciones cambió (ahora hay ${deleted.current}). Revisa los conteos y vuelve a confirmar.`,
+            currentCount: deleted.current,
+          },
+          { status: 409 }
+        );
+      }
+      // El borrado libera los dorsales de esas filas (el número vuelve al
+      // lote disponible) y los cupos se recalculan solos: los contadores del
+      // panel y el mapa de dorsales se refrescan con la siguiente carga.
+      return NextResponse.json({
+        action,
+        ok: true,
+        deleted: deleted.deleted,
+        scope,
+      });
+    }
+
     if (ids.length === 0) {
       return NextResponse.json(
         { error: "Selecciona al menos una inscripción" },

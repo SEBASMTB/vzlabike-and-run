@@ -241,6 +241,25 @@ interface QuickResult {
   emailSent?: boolean;
 }
 
+// ── Eliminación por lotes (según el estado del evento) ──
+type BatchScope = "PENDING" | "APPROVED" | "REJECTED" | "ALL";
+
+interface BatchCounts {
+  PENDING: number;
+  APPROVED: number;
+  REJECTED: number;
+  ALL: number;
+}
+
+const BATCH_SCOPES: BatchScope[] = ["PENDING", "APPROVED", "REJECTED", "ALL"];
+
+const batchScopeLabels: Record<BatchScope, string> = {
+  PENDING: "Pendientes",
+  APPROVED: "Aprobadas",
+  REJECTED: "Rechazadas",
+  ALL: "Todas las inscripciones",
+};
+
 const statusColors: Record<string, string> = {
   PENDING: "bg-amber-100 text-amber-700 border-amber-200",
   APPROVED: "bg-emerald-100 text-emerald-700 border-emerald-200",
@@ -362,6 +381,16 @@ export default function AdminInscripcionesPage() {
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [rejectTargetIds, setRejectTargetIds] = useState<string[]>([]);
   const [rejectReason, setRejectReason] = useState("");
+
+  // ── Eliminación por lotes según el estado del evento ──
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchStep, setBatchStep] = useState<"choose" | "confirm">("choose");
+  const [batchScope, setBatchScope] = useState<BatchScope | "">("");
+  const [batchCounts, setBatchCounts] = useState<BatchCounts | null>(null);
+  const [batchCountsLoading, setBatchCountsLoading] = useState(false);
+  const [batchWorking, setBatchWorking] = useState(false);
+  // Confirmación del borrado de las inscripciones SELECCIONADAS (barra masiva)
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
 
   // ── Pagos sin Ficha (conciliación) ──
   const [payments, setPayments] = useState<PaymentRecordUI[]>([]);
@@ -812,9 +841,10 @@ export default function AdminInscripcionesPage() {
     });
   };
 
-  const selectableIds = registrations
-    .filter((r) => normalizeStatus(r.status) === "PENDING")
-    .map((r) => r.id);
+  // Selección masiva sobre TODAS las filas visibles (cualquier estado):
+  // además de aprobar/rechazar pendientes, permite eliminar por selección
+  // inscripciones aprobadas o rechazadas también.
+  const selectableIds = registrations.map((r) => r.id);
 
   const toggleSelectAll = () => {
     const allSelected =
@@ -869,6 +899,99 @@ export default function AdminInscripcionesPage() {
       });
     } finally {
       setBulkWorking(false);
+    }
+  };
+
+  // ── Eliminación por lotes según el estado
+  // (Pendientes / Aprobadas / Rechazadas / Todas) ──
+
+  const loadBatchCounts = useCallback(async (eventId: string) => {
+    setBatchCountsLoading(true);
+    try {
+      const res = await fetch(
+        `/api/admin/registrations/bulk?eventId=${encodeURIComponent(eventId)}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setBatchCounts(data.counts || null);
+      } else {
+        setBatchCounts(null);
+      }
+    } catch {
+      setBatchCounts(null);
+    } finally {
+      setBatchCountsLoading(false);
+    }
+  }, []);
+
+  const openBatchDialog = () => {
+    setBatchStep("choose");
+    setBatchScope("");
+    setBatchCounts(null);
+    setBatchOpen(true);
+    if (eventFilter !== "all") loadBatchCounts(eventFilter);
+  };
+
+  const batchEventTitle =
+    eventFilter !== "all"
+      ? events.find((e) => e.id === eventFilter)?.title || ""
+      : "";
+
+  const runBatchDelete = async () => {
+    if (!batchScope || eventFilter === "all" || !batchCounts) return;
+    const eventId = eventFilter;
+    const expected = batchCounts[batchScope] ?? 0;
+    setBatchWorking(true);
+    try {
+      const res = await fetch("/api/admin/registrations/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "delete-scope",
+          eventId,
+          status: batchScope,
+          expectedCount: expected,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        const n = data?.deleted ?? 0;
+        toast({
+          title: "Eliminación por lotes completada",
+          description: `${n} inscripción${n === 1 ? "" : "es"} eliminada${n === 1 ? "" : "s"} del evento — dorsales liberados y cupos actualizados`,
+        });
+        setBatchOpen(false);
+        setSelectedIds(new Set());
+        setPage(1);
+        fetchRegistrations();
+      } else if (res.status === 409) {
+        // La BD cambió desde la vista previa: NADA fue borrado. Vuelve al
+        // paso de elección con conteos frescos para re-confirmar.
+        toast({
+          title: "Los conteos cambiaron",
+          description:
+            data?.error ||
+            "El número de inscripciones cambió. Revisa los lotes y vuelve a confirmar.",
+          variant: "destructive",
+        });
+        setBatchStep("choose");
+        setBatchScope("");
+        loadBatchCounts(eventId);
+      } else {
+        toast({
+          title: "Error",
+          description: data?.error || "La eliminación por lotes falló",
+          variant: "destructive",
+        });
+      }
+    } catch {
+      toast({
+        title: "Error",
+        description: "La eliminación por lotes falló",
+        variant: "destructive",
+      });
+    } finally {
+      setBatchWorking(false);
     }
   };
 
@@ -1473,15 +1596,26 @@ export default function AdminInscripcionesPage() {
           <p className="text-xs text-muted-foreground">
             {total} {total === 1 ? "resultado" : "resultados"} encontrados
           </p>
-          {statusFilter !== "todos" && (
-            <button
-              type="button"
-              onClick={() => setStatusFilter("todos")}
-              className="text-xs text-muted-foreground underline hover:text-foreground"
+          <div className="flex items-center gap-3">
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-red-300 text-red-600 hover:bg-red-100"
+              onClick={openBatchDialog}
             >
-              Ver todos los estados
-            </button>
-          )}
+              <Trash2 className="size-4" />
+              Eliminar por lotes
+            </Button>
+            {statusFilter !== "todos" && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter("todos")}
+                className="text-xs text-muted-foreground underline hover:text-foreground"
+              >
+                Ver todos los estados
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1601,6 +1735,16 @@ export default function AdminInscripcionesPage() {
               size="sm"
               variant="outline"
               disabled={bulkWorking}
+              className="border-red-300 text-red-600 hover:bg-red-100"
+              onClick={() => setBulkDeleteOpen(true)}
+            >
+              <Trash2 className="size-4" />
+              Eliminar seleccionadas
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkWorking}
               className="border-gray-300 text-gray-600 hover:bg-gray-100"
               onClick={() => {
                 setSelectedIds(new Set());
@@ -1630,7 +1774,7 @@ export default function AdminInscripcionesPage() {
                     <TableHead className="text-xs w-10">
                       <input
                         type="checkbox"
-                        aria-label="Seleccionar pendientes de la página"
+                        aria-label="Seleccionar inscripciones de la página"
                         checked={
                           selectableIds.length > 0 &&
                           selectableIds.every((id) => selectedIds.has(id))
@@ -1680,15 +1824,13 @@ export default function AdminInscripcionesPage() {
                           className={cn(isSelected && "bg-red-50/50")}
                         >
                           <TableCell>
-                            {normStatus === "PENDING" ? (
-                              <input
-                                type="checkbox"
-                                aria-label={`Seleccionar inscripción de ${getRunnerName(reg)}`}
-                                checked={isSelected}
-                                onChange={() => toggleSelect(reg.id)}
-                                className="size-4 accent-red-600"
-                              />
-                            ) : null}
+                            <input
+                              type="checkbox"
+                              aria-label={`Seleccionar inscripción de ${getRunnerName(reg)}`}
+                              checked={isSelected}
+                              onChange={() => toggleSelect(reg.id)}
+                              className="size-4 accent-red-600"
+                            />
                           </TableCell>
                           <TableCell className="font-mono text-sm font-bold text-muted-foreground">
                             {bibEditing === reg.id ? (
@@ -2403,6 +2545,209 @@ export default function AdminInscripcionesPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Dialog: ELIMINACIÓN POR LOTES según el estado del evento —
+          Paso 1 elige el lote (con conteos reales del evento) y Paso 2 exige
+          la confirmación explícita con la cantidad y el estado a borrar */}
+      <Dialog
+        open={batchOpen}
+        onOpenChange={(open) => {
+          if (!open && !batchWorking) setBatchOpen(false);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          {batchStep === "choose" ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Eliminar inscripciones por lotes</DialogTitle>
+                <DialogDescription>
+                  {eventFilter !== "all" ? (
+                    <>
+                      Lote de inscripciones del evento{" "}
+                      <strong>{batchEventTitle}</strong>. Elige qué estado
+                      quieres eliminar.
+                    </>
+                  ) : (
+                    <>
+                      El borrado por lotes se aplica a UN evento concreto para
+                      no tocar inscripciones de otros eventos. Primero
+                      selecciona un evento en el filtro de eventos.
+                    </>
+                  )}
+                </DialogDescription>
+              </DialogHeader>
+              {eventFilter !== "all" && (
+                <div className="space-y-2 py-2">
+                  {batchCountsLoading ? (
+                    <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
+                      <Loader2 className="size-4 animate-spin" />
+                      Calculando lotes…
+                    </div>
+                  ) : batchCounts ? (
+                    BATCH_SCOPES.map((s) => {
+                      const n = batchCounts[s] ?? 0;
+                      const disabled = n === 0;
+                      return (
+                        <button
+                          key={s}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => setBatchScope(s)}
+                          className={cn(
+                            "w-full flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm transition-colors",
+                            batchScope === s
+                              ? "border-red-500 bg-red-50 text-red-700 font-semibold"
+                              : "border-border bg-white hover:bg-muted/40 text-foreground",
+                            disabled && "opacity-50 cursor-not-allowed"
+                          )}
+                        >
+                          <span>{batchScopeLabels[s]}</span>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              batchScope === s
+                                ? "border-red-300 text-red-700"
+                                : "text-muted-foreground"
+                            )}
+                          >
+                            {n}
+                          </Badge>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <p className="py-2 text-sm text-destructive">
+                      No se pudieron calcular los lotes. Cierra e intenta de
+                      nuevo.
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    El borrado es permanente e irreversible. Los dorsales
+                    asignados se liberan y los cupos vuelven a estar
+                    disponibles. Nunca afecta inscripciones de otros eventos.
+                  </p>
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setBatchOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button
+                  className="bg-red-600 text-white hover:bg-red-700 border-0"
+                  disabled={
+                    eventFilter === "all" ||
+                    !batchScope ||
+                    batchCountsLoading ||
+                    !batchCounts ||
+                    (batchCounts[batchScope] ?? 0) === 0
+                  }
+                  onClick={() => setBatchStep("confirm")}
+                >
+                  <Trash2 className="size-4" />
+                  Continuar
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  {(() => {
+                    const n = batchCounts?.[batchScope as BatchScope] ?? 0;
+                    const lote =
+                      batchScope !== "ALL"
+                        ? ` ${batchScopeLabels[batchScope as BatchScope].toLowerCase()}`
+                        : "";
+                    return `¿Estás seguro que quieres eliminar ${n} ${
+                      n === 1 ? "inscripción" : "inscripciones"
+                    }${lote}?`;
+                  })()}
+                </DialogTitle>
+                <DialogDescription>
+                  {(() => {
+                    const n = batchCounts?.[batchScope as BatchScope] ?? 0;
+                    const scopeDesc =
+                      batchScope === "ALL"
+                        ? "— TODAS las inscripciones del evento"
+                        : `con estado «${batchScopeLabels[batchScope as BatchScope]}» del evento`;
+                    return (
+                      <>
+                        {n === 1
+                          ? "Se eliminará permanentemente"
+                          : "Se eliminarán permanentemente"}{" "}
+                        <strong>
+                          {n} {n === 1 ? "inscripción" : "inscripciones"}
+                        </strong>{" "}
+                        {scopeDesc} <strong>{batchEventTitle}</strong>. Los
+                        dorsales asignados se liberan y los cupos vuelven a
+                        estar disponibles. Esta acción no se puede deshacer.
+                      </>
+                    );
+                  })()}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="flex justify-end gap-2 py-2">
+                <Button
+                  variant="outline"
+                  onClick={() => setBatchStep("choose")}
+                  disabled={batchWorking}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  className="bg-red-600 text-white hover:bg-red-700 border-0"
+                  onClick={runBatchDelete}
+                  disabled={batchWorking}
+                >
+                  {batchWorking ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="size-4" />
+                  )}
+                  Confirmar eliminación
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirmación del borrado de las inscripciones SELECCIONADAS:
+          toda eliminación por lote exige confirmación explícita con la
+          cantidad afectada y botones claros de Cancelar / Confirmar */}
+      <AlertDialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              ¿Estás seguro que quieres eliminar {selectedIds.size}{" "}
+              inscripción{selectedIds.size === 1 ? "" : "es"} seleccionada
+              {selectedIds.size === 1 ? "" : "s"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {selectedIds.size === 1
+                ? "Se eliminará permanentemente la inscripción seleccionada."
+                : `Se eliminarán permanentemente las ${selectedIds.size} inscripciones seleccionadas.`}{" "}
+              Los dorsales asignados se liberan y los cupos vuelven a estar
+              disponibles. Esta acción no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkWorking}>
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 text-white hover:bg-red-700"
+              onClick={(e) => {
+                e.preventDefault();
+                setBulkDeleteOpen(false);
+                runBulk("delete");
+              }}
+            >
+              Confirmar eliminación
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Dialog: inscripción rápida en sitio / WhatsApp */}
       <Dialog open={quickOpen} onOpenChange={setQuickOpen}>
