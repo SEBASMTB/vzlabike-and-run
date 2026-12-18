@@ -168,6 +168,24 @@ export function clubesParaDisciplina(
 }
 
 // ============================================================
+// Departamentos de Colombia (32 departamentos + Bogotá D.C.)
+// Usado en Mi Perfil: cuando el país guardado es Colombia, el campo
+// «Departamento» ofrece este desplegable (Bogotá D.C. primero, es la
+// entidad territorial capital). El resto de países usa campo de texto
+// libre — nunca bloqueado.
+// ============================================================
+
+export const DEPARTAMENTOS_COLOMBIA: string[] = [
+  "Bogotá D.C.",
+  "Amazonas", "Antioquia", "Arauca", "Atlántico", "Bolívar", "Boyacá",
+  "Caldas", "Caquetá", "Casanare", "Cauca", "Cesar", "Chocó", "Córdoba",
+  "Cundinamarca", "Guainía", "Guaviare", "Huila", "La Guajira", "Magdalena",
+  "Meta", "Nariño", "Norte de Santander", "Putumayo", "Quindío", "Risaralda",
+  "San Andrés y Providencia", "Santander", "Sucre", "Tolima",
+  "Valle del Cauca", "Vaupés", "Vichada",
+];
+
+// ============================================================
 // Países de residencia (misma lista en el wizard de inscripción,
 // Mi Perfil y la ficha editable del admin)
 // ============================================================

@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/select";
 import {
   ESTADOS_VENEZUELA,
+  DEPARTAMENTOS_COLOMBIA,
   TALLAS_FRANELA,
   PARENTESCOS,
   PAISES_RESIDENCIA,
@@ -484,6 +485,18 @@ function PersonalSection({
   // (se llena con useEffect cuando el correo de la sesión llega del padre)
   const [emailCuenta, setEmailCuenta] = useState<string>("");
   const [pais, setPais] = useState(runner?.pais || "Venezuela");
+  // División territorial según el país guardado:
+  //   Venezuela  → desplegable de estados (24 + Distrito Capital)
+  //   Colombia   → desplegable de departamentos (32 + Bogotá D.C.)
+  //   Otro país  → TEXTO LIBRE habilitado (nunca bloqueado ni vacío sin poder
+  //                escribir) — el campo respeta SIEMPRE el país de la ficha.
+  const esVenezuela = !pais || pais === "Venezuela";
+  const esColombia = pais === "Colombia";
+  const labelEstado = esVenezuela
+    ? "Estado"
+    : esColombia
+      ? "Departamento"
+      : "Estado / Provincia / Departamento";
   const [phoneCode, setPhoneCode] = useState(() => {
     const parts = splitTelefono(runner?.telefono || "", "");
     return parts.codigo || codigoParaPais(runner?.pais || "Venezuela");
@@ -691,6 +704,11 @@ function PersonalSection({
             value={pais || "Venezuela"}
             onValueChange={(v) => {
               setPais(v);
+              // La división territorial se reinicia al cambiar de país: un
+              // estado venezolano no puede quedar guardado como departamento
+              // colombiano (y viceversa) — el usuario elige/escribe el que
+              // corresponde al país seleccionado.
+              setEstado("");
               const nuevoCodigo = codigoParaPais(v);
               setPhoneCode(nuevoCodigo);
               setTelefono(
@@ -711,22 +729,54 @@ function PersonalSection({
           </Select>
         </div>
 
+        {/* División territorial — respeta el país guardado: Venezuela →
+            estados, Colombia → departamentos (+ Bogotá D.C.), resto → texto
+            libre habilitado (sin bloqueos para extranjeros) */}
         <div className="space-y-1.5">
           <Label className="text-white/70 text-sm flex items-center gap-1.5">
-            <MapPin className="size-3.5" /> Estado
+            <MapPin className="size-3.5" /> {labelEstado}
           </Label>
-          <Select value={estado} onValueChange={setEstado}>
-            <SelectTrigger className="bg-black/40 border-white/15 text-white">
-              <SelectValue placeholder="Selecciona tu estado" />
-            </SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-white/15 max-h-64">
-              {ESTADOS_VENEZUELA.map((e) => (
-                <SelectItem key={e.iso} value={e.nombre}>
-                  {e.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {esVenezuela ? (
+            <Select value={estado} onValueChange={setEstado}>
+              <SelectTrigger className="bg-black/40 border-white/15 text-white">
+                <SelectValue placeholder="Selecciona tu estado" />
+              </SelectTrigger>
+              <SelectContent className="bg-zinc-900 border-white/15 max-h-64">
+                {ESTADOS_VENEZUELA.map((e) => (
+                  <SelectItem key={e.iso} value={e.nombre}>
+                    {e.nombre}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : esColombia ? (
+            <Select value={estado} onValueChange={setEstado}>
+              <SelectTrigger className="bg-black/40 border-white/15 text-white">
+                <SelectValue placeholder="Selecciona tu departamento" />
+              </SelectTrigger>
+              <SelectContent className="bg-zinc-900 border-white/15 max-h-64">
+                {DEPARTAMENTOS_COLOMBIA.map((d) => (
+                  <SelectItem key={d} value={d}>
+                    {d}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Input
+              value={estado}
+              onChange={(e) => setEstado(e.target.value)}
+              placeholder="Escribe tu estado, provincia o departamento"
+              className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            />
+          )}
+          {!esVenezuela && (
+            <p className="text-white/35 text-[11px]">
+              {esColombia
+                ? "32 departamentos + Bogotá D.C. según el país guardado (Colombia)."
+                : `Campo libre para ${pais || "el país seleccionado"}: se guarda tal como lo escribas.`}
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <Label className="text-white/70 text-sm">Ciudad</Label>

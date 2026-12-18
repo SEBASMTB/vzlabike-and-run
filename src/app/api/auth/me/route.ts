@@ -122,12 +122,18 @@ export async function PATCH(request: NextRequest) {
           // se corrige en la ficha (Información Personal).
           try {
             const nombreParts = (session.nombre || "").trim().split(/\s+/);
+            // Tipo de documento efectivo: el enviado (V/E/P/Otro) o el
+            // INFERIDO del valor escrito — un pasaporte "AB123456" o una
+            // extranjería "E12345678" ya no se clasifican como cédula V
+            // (los dígitos pelados siguen el default histórico CEDULA → V).
+            const docTypeEfectivo =
+              docTypeValido || inferDocumentType(body.cedula);
             runner = await db.runner.create({
               data: {
                 // Documento canónico con la letra del tipo elegido si el
                 // usuario escribió solo dígitos ("12345678" → "V12345678")
-                cedula: finalizeDocument(docTypeValido || "CEDULA", body.cedula),
-                documentType: docTypeValido || "CEDULA",
+                cedula: finalizeDocument(docTypeEfectivo, body.cedula),
+                documentType: docTypeEfectivo,
                 nombres: nombreParts[0] || "Atleta",
                 apellidos: nombreParts.slice(1).join(" "),
                 fechaNacimiento: new Date("1990-01-01T12:00:00.000Z"),

@@ -3,18 +3,23 @@
  *
  * Registro de cuenta de la comunidad VBR.
  *
- * Flujo de vinculación por cédula:
- * 1. Se recibe { nombre, apellido?, email, password, cedula }.
- * 2. Si la cédula existe en la tabla Runner (4.000 corredores iniciales
+ * Flujo de vinculación por documento de identidad:
+ * 1. Se recibe { nombre, apellido?, email, password, documentType?, cedula }.
+ *    documentType: CEDULA (V venezolano) / EXTRANJERO (E) / PASAPORTE / OTRO —
+ *    corredores internacionales (Colombia y resto del mundo) registran su
+ *    cuenta con pasaporte o extranjería SIN bloqueos de formato venezolano.
+ * 2. Si el documento existe en la tabla Runner (4.000 corredores iniciales
  *    y lotes futuros), se VINCULA la cuenta al Runner: el historial de
  *    inscripciones y la ficha personal se despliegan al instante en
- *    "Mi Perfil" y el formulario de inscripción se auto-completa.
- * 3. Si la cédula NO existe, la cuenta se crea sin vinculación: cuando
+ *    "Mi Perfil" y el formulario de inscripción se auto-completa. La
+ *    búsqueda es TOLERANTE por variantes de formato ("V12345678",
+ *    "12345678", "V-12345678", "E-12345678", "12.345.678"…).
+ * 3. Si el documento NO existe, la cuenta se crea sin vinculación: cuando
  *    el organizador importe sus datos (scripts/import-runners.ts) o el
  *    corredor complete su ficha en Mi Perfil, quedará vinculada.
  *
  * Reglas de privacidad:
- * - La cédula NUNCA puede vincularse a dos cuentas: si ya está tomada
+ * - El documento NUNCA puede vincularse a dos cuentas: si ya está tomado
  *   por otro usuario se rechaza con error claro.
  * - Si el Runner vinculado no tiene email, se rellena con el de la cuenta.
  */
@@ -23,9 +28,13 @@ import { db, getDb } from "@/lib/db";
 import {
   createUserToken,
   hashPassword,
-  normalizeCedula,
   setSessionCookie,
 } from "@/lib/user-auth";
+import {
+  cedulaVariants,
+  finalizeDocument,
+  inferDocumentType,
+} from "@/lib/cedula";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
@@ -52,7 +61,30 @@ export async function POST(request: NextRequest) {
     const apellido = String(body.apellido || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
-    const cedula = normalizeCedula(body.cedula);
+
+    // ── Tipo de documento (V/E/P/Otro) — misma validación de PATCH /api/auth/me ──
+    const docTypeReq =
+      typeof body.documentType === "string"
+        ? body.documentType.trim().toUpperCase()
+        : "";
+    const docTypeValido = [
+      "CEDULA",
+      "EXTRANJERO",
+      "PASAPORTE",
+      "OTRO",
+    ].includes(docTypeReq)
+      ? docTypeReq
+      : "";
+
+    // Documento FINAL canónico: la letra del tipo elegido se antepone SOLO
+    // cuando el usuario escribió dígitos pelados ("12345678" + V → "V12345678",
+    // + E → "E12345678"); pasaporte/documento extranjero con letras se respeta
+    // limpio ("AB123456" → "AB123456") — el alta NUNCA se bloquea por formato.
+    // Sin tipo explícito, se infiere del valor escrito (E…/P…/dígitos).
+    const cedulaRaw = String(body.cedula || "").trim();
+    const cedula = cedulaRaw
+      ? finalizeDocument(docTypeValido || inferDocumentType(cedulaRaw), cedulaRaw)
+      : "";
 
     // --- Validaciones ---
     if (!nombre || !email || !password) {
@@ -77,7 +109,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "La cédula es obligatoria: con ella vinculamos tu historial deportivo",
+            "El documento de identidad es obligatorio: con él vinculamos tu historial deportivo",
         },
         { status: 400 }
       );
@@ -95,22 +127,36 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // --- Cédula ya vinculada a otra cuenta ---
-    const existingByCedula = await db.user.findFirst({
-      where: { runner: { cedula } },
-    });
+    // ── Buscar Runner histórico por documento — búsqueda TOLERANTE por
+    // variantes de formato: el histórico guarda el documento tal como se
+    // escribió en cada inscripción ("V12345678", "12345678", "V-12345678",
+    // "E-12345678", "12.345.678"…). Se buscan las variantes del documento
+    // FINAL (con su letra V/E si aplicó) Y las del valor crudo escrito —
+    // así corredores nacionales e internacionales vinculan su historial
+    // VBR sin bloqueos, haya quedado guardado en cualquiera de esos formatos.
+    const variants = [
+      ...new Set([...cedulaVariants(cedula), ...cedulaVariants(cedulaRaw)]),
+    ];
+    const runner =
+      variants.length > 0
+        ? await db.runner.findFirst({
+            where: { OR: variants.map((v) => ({ cedula: v })) },
+          })
+        : null;
+
+    // ── Documento ya vinculado a otra cuenta ──
+    const existingByCedula = runner
+      ? await db.user.findFirst({ where: { runnerId: runner.id } })
+      : null;
     if (existingByCedula) {
       return NextResponse.json(
         {
           error:
-            "Esta cédula ya está vinculada a otra cuenta. Inicia sesión con el correo registrado o escríbenos por WhatsApp.",
+            "Este documento ya está vinculado a otra cuenta. Inicia sesión con el correo registrado o escríbenos por WhatsApp.",
         },
         { status: 409 }
       );
     }
-
-    // --- Buscar Runner histórico por cédula ---
-    const runner = await db.runner.findUnique({ where: { cedula } });
 
     // --- Crear cuenta (passwordHash con scrypt) ---
     const displayName = apellido ? `${nombre} ${apellido}`.trim() : nombre;

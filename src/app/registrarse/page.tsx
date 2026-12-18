@@ -6,6 +6,17 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  TIPOS_DOCUMENTO,
+  placeholderDocumento,
+} from "@/lib/venezuela-data";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
@@ -36,6 +47,10 @@ function RegistrarseForm() {
 
   const [nombre, setNombre] = useState("");
   const [apellido, setApellido] = useState("");
+  // Tipo de documento: V venezolano / E extranjería / P pasaporte / Otro.
+  // Corredores internacionales (Colombia y resto del mundo) registran su
+  // cuenta con pasaporte o extranjería SIN bloqueos de formato venezolano.
+  const [docType, setDocType] = useState("CEDULA");
   const [cedula, setCedula] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -63,13 +78,14 @@ function RegistrarseForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Cédula: búsqueda con debounce en la tabla Runner (histórico VBR) */
+  /** Documento: búsqueda con debounce en la tabla Runner (histórico VBR).
+   *  Funciona igual con cédula (V/E) o pasaporte: se dispara por LARGO del
+   *  valor escrito (alfanumérico), no por cantidad de dígitos. */
   const handleCedulaChange = (value: string) => {
     setCedula(value);
     setRunnerPreview(null);
     if (previewTimer.current) clearTimeout(previewTimer.current);
-    const digits = value.replace(/\D/g, "");
-    if (digits.length < 4) return;
+    if (value.trim().length < 4) return;
     previewTimer.current = setTimeout(async () => {
       const key = value.trim().toUpperCase();
       if (key === lastPreview.current) return;
@@ -104,7 +120,14 @@ function RegistrarseForm() {
       const res = await fetch("/api/auth/registrarse", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nombre, apellido, cedula, email, password }),
+        body: JSON.stringify({
+          nombre,
+          apellido,
+          documentType: docType,
+          cedula,
+          email,
+          password,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -130,7 +153,8 @@ function RegistrarseForm() {
             Crear Cuenta
           </h1>
           <p className="text-white/60 text-sm mt-2">
-            Regístrate con tu cédula y tu historial VBR se despliega solo
+            Regístrate con tu documento de identidad —cédula (V), extranjería
+            (E) o pasaporte— y tu historial VBR se despliega solo
           </p>
         </div>
 
@@ -172,21 +196,47 @@ function RegistrarseForm() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="cedula" className="text-white/80 text-sm">
-                Cédula *
+              <Label htmlFor="documento" className="text-white/80 text-sm">
+                Documento de identidad *
               </Label>
-              <div className="relative">
-                <IdCard className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-white/40" />
+              <div className="relative flex gap-2">
+                {/* Tipo de documento ANTES del número: V / E / Pasaporte (+Otro) */}
+                <Select value={docType} onValueChange={setDocType}>
+                  <SelectTrigger
+                    className="w-[150px] shrink-0 bg-black/40 border-white/15 text-white"
+                    aria-label="Tipo de documento"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-zinc-900 border-white/15">
+                    {TIPOS_DOCUMENTO.map((t) => (
+                      <SelectItem key={t.value} value={t.value}>
+                        {t.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <Input
-                  id="cedula"
+                  id="documento"
                   required
-                  inputMode="numeric"
-                  placeholder="V-12345678"
+                  // Pasaporte/otro llevan letras: teclado alfanumérico;
+                  // cédula V/E conserva el teclado numérico en móvil
+                  inputMode={
+                    docType === "PASAPORTE" || docType === "OTRO"
+                      ? "text"
+                      : "numeric"
+                  }
+                  placeholder={placeholderDocumento(docType)}
                   value={cedula}
                   onChange={(e) => handleCedulaChange(e.target.value)}
-                  className="pl-9 bg-black/40 border-white/15 text-white placeholder:text-white/30"
+                  className="bg-black/40 border-white/15 text-white placeholder:text-white/30 pl-9"
                 />
+                <IdCard className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-white/40" />
               </div>
+              <p className="text-white/35 text-[11px]">
+                V cédula venezolana · E extranjería · P pasaporte: tu historial
+                VBR se vincula con cualquiera de ellos.
+              </p>
               {runnerPreview && (
                 <div className="flex items-start gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3 text-xs text-emerald-300 mt-2">
                   <BadgeCheck className="size-4 shrink-0 mt-0.5" />
@@ -198,7 +248,7 @@ function RegistrarseForm() {
                   </span>
                 </div>
               )}
-              {!runnerPreview && cedula.replace(/\D/g, "").length >= 4 && (
+              {!runnerPreview && cedula.trim().length >= 4 && (
                 <div className="flex items-start gap-2 bg-white/5 border border-white/10 rounded-lg p-3 text-xs text-white/60 mt-2">
                   <Info className="size-4 shrink-0 mt-0.5" />
                   <span>
@@ -299,7 +349,7 @@ function RegistrarseForm() {
 
         <p className="text-center text-xs text-white/40 mt-6 flex items-center justify-center gap-1.5">
           <ShieldCheck className="size-3.5" />
-          Usamos tu cédula solo para vincular tu historial deportivo
+          Usamos tu documento de identidad solo para vincular tu historial deportivo
         </p>
       </div>
     </main>
