@@ -127,7 +127,11 @@ export async function GET(request: NextRequest) {
                 hasShirtOption, shirtPrice, categoryInterval, ageCalcMode,
                 organizer, maxParticipants, requiresFederationLicense,
                 published,
+                -- Interruptor manual «Cupos agotados» (panel lo alterna con PUT)
+                COALESCE("soldOutManual", 0) AS soldOutManual,
                 (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
+                -- Cupo REAL (anti-sobreventa): solo APPROVED + PENDING
+                (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id AND r.status IN ('APPROVED','PENDING')) AS quotaTaken,
                 (CASE WHEN COALESCE(imageUrl,'') LIKE 'data:%' OR COALESCE(bannerImage,'') LIKE 'data:%'
                       OR COALESCE(bannerHorizontalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasImage,
                 (CASE WHEN COALESCE(bannerVerticalUrl,'') LIKE 'data:%' THEN 1 ELSE 0 END) AS hasBannerVertical,
@@ -250,6 +254,8 @@ export async function POST(request: NextRequest) {
       notificationEmails,
       // Ventana de inscripción autoprogramada (hora America/Caracas)
       registrationOpensAt, registrationClosesAt, registrationForceOpen,
+      // ── Cupos / agotamiento ── interruptor manual + imagen de aviso
+      soldOutManual, soldOutImage,
       // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
       routeLinks,
       // Mapas / Recorridos (croquis por distancia o general): JSON array
@@ -327,6 +333,9 @@ export async function POST(request: NextRequest) {
         // Moneda base de los precios (tasa BCV): 'USD' | 'EUR' | 'COP' (default USD)
         currency: currency === "EUR" || currency === "COP" ? currency : "USD",
         maxParticipants: maxParticipants || 500,
+        // ── Cupos / agotamiento ──
+        soldOutManual: soldOutManual === true || soldOutManual === 1,
+        soldOutImage: soldOutImage || "",
         featured: featured || false,
         status: status || "upcoming",
         organizer: organizer || "",

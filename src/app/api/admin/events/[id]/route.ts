@@ -16,6 +16,7 @@ import {
 import { normalizeCronograma } from "@/lib/cronograma";
 import { normalizeRouteMaps } from "@/lib/route-maps";
 import { computeTakenByDistance } from "@/lib/distances";
+import { QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
 
 /**
  * Enlaces de recorrido (PlotARoute): normaliza la entrada a un JSON array
@@ -89,7 +90,12 @@ export async function GET(
           select: { id: true, distanceId: true },
         }),
         db.registration.findMany({
-          where: { eventId: id },
+          where: {
+            eventId: id,
+            // Cupos VIVOS que ve el admin: solo APPROVED + PENDING (las
+            // rechazadas/eliminadas liberaron su cupo)
+            status: { in: QUOTA_ACTIVE_STATUSES },
+          },
           select: { distanceId: true, categoryId: true },
         }),
       ]);
@@ -189,6 +195,13 @@ export async function PUT(
       notificationEmails: "notificationEmails",
       // Ventana de inscripción: apertura manual (forzar) — booleano 0/1
       registrationForceOpen: "registrationForceOpen",
+      // ── Cupos / agotamiento ──
+      // Interruptor manual «Cupos agotados»: cierra la inscripción de una
+      // vez (botón y backend) aunque queden cupos libres. Booleano 0/1.
+      soldOutManual: "soldOutManual",
+      // Imagen de aviso «Cupos agotados» por evento (base64 data URL subida
+      // desde el panel; sin ella el público muestra el respaldo de VBR).
+      soldOutImage: "soldOutImage",
       // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
       routeLinks: "routeLinks",
       // Cronograma del evento: JSON array [{hora, titulo, detalle}]

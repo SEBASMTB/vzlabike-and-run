@@ -240,6 +240,9 @@ CREATE TABLE IF NOT EXISTS "Event" (
     "priceBs" REAL NOT NULL DEFAULT 0,
     "status" TEXT NOT NULL DEFAULT 'upcoming',
     "maxParticipants" INTEGER NOT NULL DEFAULT 500,
+    -- Cupos / agotamiento: interruptor manual + imagen de aviso por evento
+    "soldOutManual" BOOLEAN NOT NULL DEFAULT 0,
+    "soldOutImage" TEXT NOT NULL DEFAULT '',
     "featured" BOOLEAN NOT NULL DEFAULT 0,
     -- Publicación (clonación): 1 = activo/visible, 0 = BORRADOR oculto del
     -- público. DEFAULT 1 → eventos existentes y creados a mano nunca cambian
@@ -678,6 +681,17 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     routeMaps: "TEXT NOT NULL DEFAULT '[]'",
     // Moneda base de los precios del evento (tasa BCV): 'USD' | 'EUR'
     currency: "TEXT NOT NULL DEFAULT 'USD'",
+    // ── Cupos / agotamiento ──
+    // Interruptor manual «Cupos agotados»: cierra la inscripción de una vez
+    // (botón y backend) aunque queden cupos libres. DEFAULT 0 = abierto —
+    // eventos existentes sin cambio de comportamiento (migración ALTER TABLE).
+    soldOutManual: 'BOOLEAN NOT NULL DEFAULT 0',
+    // Imagen de aviso «Cupos agotados» por evento (data URL base64 subida en
+    // el panel). Vacío → el público muestra el respaldo por defecto de VBR.
+    // OBLIGATORIA aquí (como cronograma/routeMaps): esta es la migración que
+    // corre en producción al primer acceso — sin la columna, Prisma cae con
+    // "no such column".
+    soldOutImage: "TEXT NOT NULL DEFAULT ''",
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },

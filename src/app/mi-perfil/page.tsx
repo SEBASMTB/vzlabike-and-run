@@ -42,29 +42,8 @@ import {
   placeholderDocumento,
 } from "@/lib/venezuela-data";
 import { finalizeDocument, inferDocumentType } from "@/lib/cedula";
-import {
-  Loader2,
-  User,
-  HeartPulse,
-  Phone,
-  CalendarDays,
-  LogOut,
-  BadgeCheck,
-  AlertCircle,
-  CheckCircle2,
-  Clock,
-  Ban,
-  Save,
-  Link2,
-  Hash,
-  MapPin,
-  LayoutDashboard,
-  ChevronsLeft,
-  Shirt,
-  Dumbbell,
-  Ticket,
-  UserCog,
-} from "lucide-react";
+import { User, HeartPulse, Phone, CalendarDays, LogOut, BadgeCheck, AlertCircle, CheckCircle2, Clock, Ban, Save, Link2, Hash, MapPin, LayoutDashboard, ChevronsLeft, Shirt, Dumbbell, Ticket, UserCog } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 // ============================================================
 // Tipos (espejo de /api/auth/me y /api/auth/mis-inscripciones)
@@ -199,7 +178,7 @@ export default function MiPerfilPage() {
         <Header />
         <main className="flex-1 flex items-center justify-center pt-24">
           <div className="flex flex-col items-center gap-3">
-            <Loader2 className="size-8 animate-spin text-red-500" />
+            <VbrLoader className="size-8 text-red-500" />
             <p className="text-white/50 text-sm">Cargando tu perfil...</p>
           </div>
         </main>
@@ -408,7 +387,7 @@ function VinculacionBanner({ onLinked }: { onLinked: () => void }) {
               disabled={saving || cedula.trim().length < 5}
               className="gradient-primary text-white border-0"
             >
-              {saving ? <Loader2 className="size-4 animate-spin" /> : "Vincular"}
+              {saving ? <VbrLoader className="size-4" /> : "Vincular"}
             </Button>
           </div>
         </div>
@@ -846,7 +825,7 @@ function PersonalSection({
           className="gradient-primary text-white border-0"
         >
           {saving ? (
-            <Loader2 className="size-4 animate-spin" />
+            <VbrLoader className="size-4" />
           ) : (
             <>
               <Save className="size-4 mr-1.5" />
@@ -964,7 +943,7 @@ function MedicalSection({
           className="gradient-primary text-white border-0"
         >
           {saving ? (
-            <Loader2 className="size-4 animate-spin" />
+            <VbrLoader className="size-4" />
           ) : (
             <>
               <Save className="size-4 mr-1.5" />
@@ -1090,7 +1069,7 @@ function EmergencySection({
           className="gradient-primary text-white border-0"
         >
           {saving ? (
-            <Loader2 className="size-4 animate-spin" />
+            <VbrLoader className="size-4" />
           ) : (
             <>
               <Save className="size-4 mr-1.5" />
@@ -1132,7 +1111,7 @@ function InscripcionesSection() {
   if (loading) {
     return (
       <div className="bg-zinc-900 border border-white/10 rounded-2xl p-10 flex items-center justify-center">
-        <Loader2 className="size-7 animate-spin text-red-500" />
+        <VbrLoader className="size-7 text-red-500" />
       </div>
     );
   }
@@ -1490,7 +1469,7 @@ function CuentaSection({ user }: { user: SessionUser }) {
               >
                 {deleting ? (
                   <>
-                    <Loader2 className="size-4 mr-1.5 animate-spin" />
+                    <VbrLoader className="size-4 mr-1.5" />
                     Dando de baja…
                   </>
                 ) : (

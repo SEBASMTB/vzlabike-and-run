@@ -3,18 +3,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { formatEventDateShort } from "@/lib/date-utils";
-import {
-  Plus,
-  Pencil,
-  Trash2,
-  Search,
-  Users,
-  Loader2,
-  Image as ImageIcon,
-  Upload,
-  X,
-  Copy,
-} from "lucide-react";
+import { Plus, Pencil, Trash2, Search, Users, Image as ImageIcon, Upload, X, Copy } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -105,6 +95,12 @@ interface Event {
   // Publicación (clonación): 1/true = activo (visible al público);
   // 0/false = BORRADOR (oculto del público, editable en el panel).
   published?: boolean | number;
+  // Interruptor manual «Cupos agotados» (SQLite 0/1) y cupo REAL ocupado
+  // (aprobadas + pendientes en revisión) para la columna Inscritos.
+  soldOutManual?: boolean | number;
+  quotaTaken?: number;
+  // Total de inscripciones del evento (todas las estados) — viene de la API.
+  registrationCount?: number;
 }
 
 interface FormData {
@@ -228,6 +224,8 @@ export default function AdminEventosPage() {
   const [cloningId, setCloningId] = useState<string | null>(null);
   // Switch Activo/Borrador: id del evento alternándose (switch deshabilitado)
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  // Switch «Agotado» (cierre manual de cupos): id del evento alternándose
+  const [togglingSoldOutId, setTogglingSoldOutId] = useState<string | null>(null);
   const [formData, setFormData] = useState<FormData>(emptyForm);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
@@ -368,6 +366,46 @@ export default function AdminEventosPage() {
       alert("No se pudo cambiar la publicación del evento");
     } finally {
       setTogglingId(null);
+    }
+  };
+
+  // ── Switch «Agotado» (cierre MANUAL de cupos) ──
+  // ON = inscripción bloqueada de una vez (botón público deshabilitado y las
+  // APIs register/register-dupla/register-group responden 403) aunque queden
+  // cupos libres; el público ve el aviso con la imagen configurada (o el
+  // respaldo de VBR). OFF = la inscripción vuelve a regir por el conteo real
+  // (aprobadas + pendientes) contra el cupo máximo.
+  const handleToggleSoldOut = async (event: Event) => {
+    if (togglingSoldOutId) return;
+    const next = !Boolean(event.soldOutManual);
+    if (next) {
+      if (
+        !confirm(
+          `¿Marcar "${event.title}" como CUPOS AGOTADOS?\n\nLa inscripción quedará CERRADA de una vez (botón y backend) aunque queden cupos libres. El público verá el aviso con la imagen configurada o el respaldo de VBR.\nInscritos, pagos y configuración NO se tocan. Desmárcalo cuando quieras reabrir.`
+        )
+      )
+        return;
+    }
+
+    setTogglingSoldOutId(event.id);
+    try {
+      const res = await fetch(`/api/admin/events/${event.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ soldOutManual: next }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || "No se pudo cambiar el estado de cupos del evento");
+        return;
+      }
+      setEvents((prev) =>
+        prev.map((e) => (e.id === event.id ? { ...e, soldOutManual: next } : e))
+      );
+    } catch {
+      alert("No se pudo cambiar el estado de cupos del evento");
+    } finally {
+      setTogglingSoldOutId(null);
     }
   };
 
@@ -759,13 +797,14 @@ export default function AdminEventosPage() {
                   <TableHead className="text-xs hidden lg:table-cell">Inscritos</TableHead>
                   <TableHead className="text-xs">Estado</TableHead>
                   <TableHead className="text-xs text-center" title="Activo = visible al público · Borrador = oculto">Activo</TableHead>
+                  <TableHead className="text-xs text-center" title="Agotado = inscripción cerrada manualmente aunque queden cupos">Agotado</TableHead>
                   <TableHead className="text-xs text-right">Acciones</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredEvents.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={11} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={12} className="text-center py-12 text-muted-foreground">
                       {search ? "No se encontraron eventos" : "No hay eventos registrados"}
                     </TableCell>
                   </TableRow>
@@ -815,9 +854,31 @@ export default function AdminEventosPage() {
                         </span>
                       </TableCell>
                       <TableCell className="hidden lg:table-cell">
-                        <div className="flex items-center gap-1 text-sm">
-                          <Users className="size-3.5 text-muted-foreground" />
-                          {event.registrationCount || 0}
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center gap-1 text-sm">
+                            <Users className="size-3.5 text-muted-foreground" />
+                            {/* Cupo REAL ocupado: aprobadas + pendientes en
+                                revisión (las rechazadas/eliminadas liberan).
+                                Sin quotaTaken (respaldo) muestra el total. */}
+                            <span className="font-medium">
+                              {event.quotaTaken != null
+                                ? event.quotaTaken
+                                : (event.registrationCount || 0)}
+                            </span>
+                            <span className="text-muted-foreground text-xs">
+                              / {event.maxParticipants}
+                            </span>
+                          </div>
+                          <span
+                            className="text-[10px] leading-none text-muted-foreground"
+                            title="Cupo real = aprobadas + pendientes en revisión. Rechazar o eliminar una inscripción libera su cupo."
+                          >
+                            {event.registrationCount != null &&
+                            event.quotaTaken != null &&
+                            event.registrationCount > event.quotaTaken
+                              ? `+${event.registrationCount - event.quotaTaken} liberados`
+                              : "cupo real"}
+                          </span>
                         </div>
                       </TableCell>
                       <TableCell>
@@ -858,6 +919,25 @@ export default function AdminEventosPage() {
                         </div>
                       </TableCell>
                       <TableCell>
+                        <div className="flex items-center justify-center">
+                          <Switch
+                            checked={Boolean(event.soldOutManual)}
+                            disabled={togglingSoldOutId === event.id}
+                            onCheckedChange={() => handleToggleSoldOut(event)}
+                            aria-label={
+                              Boolean(event.soldOutManual)
+                                ? `Quitar «Cupos agotados» de «${event.title}» (reabrir inscripción)`
+                                : `Marcar «${event.title}» como Cupos agotados (cerrar inscripción)`
+                            }
+                            title={
+                              Boolean(event.soldOutManual)
+                                ? "CUPOS AGOTADOS — inscripción cerrada (botón y backend). Clic para reabrir"
+                                : "Abierta por cupos. Clic para cerrar manualmente (cierre por agotamiento)"
+                            }
+                          />
+                        </div>
+                      </TableCell>
+                      <TableCell>
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
@@ -869,7 +949,7 @@ export default function AdminEventosPage() {
                             title="Clonar evento (estructura y configuración, sin inscritos ni pagos)"
                           >
                             {cloningId === event.id ? (
-                              <Loader2 className="size-4 animate-spin" />
+                              <VbrLoader className="size-4" />
                             ) : (
                               <Copy className="size-4" />
                             )}
@@ -1071,7 +1151,7 @@ export default function AdminEventosPage() {
                     className="w-full"
                   >
                     {uploadingImage ? (
-                      <Loader2 className="size-4 animate-spin" />
+                      <VbrLoader className="size-4" />
                     ) : (
                       <Upload className="size-4" />
                     )}
@@ -1118,7 +1198,7 @@ export default function AdminEventosPage() {
                     className="w-full"
                   >
                     {uploadingBanner ? (
-                      <Loader2 className="size-4 animate-spin" />
+                      <VbrLoader className="size-4" />
                     ) : (
                       <Upload className="size-4" />
                     )}
@@ -1530,7 +1610,7 @@ export default function AdminEventosPage() {
             >
               {saving ? (
                 <span className="flex items-center gap-2">
-                  <Loader2 className="size-4 animate-spin" />
+                  <VbrLoader className="size-4" />
                   Guardando...
                 </span>
               ) : editingEvent ? "Actualizar Evento" : "Crear Evento"}

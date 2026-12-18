@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Users, Search, KeyRound, Copy, Check, Loader2, AlertTriangle, RefreshCw, Pencil } from "lucide-react";
+import { Users, Search, KeyRound, Copy, Check, AlertTriangle, RefreshCw, Pencil } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -354,7 +355,7 @@ export default function UsuariosPage() {
         <CardContent className="p-0">
           {loading ? (
             <p className="text-sm text-muted-foreground p-6 flex items-center gap-2">
-              <Loader2 className="size-4 animate-spin" /> Cargando usuarios…
+              <VbrLoader className="size-4" /> Cargando usuarios…
             </p>
           ) : users.length === 0 ? (
             <p className="text-sm text-muted-foreground p-6">
@@ -477,7 +478,7 @@ export default function UsuariosPage() {
               <DialogFooter className="gap-2">
                 <Button variant="outline" onClick={closeDialog}>Cancelar</Button>
                 <Button onClick={assignPassword} disabled={saving} className="gap-1.5">
-                  {saving && <Loader2 className="size-3.5 animate-spin" />}
+                  {saving && <VbrLoader className="size-3.5" />}
                   Guardar clave
                 </Button>
               </DialogFooter>
@@ -502,7 +503,7 @@ export default function UsuariosPage() {
 
           {editLoading ? (
             <p className="text-sm text-muted-foreground py-6 flex items-center gap-2">
-              <Loader2 className="size-4 animate-spin" /> Cargando ficha…
+              <VbrLoader className="size-4" /> Cargando ficha…
             </p>
           ) : editSaved ? (
             <div className="space-y-4 py-2">
@@ -776,7 +777,7 @@ export default function UsuariosPage() {
                   Cancelar
                 </Button>
                 <Button onClick={saveEdit} disabled={savingEdit} className="gap-1.5">
-                  {savingEdit && <Loader2 className="size-3.5 animate-spin" />}
+                  {savingEdit && <VbrLoader className="size-3.5" />}
                   Guardar cambios
                 </Button>
               </DialogFooter>

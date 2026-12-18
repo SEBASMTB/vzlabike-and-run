@@ -6,20 +6,8 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { formatEventDateLong } from "@/lib/date-utils";
-import {
-  Calendar,
-  MapPin,
-  Users,
-  Search,
-  Hash,
-  Tag,
-  Loader2,
-  ArrowLeft,
-  Printer,
-  ShieldCheck,
-  Hourglass,
-  ListOrdered,
-} from "lucide-react";
+import { Calendar, MapPin, Users, Search, Hash, Tag, ArrowLeft, Printer, ShieldCheck, Hourglass, ListOrdered } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -131,7 +119,7 @@ export function ListaInscritosClient({ slug }: { slug: string }) {
       <div className="min-h-screen flex flex-col bg-white">
         <Header />
         <main className="flex-1 pt-20 flex items-center justify-center">
-          <Loader2 className="size-8 animate-spin text-red-500" />
+          <VbrLoader className="size-8 text-red-500" />
         </main>
         <Footer />
         <WhatsAppButton />

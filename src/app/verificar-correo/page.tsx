@@ -15,7 +15,8 @@ import { useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { Loader2, CheckCircle2, AlertCircle, LogIn } from "lucide-react";
+import { CheckCircle2, AlertCircle, LogIn } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 function VerificarCorreoForm() {
   const searchParams = useSearchParams();
@@ -68,7 +69,7 @@ function VerificarCorreoForm() {
       <main className="flex-1 pt-24 pb-16 px-4">
         <div className="max-w-md mx-auto">
           <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6 md:p-8 text-center">
-            <Loader2 className="size-10 animate-spin text-red-500 mx-auto mb-4" />
+            <VbrLoader className="size-10 text-red-500 mx-auto mb-4" />
             <h1 className="text-xl font-bold text-white mb-2">
               Confirmando tu correo…
             </h1>
@@ -137,7 +138,7 @@ export default function VerificarCorreoPage() {
       <Suspense
         fallback={
           <main className="flex-1 flex items-center justify-center pt-24">
-            <Loader2 className="size-8 animate-spin text-red-500" />
+            <VbrLoader className="size-8 text-red-500" />
           </main>
         }
       >

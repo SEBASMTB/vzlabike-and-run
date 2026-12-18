@@ -108,6 +108,12 @@ export default function EventEditPage({
     registrationForceOpen:
       Boolean(eventData.registrationForceOpen) ||
       eventData.registrationForceOpen === 1,
+    // ── Cupos / agotamiento ──
+    // Interruptor manual «Cupos agotados» (SQLite puede traer 0/1)
+    soldOutManual:
+      Boolean(eventData.soldOutManual) || eventData.soldOutManual === 1,
+    // Imagen de aviso «Cupos agotados» del evento (data URL base64)
+    soldOutImage: String(eventData.soldOutImage || ""),
     // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
     routeLinks: String(eventData.routeLinks || "[]"),
     // Mapas / Recorridos (croquis por distancia o general): JSON array

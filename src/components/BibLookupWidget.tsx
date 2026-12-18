@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { KeyRound, Loader2, Search, CheckCircle, Clock, XCircle } from "lucide-react";
+import { KeyRound, Search, CheckCircle, Clock, XCircle } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/lib/i18n";
 
@@ -117,7 +118,7 @@ export function BibLookupWidget({ slug }: { slug: string }) {
           className="h-10 shrink-0 border-0 bg-red-600 px-4 text-sm font-bold text-white shadow hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-amber-400"
         >
           {loading ? (
-            <Loader2 className="size-4 animate-spin" />
+            <VbrLoader className="size-4" />
           ) : (
             <Search className="size-4" />
           )}

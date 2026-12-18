@@ -6,43 +6,8 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
-import {
-  Search,
-  Filter,
-  CheckCircle,
-  XCircle,
-  Eye,
-  Download,
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  User,
-  Mail,
-  Phone,
-  CreditCard,
-  Hash,
-  Calendar,
-  MapPin,
-  Tag,
-  Info,
-  FileSpreadsheet,
-  ShieldCheck,
-  Image as ImageIcon,
-  X,
-  Ban,
-  Heart,
-  Droplets,
-  Trash2,
-  Undo2,
-  Users,
-  Landmark,
-  Zap,
-  KeyRound,
-  Pencil,
-  ClipboardList,
-  MessageCircle,
-  Accessibility,
-} from "lucide-react";
+import { Search, Filter, CheckCircle, XCircle, Eye, Download, ChevronLeft, ChevronRight, User, Mail, Phone, CreditCard, Hash, Calendar, MapPin, Tag, Info, FileSpreadsheet, ShieldCheck, Image as ImageIcon, X, Ban, Heart, Droplets, Trash2, Undo2, Users, Landmark, Zap, KeyRound, Pencil, ClipboardList, MessageCircle, Accessibility } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -1424,7 +1389,7 @@ export default function AdminInscripcionesPage() {
               disabled={exporting}
             >
               {exporting ? (
-                <Loader2 className="size-4 animate-spin" />
+                <VbrLoader className="size-4" />
               ) : (
                 <Download className="size-4" />
               )}
@@ -1438,7 +1403,7 @@ export default function AdminInscripcionesPage() {
             disabled={exportingExcel}
           >
             {exportingExcel ? (
-              <Loader2 className="size-4 animate-spin" />
+              <VbrLoader className="size-4" />
             ) : (
               <FileSpreadsheet className="size-4" />
             )}
@@ -1715,7 +1680,7 @@ export default function AdminInscripcionesPage() {
               className="bg-emerald-600 text-white hover:bg-emerald-700 border-0"
             >
               {bulkWorking ? (
-                <Loader2 className="size-4 animate-spin" />
+                <VbrLoader className="size-4" />
               ) : (
                 <CheckCircle className="size-4" />
               )}
@@ -1861,7 +1826,7 @@ export default function AdminInscripcionesPage() {
                                   title="Guardar (Enter)"
                                 >
                                   {bibSaving === reg.id ? (
-                                    <Loader2 className="size-4 animate-spin" />
+                                    <VbrLoader className="size-4" />
                                   ) : (
                                     <CheckCircle className="size-4" />
                                   )}
@@ -2007,7 +1972,7 @@ export default function AdminInscripcionesPage() {
                                     title="Aprobar (asigna dorsal + caja)"
                                   >
                                     {updating === reg.id ? (
-                                      <Loader2 className="size-4 animate-spin" />
+                                      <VbrLoader className="size-4" />
                                     ) : (
                                       <CheckCircle className="size-4" />
                                     )}
@@ -2046,7 +2011,7 @@ export default function AdminInscripcionesPage() {
                                       title="Devolver a Pendiente (libera el dorsal)"
                                     >
                                       {updating === reg.id ? (
-                                        <Loader2 className="size-4 animate-spin" />
+                                        <VbrLoader className="size-4" />
                                       ) : (
                                         <Undo2 className="size-4" />
                                       )}
@@ -2093,7 +2058,7 @@ export default function AdminInscripcionesPage() {
                                     aria-label="Eliminar inscripción"
                                   >
                                     {deleting === reg.id ? (
-                                      <Loader2 className="size-4 animate-spin" />
+                                      <VbrLoader className="size-4" />
                                     ) : (
                                       <Trash2 className="size-4" />
                                     )}
@@ -2318,7 +2283,7 @@ export default function AdminInscripcionesPage() {
                 className="gradient-primary text-white border-0"
               >
                 {paySaving ? (
-                  <Loader2 className="size-4 animate-spin" />
+                  <VbrLoader className="size-4" />
                 ) : (
                   <Landmark className="size-4" />
                 )}
@@ -2444,7 +2409,7 @@ export default function AdminInscripcionesPage() {
                             title="Aprobar inscripción conciliada (asigna dorsal + caja)"
                           >
                             {approvingMatch === p.id ? (
-                              <Loader2 className="size-4 animate-spin" />
+                              <VbrLoader className="size-4" />
                             ) : (
                               <Zap className="size-4" />
                             )}
@@ -2517,6 +2482,18 @@ export default function AdminInscripcionesPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2">
+            {/* Liberación de cupo: al rechazar (o eliminar) la inscripción
+                deja de contar contra el cupo del evento en el servidor —
+                el espacio queda disponible de inmediato para otros. */}
+            <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
+              <Undo2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+              <p className="text-xs text-emerald-800">
+                <strong>Cupo liberado automáticamente:</strong> al rechazar,
+                la inscripción deja de contar contra el cupo máximo del evento
+                (aprobadas + pendientes) en el servidor — el espacio queda
+                disponible de inmediato.
+              </p>
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="rejectReason">Motivo del rechazo *</Label>
               <Input
@@ -2580,7 +2557,7 @@ export default function AdminInscripcionesPage() {
                 <div className="space-y-2 py-2">
                   {batchCountsLoading ? (
                     <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
-                      <Loader2 className="size-4 animate-spin" />
+                      <VbrLoader className="size-4" />
                       Calculando lotes…
                     </div>
                   ) : batchCounts ? (
@@ -2700,7 +2677,7 @@ export default function AdminInscripcionesPage() {
                   disabled={batchWorking}
                 >
                   {batchWorking ? (
-                    <Loader2 className="size-4 animate-spin" />
+                    <VbrLoader className="size-4" />
                   ) : (
                     <Trash2 className="size-4" />
                   )}
@@ -2982,7 +2959,7 @@ export default function AdminInscripcionesPage() {
                   className="gradient-primary text-white border-0"
                 >
                   {quickSaving ? (
-                    <Loader2 className="size-4 animate-spin" />
+                    <VbrLoader className="size-4" />
                   ) : (
                     <Zap className="size-4" />
                   )}
@@ -3280,7 +3257,7 @@ export default function AdminInscripcionesPage() {
                     className="flex-1 bg-emerald-600 text-white hover:bg-emerald-700 border-0"
                   >
                     {updating === selectedReg.id ? (
-                      <Loader2 className="size-4 animate-spin" />
+                      <VbrLoader className="size-4" />
                     ) : (
                       <CheckCircle className="size-4" />
                     )}
@@ -3321,7 +3298,7 @@ export default function AdminInscripcionesPage() {
                         disabled={updating === selectedReg.id}
                       >
                         {updating === selectedReg.id ? (
-                          <Loader2 className="size-4 animate-spin" />
+                          <VbrLoader className="size-4" />
                         ) : (
                           <Undo2 className="size-4" />
                         )}
@@ -3413,7 +3390,7 @@ function RevertPendingAction({
             disabled={working}
           >
             {working ? (
-              <Loader2 className="size-4 animate-spin" />
+              <VbrLoader className="size-4" />
             ) : (
               <Undo2 className="size-4" />
             )}

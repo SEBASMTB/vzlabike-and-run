@@ -19,6 +19,7 @@ import {
 import { requireUser } from "@/lib/user-auth";
 import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
 import { computeTakenByDistance } from "@/lib/distances";
+import { isManualSoldOut, quotaWhere, QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
 import { computeRegistrationAmounts } from "@/lib/bcv";
 
 /**
@@ -326,11 +327,18 @@ export async function POST(
       );
     }
 
-    // ── Cupo global: la dupla consume 2 ──
-    const regCount = await db.registration.count({ where: { eventId: event.id } });
+    // ── Cupo global: la dupla consume 2 — CUPO REAL: solo APPROVED + PENDING ──
+    // (las rechazadas/eliminadas ya liberaron su cupo)
+    if (isManualSoldOut((event as { soldOutManual?: boolean | number }).soldOutManual)) {
+      return NextResponse.json(
+        { error: "CUPOS AGOTADOS — la inscripción de este evento está cerrada." },
+        { status: 403 }
+      );
+    }
+    const regCount = await db.registration.count({ where: quotaWhere(event.id) });
     if (regCount + 2 > event.maxParticipants) {
       return NextResponse.json(
-        { error: "El evento no tiene 2 cupos disponibles para la dupla" },
+        { error: "CUPOS AGOTADOS — El evento no tiene 2 cupos disponibles para la dupla" },
         { status: 400 }
       );
     }
@@ -400,7 +408,11 @@ export async function POST(
               select: { id: true, distanceId: true },
             }),
             db.registration.findMany({
-              where: { eventId: event.id },
+              where: {
+                eventId: event.id,
+                // Cupo REAL: solo APPROVED + PENDING
+                status: { in: QUOTA_ACTIVE_STATUSES },
+              },
               select: { distanceId: true, categoryId: true },
             }),
           ]);

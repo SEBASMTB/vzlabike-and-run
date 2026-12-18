@@ -5,20 +5,8 @@ import { useForm } from "react-hook-form";
 import { z } from "zod/v4";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { motion } from "framer-motion";
-import {
-  MapPin,
-  Phone,
-  Mail,
-  MessageCircle,
-  Clock,
-  Send,
-  Loader2,
-  CheckCircle2,
-  AlertTriangle,
-  Facebook,
-  Twitter,
-  Instagram,
-} from "lucide-react";
+import { MapPin, Phone, Mail, MessageCircle, Clock, Send, CheckCircle2, AlertTriangle, Facebook, Twitter, Instagram } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -345,7 +333,7 @@ export function ContactSection() {
               >
                 {submitting ? (
                   <>
-                    <Loader2 className="size-4 mr-2 animate-spin" />
+                    <VbrLoader className="size-4 mr-2" />
                     {t("contacto.enviando")}
                   </>
                 ) : (

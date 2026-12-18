@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { computeTakenByDistance, computeDistanceSlots } from "@/lib/distances";
+import { quotaWhere, QUOTA_ACTIVE_STATUSES, isManualSoldOut } from "@/lib/quotas";
 import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
 import { getBcvRates } from "@/lib/bcv";
 
@@ -46,6 +47,7 @@ export async function GET(
     // que el formulario público muestre el selector de distancia.
     await ensureLegacyDistanceTabs(event.id);
 
+    // Total de inscripciones (todas) — lo usa el enlace «Ver inscritos (N)».
     let registrationCount = 0;
     try {
       registrationCount = await db.registration.count({
@@ -53,6 +55,20 @@ export async function GET(
       });
     } catch {
       registrationCount = 0;
+    }
+
+    // CUPO OCUPADO REAL (anti-sobreventa): solo APPROVED + PENDING.
+    // Las REJECTED (y las eliminadas) LIBERAN cupo de inmediato; con este
+    // conteo la ficha pública muestra los cupos disponibles reales y el
+    // bloqueo por agotamiento coincide SIEMPRE con lo que valida la API de
+    // inscripción en el servidor.
+    let quotaTaken = 0;
+    try {
+      quotaTaken = await db.registration.count({
+        where: quotaWhere(event.id),
+      });
+    } catch {
+      quotaTaken = 0;
     }
 
     // Seguridad: los correos del cliente/organizador (notificationEmails)
@@ -108,6 +124,10 @@ export async function GET(
     publicEvent.prizesImages = "[]";
     publicEvent.rulesFile = "";
     publicEvent.routeMaps = "[]";
+    // Imagen «Cupos agotados» configurada por el organizador: base64 pesado,
+    // se sirve cacheable por /api/events/[slug]/image?variant=soldout (igual
+    // que los banners); en el JSON solo viaja el flag del cierre manual.
+    publicEvent.soldOutImage = "";
 
     // ── Pestañas de distancia (módulo de distancias 1–42 km / recreativa) ──
     // Solo activas, con cupos VIVOS por distancia (inscripciones directas +
@@ -125,7 +145,12 @@ export async function GET(
           select: { id: true, distanceId: true },
         }),
         db.registration.findMany({
-          where: { eventId: event.id },
+          where: {
+            eventId: event.id,
+            // Cupos VIVOS por distancia: solo APPROVED + PENDING (las
+            // rechazadas ya liberaron su cupo)
+            status: { in: QUOTA_ACTIVE_STATUSES },
+          },
           select: { distanceId: true, categoryId: true },
         }),
       ]);
@@ -183,7 +208,14 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { ...publicEvent, registrationCount, distances, bcv },
+      {
+        ...publicEvent,
+        registrationCount,
+        quotaTaken,
+        soldOutManual: isManualSoldOut(event.soldOutManual),
+        distances,
+        bcv,
+      },
       { headers: { "Cache-Control": "no-store, must-revalidate" } }
     );
   } catch {

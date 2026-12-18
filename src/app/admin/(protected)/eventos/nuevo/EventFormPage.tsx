@@ -2,44 +2,8 @@
 
 import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Save,
-  Loader2,
-  ArrowLeft,
-  Sparkles,
-  Plus,
-  Trash2,
-  Info,
-  Shirt,
-  Image as ImageIcon,
-  Trophy,
-  FileText,
-  Package,
-  HandCoins,
-  UploadCloud,
-  Users,
-  Bike,
-  Activity,
-  Zap,
-  Radio,
-  Hash,
-  Landmark,
-  CreditCard,
-  GripVertical,
-  ArrowUp,
-  ArrowDown,
-  Bookmark,
-  Copy,
-  Clock,
-  Mail,
-  Route as RouteIcon,
-  MapPin,
-  TrendingUp,
-  RefreshCw,
-  Calculator,
-  Accessibility,
-  ChevronDown,
-} from "lucide-react";
+import { Save, ArrowLeft, Sparkles, Plus, Trash2, Info, Shirt, Image as ImageIcon, Trophy, FileText, Package, HandCoins, UploadCloud, Users, Bike, Activity, Zap, Radio, Hash, Landmark, CreditCard, GripVertical, ArrowUp, ArrowDown, Bookmark, Copy, Clock, Mail, Route as RouteIcon, MapPin, TrendingUp, RefreshCw, Calculator, Accessibility, ChevronDown } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import {
   parseCronograma,
@@ -249,6 +213,9 @@ interface EventFormData {
   registrationOpensAt: string;     // datetime-local, hora America/Caracas
   registrationClosesAt: string;    // datetime-local, hora America/Caracas
   registrationForceOpen: boolean;  // Abrir/forzar inscripción manualmente
+  // ── Cupos / agotamiento ──
+  soldOutManual: boolean;          // Interruptor manual «Cupos agotados»
+  soldOutImage: string;            // Imagen de aviso «Cupos agotados» (base64)
   routeLinks: string;              // JSON array de {label, url} — enlaces de recorrido (PlotARoute)
   routeMaps: string;               // JSON array de {id, distanceId, title, note, image} — mapas/recorridos (croquis por distancia o general)
   cronograma: string;              // JSON array ordenado de {hora, titulo, detalle} — programa del día
@@ -312,6 +279,9 @@ const defaultFormData: EventFormData = {
   registrationOpensAt: "",
   registrationClosesAt: "",
   registrationForceOpen: false,
+  // Cupos / agotamiento: por defecto abierto y con respaldo visual de VBR
+  soldOutManual: false,
+  soldOutImage: "",
   routeLinks: "[]",
   routeMaps: "[]",
   cronograma: "[]",
@@ -2393,6 +2363,9 @@ export default function EventFormPage({
         registrationOpensAt: formData.registrationOpensAt || "",
         registrationClosesAt: formData.registrationClosesAt || "",
         registrationForceOpen: formData.registrationForceOpen,
+        // ── Cupos / agotamiento ── interruptor manual + imagen de aviso
+        soldOutManual: formData.soldOutManual,
+        soldOutImage: formData.soldOutImage,
         // Enlaces de recorrido (PlotARoute) — el API sanea y persiste el JSON
         routeLinks: formData.routeLinks,
         // Mapas / Recorridos (croquis por distancia o general) — el API sanea
@@ -2885,7 +2858,7 @@ export default function EventFormPage({
                 className="border-amber-300 text-amber-700 hover:bg-amber-100"
               >
                 {bcvRefreshing ? (
-                  <Loader2 className="size-3.5 mr-1 animate-spin" />
+                  <VbrLoader className="size-3.5 mr-1" />
                 ) : (
                   <RefreshCw className="size-3.5 mr-1" />
                 )}
@@ -3096,6 +3069,68 @@ export default function EventFormPage({
                   el cierre).
                 </p>
               </div>
+            </div>
+          </div>
+
+          {/* ── CUPOS Y CIERRE POR AGOTAMIENTO (interruptor manual + imagen) ── */}
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/50 p-4 space-y-4">
+            <div>
+              <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <Users className="size-4 text-amber-600" />
+                Cupos y cierre por agotamiento
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                El sistema cuenta las inscripciones <strong>aprobadas</strong>{" "}
+                y <strong>pendientes en revisión</strong> contra el cupo máximo
+                (del evento y de cada pestaña de distancia). Al rechazar o
+                eliminar una inscripción el cupo se LIBERA de inmediato — sin
+                sobreventas ni bloqueos fantasma.
+              </p>
+            </div>
+
+            {/* Interruptor manual: cupos agotados */}
+            <div className="flex items-start gap-2">
+              <Checkbox
+                id="soldOutManual"
+                checked={formData.soldOutManual}
+                onCheckedChange={(checked) =>
+                  updateField("soldOutManual", !!checked)
+                }
+              />
+              <div className="space-y-0.5">
+                <Label
+                  htmlFor="soldOutManual"
+                  className="cursor-pointer text-sm font-semibold"
+                >
+                  Marcar como «Cupos agotados» (cierre manual)
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Bloquea nuevas inscripciones de una vez (botón público
+                  deshabilitado y el servidor rechaza con 403), aunque queden
+                  cupos libres. El público ve el aviso con la imagen de abajo
+                  (o el respaldo de VBR). Desmárcalo para reabrir.
+                </p>
+              </div>
+            </div>
+
+            {/* Imagen «Cupos agotados» por evento */}
+            <div className="space-y-2">
+              <Label>Imagen de «Cupos agotados» (opcional)</Label>
+              <FileUpload
+                value={formData.soldOutImage}
+                onChange={(base64) => updateField("soldOutImage", base64)}
+                accept="image/*"
+                maxSize={3}
+                label="Subir imagen de cupos agotados"
+                hint="Medida recomendada: 1200×630 px (horizontal) · JPG, PNG o WebP · ideal hasta ~300 KB (se comprime al subir). Sin imagen, el sitio muestra el respaldo por defecto de VBR."
+              />
+              {formData.soldOutImage && (
+                <p className="text-[11px] text-muted-foreground">
+                  Vista previa: esta imagen se mostrará en la ficha del evento
+                  y en el formulario de inscripción cuando los cupos estén
+                  agotados.
+                </p>
+              )}
             </div>
           </div>
 
@@ -3976,7 +4011,7 @@ export default function EventFormPage({
                   disabled={tplSaving}
                 >
                   {tplSaving ? (
-                    <Loader2 className="size-3.5 animate-spin" />
+                    <VbrLoader className="size-3.5" />
                   ) : (
                     <Save className="size-3.5" />
                   )}
@@ -5785,7 +5820,7 @@ export default function EventFormPage({
           className="gradient-primary text-white border-0 min-w-[140px]"
         >
           {saving ? (
-            <Loader2 className="size-4 animate-spin" />
+            <VbrLoader className="size-4" />
           ) : (
             <Save className="size-4" />
           )}

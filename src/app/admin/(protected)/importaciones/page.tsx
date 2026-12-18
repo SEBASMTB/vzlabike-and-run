@@ -20,18 +20,8 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import {
-  FileSpreadsheet,
-  Download,
-  UploadCloud,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  Loader2,
-  RotateCcw,
-  History,
-  Info,
-} from "lucide-react";
+import { FileSpreadsheet, Download, UploadCloud, CheckCircle2, AlertTriangle, XCircle, RotateCcw, History, Info } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 /**
  * Admin → Importaciones — migración masiva de inscritos (Excel/CSV) por
@@ -357,7 +347,7 @@ export default function ImportacionesPage() {
               className="gradient-primary text-white"
             >
               {validating ? (
-                <Loader2 className="size-4 mr-2 animate-spin" />
+                <VbrLoader className="size-4 mr-2" />
               ) : (
                 <UploadCloud className="size-4 mr-2" />
               )}
@@ -475,7 +465,7 @@ export default function ImportacionesPage() {
               <Button onClick={apply} disabled={applying || preview.okCount === 0} className="gradient-primary text-white">
                 {applying ? (
                   <>
-                    <Loader2 className="size-4 mr-2 animate-spin" />
+                    <VbrLoader className="size-4 mr-2" />
                     Importando… (puede tardar con lotes grandes)
                   </>
                 ) : (
@@ -555,7 +545,7 @@ export default function ImportacionesPage() {
                         disabled={revertingId === b.id}
                       >
                         {revertingId === b.id ? (
-                          <Loader2 className="size-3.5 mr-1 animate-spin" />
+                          <VbrLoader className="size-3.5 mr-1" />
                         ) : (
                           <RotateCcw className="size-3.5 mr-1" />
                         )}

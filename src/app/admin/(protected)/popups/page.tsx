@@ -42,17 +42,8 @@ import {
   popupGradientCss,
   type PopupBgType,
 } from "@/lib/popup-bg";
-import {
-  MessageSquarePlus,
-  Pencil,
-  Trash2,
-  CalendarClock,
-  Eye,
-  EyeOff,
-  Users,
-  UserPlus,
-  Loader2,
-} from "lucide-react";
+import { MessageSquarePlus, Pencil, Trash2, CalendarClock, Eye, EyeOff, Users, UserPlus } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 /**
  * Admin → Pop-ups — gestión completa de pop-ups del sitio público:
@@ -424,7 +415,7 @@ export default function PopupsPage() {
       {/* Lista */}
       {loading ? (
         <div className="flex items-center justify-center py-16">
-          <Loader2 className="size-6 animate-spin text-red-500" />
+          <VbrLoader className="size-6 text-red-500" />
         </div>
       ) : popups.length === 0 ? (
         <Card>
@@ -822,7 +813,7 @@ export default function PopupsPage() {
               </Button>
               <Button onClick={save} disabled={saving} className="gradient-primary text-white">
                 {saving ? (
-                  <Loader2 className="size-4 mr-2 animate-spin" />
+                  <VbrLoader className="size-4 mr-2" />
                 ) : null}
                 {editingId ? "Guardar cambios" : "Crear pop-up"}
               </Button>

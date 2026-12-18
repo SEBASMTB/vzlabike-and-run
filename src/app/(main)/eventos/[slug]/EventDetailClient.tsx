@@ -1,11 +1,11 @@
 "use client";
 
+import { VbrLoader } from "@/components/VbrLoader";
 import { useState, useEffect } from "react";
 import { EventDetailPage } from "./EventDetailPage";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { Loader2 } from "lucide-react";
 import { type CategoryOption, parseEventCategories } from "@/lib/categories";
 
 interface EventDetailClientProps {
@@ -130,7 +130,7 @@ export function EventDetailClient({ slug }: EventDetailClientProps) {
       <div className="min-h-screen flex flex-col bg-white">
         <Header />
         <main className="flex-1 pt-20 flex items-center justify-center">
-          <Loader2 className="size-8 animate-spin text-red-500" />
+          <VbrLoader className="size-8 text-red-500" />
         </main>
         <Footer />
         <WhatsAppButton />

@@ -9,16 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import {
-  Loader2,
-  LogIn,
-  Mail,
-  MailCheck,
-  Send,
-  Lock,
-  AlertCircle,
-  ShieldCheck,
-} from "lucide-react";
+import { LogIn, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 function IniciarSesionForm() {
   const router = useRouter();
@@ -182,7 +174,7 @@ function IniciarSesionForm() {
                 className="w-full mt-3 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 h-10"
               >
                 {resendLoading ? (
-                  <Loader2 className="size-4 animate-spin" />
+                  <VbrLoader className="size-4" />
                 ) : (
                   <>
                     <Send className="size-4 mr-1" />
@@ -240,7 +232,7 @@ function IniciarSesionForm() {
               className="w-full gradient-primary text-white border-0 h-11 text-base"
             >
               {loading ? (
-                <Loader2 className="size-4 animate-spin" />
+                <VbrLoader className="size-4" />
               ) : (
                 <>
                   Iniciar Sesión
@@ -289,7 +281,7 @@ export default function IniciarSesionPage() {
       <Suspense
         fallback={
           <main className="flex-1 flex items-center justify-center pt-24">
-            <Loader2 className="size-8 animate-spin text-red-500" />
+            <VbrLoader className="size-8 text-red-500" />
           </main>
         }
       >

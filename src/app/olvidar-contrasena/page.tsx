@@ -8,7 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { Loader2, Mail, KeyRound, AlertCircle, MailCheck } from "lucide-react";
+import { Mail, KeyRound, AlertCircle, MailCheck } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 function OlvidarContrasenaForm() {
   const [email, setEmail] = useState("");
@@ -99,7 +100,7 @@ function OlvidarContrasenaForm() {
               className="w-full gradient-primary text-white border-0 h-11 text-base"
             >
               {loading ? (
-                <Loader2 className="size-4 animate-spin" />
+                <VbrLoader className="size-4" />
               ) : (
                 <>
                   Enviar enlace de recuperación
@@ -133,7 +134,7 @@ export default function OlvidarContrasenaPage() {
       <Suspense
         fallback={
           <main className="flex-1 flex items-center justify-center pt-24">
-            <Loader2 className="size-8 animate-spin text-red-500" />
+            <VbrLoader className="size-8 text-red-500" />
           </main>
         }
       >

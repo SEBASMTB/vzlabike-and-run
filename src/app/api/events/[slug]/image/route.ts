@@ -4,20 +4,22 @@ import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/events/[slug]/image?variant=main|horizontal|vertical
+ * GET /api/events/[slug]/image?variant=main|horizontal|vertical|soldout
  *
- * Sirve la imagen principal / banner del evento guardada en la base de datos
- * (data URL base64 subida desde el panel admin) como respuesta binaria con
- * cabeceras de caché, para que las TARJETAS de la web pública puedan mostrar
- * la imagen sin tener que descargar el JSON completo de eventos (que excluye
- * las imágenes base64 por peso).
+ * Sirve la imagen principal / banner / «Cupos agotados» del evento guardada
+ * en la base de datos (data URL base64 subida desde el panel admin) como
+ * respuesta binaria con cabeceras de caché, para que las TARJETAS de la web
+ * pública puedan mostrar la imagen sin tener que descargar el JSON completo
+ * de eventos (que excluye las imágenes base64 por peso).
  *
  * variant:
  *   - main (default): bannerImage || imageUrl
  *   - horizontal:     bannerHorizontalUrl
  *   - vertical:       bannerVerticalUrl
+ *   - soldout:        soldOutImage (aviso «Cupos agotados» del organizador)
  *
- * 404 si el evento no tiene imagen para la variante pedida.
+ * 404 si el evento no tiene imagen para la variante pedida (el público usa
+ * ese 404 para caer al respaldo por defecto de VBR).
  */
 export async function GET(
   request: NextRequest,
@@ -35,6 +37,7 @@ export async function GET(
         bannerImage: true,
         bannerHorizontalUrl: true,
         bannerVerticalUrl: true,
+        soldOutImage: true,
       },
     });
 
@@ -47,6 +50,8 @@ export async function GET(
         ? event.bannerHorizontalUrl
         : variant === "vertical"
         ? event.bannerVerticalUrl
+        : variant === "soldout"
+        ? event.soldOutImage
         : event.bannerImage || event.imageUrl;
 
     if (!raw || !raw.startsWith("data:")) {

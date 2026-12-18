@@ -20,19 +20,8 @@ import {
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import {
-  Loader2,
-  UserPlus,
-  Mail,
-  MailCheck,
-  Send,
-  Lock,
-  AlertCircle,
-  ShieldCheck,
-  BadgeCheck,
-  IdCard,
-  Info,
-} from "lucide-react";
+import { UserPlus, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck, BadgeCheck, IdCard, Info } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 function RegistrarseForm() {
   const router = useRouter();
@@ -283,7 +272,7 @@ function RegistrarseForm() {
               className="w-full mt-6 bg-white/10 hover:bg-white/15 text-white border border-white/15 h-11"
             >
               {resendLoading ? (
-                <Loader2 className="size-4 animate-spin" />
+                <VbrLoader className="size-4" />
               ) : (
                 <>
                   <Send className="size-4 mr-1" />
@@ -505,7 +494,7 @@ function RegistrarseForm() {
               className="w-full gradient-primary text-white border-0 h-11 text-base"
             >
               {loading ? (
-                <Loader2 className="size-4 animate-spin" />
+                <VbrLoader className="size-4" />
               ) : (
                 <>
                   Crear mi cuenta
@@ -546,7 +535,7 @@ export default function RegistrarsePage() {
       <Suspense
         fallback={
           <main className="flex-1 flex items-center justify-center pt-24">
-            <Loader2 className="size-8 animate-spin text-red-500" />
+            <VbrLoader className="size-8 text-red-500" />
           </main>
         }
       >

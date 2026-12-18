@@ -2,6 +2,7 @@ import { getDb } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { getCategoriesForSport } from "@/lib/categories";
 import { computeTakenByDistance, computeDistanceSlots } from "@/lib/distances";
+import { QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
 import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
 
 // Nunca cachear: el organizador reordena/agrega categorías en el admin y el
@@ -70,7 +71,11 @@ export async function GET(
         .catch(() => []),
       db.registration
         .findMany({
-          where: { eventId: event.id },
+          where: {
+            eventId: event.id,
+            // Cupos VIVOS: solo APPROVED + PENDING (rechazadas liberaron)
+            status: { in: QUOTA_ACTIVE_STATUSES },
+          },
           select: { distanceId: true, categoryId: true },
         })
         .catch(() => []),

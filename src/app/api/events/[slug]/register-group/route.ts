@@ -7,6 +7,7 @@ import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { parsePaymentMethodsEnabled } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { computeTakenByDistance } from "@/lib/distances";
+import { isManualSoldOut, quotaWhere, QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
 import { computeRegistrationAmounts } from "@/lib/bcv";
 
 interface GroupParticipant {
@@ -163,12 +164,19 @@ export async function POST(
       );
     }
 
-    // Check if there's enough capacity
-    const currentCount = await db.registration.count({ where: { eventId: event.id } });
+    // ── Interruptor MANUAL «Cupos agotados» + capacidad del grupo ──
+    // CUPO REAL: solo APPROVED + PENDING (rechazadas/eliminadas liberaron).
+    if (isManualSoldOut((event as { soldOutManual?: boolean | number }).soldOutManual)) {
+      return NextResponse.json(
+        { error: "CUPOS AGOTADOS — la inscripción de este evento está cerrada." },
+        { status: 403 }
+      );
+    }
+    const currentCount = await db.registration.count({ where: quotaWhere(event.id) });
     const spotsNeeded = participants.length;
     if (currentCount + spotsNeeded > event.maxParticipants) {
       return NextResponse.json(
-        { error: `No hay suficientes cupos disponibles. Quedan ${Math.max(0, event.maxParticipants - currentCount)} cupos.` },
+        { error: `CUPOS AGOTADOS — No hay suficientes cupos disponibles. Quedan ${Math.max(0, event.maxParticipants - currentCount)} cupos.` },
         { status: 400 }
       );
     }
@@ -221,7 +229,11 @@ export async function POST(
             select: { id: true, distanceId: true },
           }),
           db.registration.findMany({
-            where: { eventId: event.id },
+            where: {
+              eventId: event.id,
+              // Cupo REAL: solo APPROVED + PENDING
+              status: { in: QUOTA_ACTIVE_STATUSES },
+            },
             select: { distanceId: true, categoryId: true },
           }),
         ]);
@@ -254,7 +266,7 @@ export async function POST(
           if (taken + needed > d.maxParticipants) {
             return NextResponse.json(
               {
-                error: `La distancia "${d.label}" está AGOTADA (cupo completo: ${d.maxParticipants}). Quedan ${Math.max(0, d.maxParticipants - taken)} cupos y el grupo pide ${needed}.`,
+                error: `CUPOS AGOTADOS — La distancia "${d.label}" está llena (cupo completo: ${d.maxParticipants}). Quedan ${Math.max(0, d.maxParticipants - taken)} cupos y el grupo pide ${needed}.`,
               },
               { status: 400 }
             );

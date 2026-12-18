@@ -116,6 +116,11 @@ interface EventData {
   ageCalcMode: string;
   categoryInterval: number;
   registrationCount: number;
+  /** CUPO REAL ocupado (aprobadas + pendientes en revisión) — anti-sobreventa.
+      Las rechazadas/eliminadas LIBERAN cupo; si falta (respaldo) usa el total. */
+  quotaTaken?: number;
+  /** Interruptor manual «Cupos agotados» del organizador (cierre inmediato) */
+  soldOutManual?: boolean;
   hasShirt: boolean;
   includesJersey?: boolean;   // El evento incluye maillot/jersey (Ajuste FIT)
   hasJerseyGuide?: boolean;   // Mostrar la guía ilustrada de tallas del jersey
@@ -392,7 +397,14 @@ const item = {
 
 export function EventDetailPage({ event, categories }: EventDetailPageProps) {
   const { t, lang } = useLanguage();
-  const spotsLeft = event.maxParticipants - event.registrationCount;
+  // Cupo REAL (anti-sobreventa): solo cuentan APPROVED + PENDING (la API ya
+  // filtra). Las rechazadas/eliminadas liberaron su cupo — el “Quedan X de Y”
+  // y el bloqueo por agotamiento coinciden SIEMPRE con el backend.
+  const quotaOccupied =
+    typeof event.quotaTaken === "number" ? event.quotaTaken : event.registrationCount;
+  const spotsLeft = event.maxParticipants - quotaOccupied;
+  // Agotado REAL o cierre MANUAL del organizador (bloquea de una vez)
+  const soldOut = spotsLeft <= 0 || event.soldOutManual === true;
 
   // Ventana de inscripción: se evalúa en el cliente (post-mount) para evitar
   // mismatch de hidratación; se re-chequea cada 60 s para que la apertura/
@@ -820,7 +832,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       <div>
                         <p className="text-xs text-muted-foreground mb-1">{t("detalle.participantes")}</p>
                         <p className="font-semibold text-foreground">
-                          {event.registrationCount} / {event.maxParticipants}
+                          {quotaOccupied} / {event.maxParticipants}
                         </p>
                       </div>
                     </div>
@@ -1672,22 +1684,25 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     <div className="space-y-1 lg:order-6">
                       <div className="flex items-center justify-between text-sm">
                         <span className="text-muted-foreground">{t("detalle.cuposDisponibles")}</span>
-                        <span className={spotsLeft <= 10 ? "text-red-600 font-semibold" : "font-medium"}>
+                        <span className={soldOut ? "text-red-600 font-semibold" : spotsLeft <= 10 ? "text-red-600 font-semibold" : "font-medium"}>
                           {spotsLeft > 0 ? spotsLeft : 0} {t("detalle.de")} {event.maxParticipants}
                         </span>
                       </div>
                       <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
                         <div
                           className="h-full gradient-primary rounded-full transition-all duration-500"
-                          style={{ width: `${Math.min((event.registrationCount / event.maxParticipants) * 100, 100)}%` }}
+                          style={{ width: `${Math.min((quotaOccupied / event.maxParticipants) * 100, 100)}%` }}
                         />
                       </div>
-                      {spotsLeft <= 10 && spotsLeft > 0 && (
+                      {/* Sin cierre manual: aviso de pocos/ningún cupo según el
+                          conteo REAL. Con cierre manual, el aviso vive en el
+                          bloque de agotamiento de abajo. */}
+                      {!event.soldOutManual && spotsLeft <= 10 && spotsLeft > 0 && (
                         <p className="text-xs text-red-500 font-medium">
                           {t("detalle.pocosCupos")}
                         </p>
                       )}
-                      {spotsLeft <= 0 && (
+                      {!event.soldOutManual && spotsLeft <= 0 && (
                         <p className="text-xs text-red-500 font-medium">
                           {t("detalle.cuposAgotados")}
                         </p>
@@ -1734,10 +1749,36 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                           ? t("detalle.inscProximamente")
                           : t("detalle.inscCerradas")}
                       </Button>
-                    ) : spotsLeft <= 0 ? (
-                      <Button disabled className="w-full lg:order-2" size="lg">
-                        {t("detalle.cuposAgotados")}
-                      </Button>
+                    ) : soldOut ? (
+                      /* CUPOS AGOTADOS (real o cierre manual): bloque con la
+                         imagen configurada por el organizador (o respaldo VBR)
+                         + nota clara + botón bloqueado. */
+                      <div className="lg:order-2 space-y-3">
+                        <div className="overflow-hidden rounded-xl border-2 border-red-300 bg-gray-50 shadow-sm">
+                          {/* Imagen del evento (1200×630 recomendado); sin
+                              imagen configurada → 404 → respaldo VBR. */}
+                          <img
+                            src={`/api/events/${event.slug}/image?variant=soldout`}
+                            alt="Cupos agotados"
+                            loading="lazy"
+                            className="w-full aspect-[1200/630] object-cover"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (!img.src.endsWith("/cupos-agotados-default.svg")) {
+                                img.src = "/cupos-agotados-default.svg";
+                              }
+                            }}
+                          />
+                        </div>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          {event.soldOutManual
+                            ? t("detalle.cuposAgotadosManual")
+                            : t("detalle.cuposAgotadosNota")}
+                        </p>
+                        <Button disabled className="w-full" size="lg">
+                          {t("detalle.cuposAgotados")}
+                        </Button>
+                      </div>
                     ) : (
                       <Link href={`/eventos/${event.slug}/inscribirse`} className="block lg:order-2">
                         <Button

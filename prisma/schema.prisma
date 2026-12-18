@@ -157,6 +157,19 @@ model Event {
   priceBs        Float   @default(0)
   maxParticipants Int    @default(500)
 
+  // --- Cupos / Agotamiento ---
+  // Interruptor MANUAL «Cupos agotados»: el organizador cierra la inscripción
+  // de una vez (botón público deshabilitado + register/register-dupla/
+  // register-group responden 403) aunque queden cupos libres. DEFAULT false:
+  // eventos existentes sin cambio de comportamiento.
+  soldOutManual Boolean @default(false)
+  // Imagen de aviso «Cupos agotados» POR EVENTO (data URL base64 subida en el
+  // panel; recomendado 1200×630 px horizontal, JPG/PNG/WebP hasta ~300 KB).
+  // Vacío → el público muestra el respaldo por defecto de VBR
+  // (/cupos-agotados-default.svg). Se sirve cacheable vía
+  // /api/events/[slug]/image?variant=soldout — nunca dentro del JSON público.
+  soldOutImage  String  @default("")
+
   // --- Moneda base del evento (tasa BCV) ---
   // Los precios del evento (y de sus categorías generales) se fijan en esta
   // divisa; el monto en Bolívares se calcula con la tasa BCV correspondiente.

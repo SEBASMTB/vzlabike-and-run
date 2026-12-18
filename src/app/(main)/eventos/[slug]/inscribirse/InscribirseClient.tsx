@@ -6,7 +6,8 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { evaluateRegistrationWindow, type RegistrationWindowInfo } from "@/lib/registration-window";
-import { Loader2, CalendarClock, CalendarX } from "lucide-react";
+import { CalendarClock, CalendarX } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 interface InscribirseClientProps {
   slug: string;
@@ -45,6 +46,13 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [windowInfo, setWindowInfo] = useState<RegistrationWindowInfo | null>(null);
+  // ── Cupos agotados (bloqueo por cupo lleno o cierre manual del organizador) ──
+  // manual = interruptor «Cupos agotados» activo; imageSrc = imagen configurada
+  // por el evento (cacheable) o null → respaldo por defecto de VBR.
+  const [soldOutInfo, setSoldOutInfo] = useState<{
+    manual: boolean;
+    imageSrc: string;
+  } | null>(null);
   // Categorías ya cargadas (para no repetir la llamada al desbloquear la
   // ventana sin recargar) y espejo del aviso de ventana cerrada actual.
   const categoriesLoadedRef = useRef(false);
@@ -122,6 +130,26 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
         });
         if (!wi.isOpen) {
           setWindowInfo(wi);
+          setLoading(false);
+          return;
+        }
+
+        // ── CUPOS AGOTADOS (cierre por cupo lleno o interruptor manual) ──
+        // Mismo criterio anti-sobreventa que el backend: cuentan APROBADAS +
+        // PENDIENTES (quotaTaken); rechazadas/eliminadas ya liberaron. Si está
+        // lleno o el organizador cerró manualmente, se muestra el aviso con la
+        // imagen configurada (o el respaldo de VBR) en lugar del wizard — y la
+        // API de inscripción lo refuerza server-side de todas formas.
+        const quotaTaken =
+          typeof eventData.quotaTaken === "number"
+            ? eventData.quotaTaken
+            : (eventData.registrationCount ?? 0);
+        const manual = eventData.soldOutManual === true || eventData.soldOutManual === 1;
+        if (manual || quotaTaken >= (eventData.maxParticipants || 0)) {
+          setSoldOutInfo({
+            manual,
+            imageSrc: `/api/events/${slug}/image?variant=soldout`,
+          });
           setLoading(false);
           return;
         }
@@ -205,7 +233,7 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
         </div>
         <main className="flex-1 pt-20 flex items-center justify-center">
           <div className="flex flex-col items-center gap-3">
-            <Loader2 className="size-8 animate-spin text-red-500" />
+            <VbrLoader className="size-8 text-red-500" />
             <p className="text-muted-foreground">Cargando formulario de inscripción...</p>
           </div>
         </main>
@@ -269,6 +297,54 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
               {windowInfo.message}
             </p>
             <a href="/eventos" className="text-red-600 hover:text-red-700 text-sm font-medium">
+              Ver todos los eventos →
+            </a>
+          </div>
+        </main>
+        <div className="print:hidden">
+          <Footer />
+          <WhatsAppButton />
+        </div>
+      </div>
+    );
+  }
+
+  // ── CUPOS AGOTADOS (cupo lleno o cierre manual): aviso con la imagen
+  //    configurada por el organizador — o el respaldo por defecto de VBR —
+  //    en lugar del wizard. La API de inscripción lo refuerza igualmente. ──
+  if (soldOutInfo) {
+    return (
+      <div className="min-h-screen flex flex-col bg-gray-50">
+        <div className="print:hidden">
+          <Header />
+        </div>
+        <main className="flex-1 pt-20 pb-10 flex items-center justify-center">
+          <div className="text-center max-w-md px-4 w-full">
+            <div className="overflow-hidden rounded-2xl border-2 border-red-300 bg-white shadow-sm mb-5">
+              <img
+                src={soldOutInfo.imageSrc}
+                alt="Cupos agotados"
+                className="w-full aspect-[1200/630] object-cover"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.src.endsWith("/cupos-agotados-default.svg")) {
+                    img.src = "/cupos-agotados-default.svg";
+                  }
+                }}
+              />
+            </div>
+            <p className="text-xl font-semibold text-foreground mb-2">
+              Cupos agotados
+            </p>
+            <p className="text-sm text-muted-foreground mb-5">
+              {soldOutInfo.manual
+                ? "El organizador cerró la inscripción de este evento (cupos agotados). ¡Gracias por tu interés! Nos vemos en el próximo evento."
+                : "La inscripción de este evento está cerrada porque se alcanzó el máximo de participantes. ¡Gracias por tu interés! Nos vemos en el próximo evento."}
+            </p>
+            <a
+              href="/eventos"
+              className="text-red-600 hover:text-red-700 text-sm font-medium"
+            >
               Ver todos los eventos →
             </a>
           </div>

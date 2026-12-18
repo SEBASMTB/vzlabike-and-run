@@ -545,6 +545,15 @@ export const STR: Record<string, Entry> = {
     en: "Only a few spots left!",
   },
   "detalle.cuposAgotados": { es: "Cupos agotados", en: "Sold out" },
+  // Aviso del bloque de agotamiento (imagen configurada o respaldo VBR)
+  "detalle.cuposAgotadosNota": {
+    es: "La inscripción de este evento está cerrada porque se alcanzó el máximo de participantes. ¡Gracias por tu interés! Nos vemos en el próximo evento.",
+    en: "Registration for this event is closed because the maximum number of participants has been reached. Thank you for your interest! See you at the next event.",
+  },
+  "detalle.cuposAgotadosManual": {
+    es: "El organizador cerró la inscripción de este evento (cupos agotados). ¡Gracias por tu interés! Nos vemos en el próximo evento.",
+    en: "The organizer has closed registration for this event (sold out). Thank you for your interest! See you at the next event.",
+  },
   "detalle.verInscritos": {
     es: "Ver lista de inscritos",
     en: "View registered athletes",

@@ -79,43 +79,8 @@ import {
   DISCAPACIDAD_LABEL,
   poolForRunner,
 } from "@/lib/discapacidad";
-import {
-  User,
-  MapPin,
-  Users,
-  Shirt,
-  CreditCard,
-  ChevronLeft,
-  ChevronRight,
-  Check,
-  AlertCircle,
-  DollarSign,
-  Info,
-  Loader2,
-  ArrowLeft,
-  Pencil,
-  Lock,
-  Smartphone,
-  Wallet,
-  Banknote,
-  Hash,
-  Building2,
-  ShieldCheck,
-  Route,
-  Heart,
-  PartyPopper,
-  Accessibility,
-  Calendar,
-  Trophy,
-  Phone,
-  Mail,
-  Printer,
-  UserCheck,
-  KeyRound,
-  Landmark,
-  Coins,
-  type LucideIcon,
-} from "lucide-react";
+import { User, MapPin, Users, Shirt, CreditCard, ChevronLeft, ChevronRight, Check, AlertCircle, DollarSign, Info, ArrowLeft, Pencil, Lock, Smartphone, Wallet, Banknote, Hash, Building2, ShieldCheck, Route, Heart, PartyPopper, Accessibility, Calendar, Trophy, Phone, Mail, Printer, UserCheck, KeyRound, Landmark, Coins, type LucideIcon } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 // ============================================================
 // Types
@@ -1679,9 +1644,24 @@ export function RegistrationWizard({
       return;
     }
     if (!validateStep(3)) {
+      // Sin la Liberación marcada → llevar al usuario DIRECTO al bloque:
+      // desplazamiento suave hasta la casilla + foco en ella + aviso claro
+      // (el bloque muestra además su banner rojo de error).
+      if (!waiverAccepted && typeof document !== "undefined") {
+        const block = document.getElementById("waiver-block");
+        if (block) {
+          block.scrollIntoView({ behavior: "smooth", block: "center" });
+          const cb = document.getElementById("waiver") as HTMLElement | null;
+          if (cb) {
+            window.setTimeout(() => cb.focus({ preventScroll: true }), 350);
+          }
+        }
+      }
       toast({
         title: "Datos incompletos",
-        description: "Completa todos los campos requeridos del paso final.",
+        description: !waiverAccepted
+          ? "Marca la casilla «Acepto la liberación de responsabilidad» para finalizar."
+          : "Completa todos los campos requeridos del paso final.",
         variant: "destructive",
       });
       return;
@@ -2442,6 +2422,7 @@ export function RegistrationWizard({
                         visibleAccounts,
                         waiverAccepted,
                         setWaiverAccepted,
+                        setErrors,
                         duplaMode,
                         perPersonBase,
                       })}
@@ -2490,7 +2471,7 @@ export function RegistrationWizard({
                   >
                     {submitting ? (
                       <>
-                        <Loader2 className="size-4 animate-spin" /> Procesando…
+                        <VbrLoader className="size-4" /> Procesando…
                       </>
                     ) : (
                       <>
@@ -4158,6 +4139,10 @@ function JerseyGuideDialog() {
 interface Step3Props {
   formData: RegFormData;
   errors: Partial<Record<keyof RegFormData | "waiverAccepted", string>>;
+  /** Limpia/actualiza errores (al marcar la casilla el banner rojo desaparece) */
+  setErrors: React.Dispatch<
+    React.SetStateAction<Partial<Record<keyof RegFormData | "waiverAccepted", string>>>
+  >;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   event: RegEvent;
   bcvRate: number | null;
@@ -4387,6 +4372,7 @@ function BancoOrigenSelector({
 function renderStep3({
   formData,
   errors,
+  setErrors,
   update,
   event,
   bcvRate,
@@ -4440,7 +4426,7 @@ function renderStep3({
           <div className="text-right">
             {rateLoading ? (
               <p className="flex items-center gap-1 text-sm text-gray-500">
-                <Loader2 className="size-3.5 animate-spin" /> Cargando tasa BCV…
+                <VbrLoader className="size-3.5" /> Cargando tasa BCV…
               </p>
             ) : bcvRate !== null ? (
               <>
@@ -4758,32 +4744,71 @@ function renderStep3({
         </div>
       </div>
 
-      {/* Waiver */}
-      <div className="rounded-xl border border-gray-200 p-4">
-        <div className="flex items-start gap-3">
+      {/* Waiver — Liberación de RESPONSABILIDAD (bloque MUY visible y nítido):
+          borde rojo grueso con buen contraste, casilla grande (size-6) con
+          palomita definida y negrita, y aviso rojo prominente si intentan
+          finalizar sin marcarla (el submit también ENFOCA este bloque). */}
+      <div
+        id="waiver-block"
+        className={`rounded-xl border-2 p-4 scroll-mt-28 transition-colors ${
+          errors.waiverAccepted
+            ? "border-red-500 bg-red-50 ring-4 ring-red-500/15 dark:bg-red-950/40"
+            : "border-red-300 bg-red-50/60 dark:border-red-500/70 dark:bg-red-950/30"
+        }`}
+      >
+        <div className="flex items-start gap-3 sm:gap-4">
           <Checkbox
             id="waiver"
             checked={waiverAccepted}
-            onCheckedChange={(v) => setWaiverAccepted(v === true)}
-            className="mt-0.5"
+            onCheckedChange={(v) => {
+              setWaiverAccepted(v === true);
+              // Al marcar, el banner rojo de error desaparece de inmediato
+              if (v === true) {
+                setErrors((p) => ({ ...p, waiverAccepted: undefined }));
+              }
+            }}
+            aria-invalid={Boolean(errors.waiverAccepted) || undefined}
+            className="mt-0.5 size-6 shrink-0 rounded-md border-2 border-red-500 bg-white shadow-sm focus-visible:ring-red-500/40 data-[state=checked]:border-red-600 data-[state=checked]:bg-red-600 dark:bg-gray-900 [&_[data-slot=checkbox-indicator]>svg]:size-4 [&_[data-slot=checkbox-indicator]>svg]:stroke-[3]"
           />
           <div className="flex-1">
             <Label
               htmlFor="waiver"
-              className="flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-gray-800"
+              className="flex cursor-pointer items-start gap-2 text-sm sm:text-base font-extrabold text-gray-900 leading-snug dark:text-gray-50"
             >
-              <ShieldCheck className="size-4 text-red-600" />
-              Acepto la liberación de responsabilidad
-              <RequiredMark />
+              <ShieldCheck className="mt-0.5 size-5 shrink-0 text-red-600" />
+              <span>
+                Acepto la{" "}
+                <span className="underline decoration-red-400 decoration-2 underline-offset-2">
+                  Liberación de Responsabilidad
+                </span>{" "}
+                del evento
+                <RequiredMark />
+              </span>
             </Label>
-            <p className="mt-1 text-xs text-gray-500">
+            <p className="mt-1.5 text-xs sm:text-sm text-gray-600 leading-relaxed dark:text-gray-300">
               Declaro que participo voluntariamente, asumo los riesgos asociados
               al evento y eximo a los organizadores de toda responsabilidad
               derivada de mi participación.
             </p>
           </div>
         </div>
-        <FieldError message={errors.waiverAccepted} />
+        {errors.waiverAccepted && (
+          <div
+            className="mt-3 flex items-start gap-2.5 rounded-lg border-2 border-red-500 bg-white px-3 py-2.5 shadow-sm dark:bg-gray-900"
+            role="alert"
+          >
+            <AlertCircle className="mt-0.5 size-5 shrink-0 text-red-600" />
+            <div className="text-sm">
+              <p className="font-bold text-red-700 dark:text-red-400">
+                Falta marcar la casilla de aceptación
+              </p>
+              <p className="mt-0.5 text-red-600 dark:text-red-300">
+                La Liberación de Responsabilidad es obligatoria para
+                inscribirte. Márcala arriba para continuar.
+              </p>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

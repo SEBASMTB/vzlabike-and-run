@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { TrendingUp, RefreshCw, Loader2, CheckCircle2, AlertTriangle, Info } from "lucide-react";
+import { TrendingUp, RefreshCw, CheckCircle2, AlertTriangle, Info } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -148,7 +149,7 @@ export default function TasasBcvPage() {
               className="border-amber-300 text-amber-700 hover:bg-amber-50"
             >
               {refreshing ? (
-                <Loader2 className="size-3.5 mr-1 animate-spin" />
+                <VbrLoader className="size-3.5 mr-1" />
               ) : (
                 <RefreshCw className="size-3.5 mr-1" />
               )}
@@ -159,7 +160,7 @@ export default function TasasBcvPage() {
         <CardContent className="space-y-4">
           {loading ? (
             <p className="text-sm text-muted-foreground flex items-center gap-2">
-              <Loader2 className="size-4 animate-spin" /> Cargando tasas…
+              <VbrLoader className="size-4" /> Cargando tasas…
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -225,7 +226,7 @@ export default function TasasBcvPage() {
                         className="mb-[1px]"
                       >
                         {saving === cur ? (
-                          <Loader2 className="size-3.5 animate-spin" />
+                          <VbrLoader className="size-3.5" />
                         ) : (
                           "Guardar"
                         )}

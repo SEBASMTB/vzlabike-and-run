@@ -9,7 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { Loader2, Lock, AlertCircle, CheckCircle2, ShieldAlert } from "lucide-react";
+import { Lock, AlertCircle, CheckCircle2, ShieldAlert } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
 
 function RestablecerContrasenaForm() {
   const searchParams = useSearchParams();
@@ -161,7 +162,7 @@ function RestablecerContrasenaForm() {
                 className="w-full gradient-primary text-white border-0 h-11 text-base"
               >
                 {loading ? (
-                  <Loader2 className="size-4 animate-spin" />
+                  <VbrLoader className="size-4" />
                 ) : (
                   "Guardar nueva contraseña"
                 )}
@@ -202,7 +203,7 @@ export default function RestablecerContrasenaPage() {
       <Suspense
         fallback={
           <main className="flex-1 flex items-center justify-center pt-24">
-            <Loader2 className="size-8 animate-spin text-red-500" />
+            <VbrLoader className="size-8 text-red-500" />
           </main>
         }
       >

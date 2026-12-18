@@ -11,6 +11,7 @@ import {
 import { requireUser } from "@/lib/user-auth";
 import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
 import { computeTakenByDistance } from "@/lib/distances";
+import { isManualSoldOut, quotaWhere, QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
 import { sortCategoriesByLotPriority, modalityTokens } from "@/lib/bib-lots";
 import { computeRegistrationAmounts } from "@/lib/bcv";
 import {
@@ -247,11 +248,23 @@ export async function POST(
       );
     }
 
-    // Check registration count
-    const regCount = await db.registration.count({ where: { eventId: event.id } });
-    if (regCount >= event.maxParticipants) {
+    // ── Interruptor MANUAL «Cupos agotados» del organizador ──
+    // El admin puede cerrar la inscripción de una vez (con la imagen de aviso
+    // configurada) sin esperar a que el conteo llegue al tope.
+    if (isManualSoldOut((event as { soldOutManual?: boolean | number }).soldOutManual)) {
       return NextResponse.json(
-        { error: "El evento ha alcanzado el máximo de participantes" },
+        { error: "CUPOS AGOTADOS — la inscripción de este evento está cerrada." },
+        { status: 403 }
+      );
+    }
+
+    // Check registration count — CUPO REAL: solo cuentan las inscripciones
+    // APPROVED + PENDING (en revisión). Las REJECTED liberan cupo de
+    // inmediato (rechazar libera; nunca sobreventa ni bloqueo fantasma).
+    const regCount = await db.registration.count({ where: quotaWhere(event.id) });
+    if (regCount + 1 > event.maxParticipants) {
+      return NextResponse.json(
+        { error: "CUPOS AGOTADOS — El evento ha alcanzado el máximo de participantes" },
         { status: 400 }
       );
     }
@@ -301,7 +314,12 @@ export async function POST(
             select: { id: true, distanceId: true },
           }),
           db.registration.findMany({
-            where: { eventId: event.id },
+            where: {
+              eventId: event.id,
+              // Cupo REAL de la distancia: solo APPROVED + PENDING (las
+              // rechazadas ya liberaron su cupo)
+              status: { in: QUOTA_ACTIVE_STATUSES },
+            },
             select: { distanceId: true, categoryId: true },
           }),
         ]);
@@ -314,7 +332,7 @@ export async function POST(
         if (taken + spotsNeeded > d.maxParticipants) {
           return NextResponse.json(
             {
-              error: `La distancia "${d.label}" está AGOTADA (cupo completo: ${d.maxParticipants}). Elige otra distancia disponible.`,
+              error: `CUPOS AGOTADOS — La distancia "${d.label}" está llena (cupo completo: ${d.maxParticipants}). Elige otra distancia disponible.`,
             },
             { status: 400 }
           );

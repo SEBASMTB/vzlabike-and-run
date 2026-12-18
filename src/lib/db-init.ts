@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS "Event" (
     "priceBs" REAL NOT NULL DEFAULT 0,
     "status" TEXT NOT NULL DEFAULT 'upcoming',
     "maxParticipants" INTEGER NOT NULL DEFAULT 500,
+    -- Cupos / agotamiento: interruptor manual + imagen de aviso por evento
+    "soldOutManual" BOOLEAN NOT NULL DEFAULT 0,
+    "soldOutImage" TEXT NOT NULL DEFAULT '',
     "featured" BOOLEAN NOT NULL DEFAULT 0,
     -- Publicación (clonación): 1 = activo/visible, 0 = BORRADOR oculto del público
     "published" BOOLEAN NOT NULL DEFAULT 1,
@@ -457,6 +460,9 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     priceBs: 'REAL NOT NULL DEFAULT 0',
     status: "TEXT NOT NULL DEFAULT 'upcoming'",
     maxParticipants: 'INTEGER NOT NULL DEFAULT 500',
+    // Cupos / agotamiento: interruptor manual + imagen de aviso por evento
+    soldOutManual: 'BOOLEAN NOT NULL DEFAULT 0',
+    soldOutImage: "TEXT NOT NULL DEFAULT ''",
     featured: 'BOOLEAN NOT NULL DEFAULT 0',
     // Publicación (clonación): 1 = activo/visible, 0 = BORRADOR (oculto del público)
     published: 'BOOLEAN NOT NULL DEFAULT 1',
