@@ -46,7 +46,6 @@ import {
   Zap,
   Activity,
   ExternalLink,
-  FileDown,
   Route as RouteIcon,
   Flag,
   Music,
@@ -59,7 +58,6 @@ import { CountdownTimer } from "@/components/CountdownTimer";
 import { BibLookupWidget } from "@/components/BibLookupWidget";
 import { SponsorsCarousel } from "@/components/SponsorsCarousel";
 import { Header } from "@/components/Header";
-import { generateReglamentoDocument } from "@/lib/reglamento";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { renderInfoGeneral } from "@/lib/info-general";
@@ -1386,24 +1384,34 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
               })()}
 
               {/* Rules — Reglamento SOLO cuando el organizador cargó contenido
-                  en la pestaña Reglamento del panel (texto y/o PDF). Si está
-                  vacía NO se pinta nada: ni textos por defecto ni botones
-                  fantasma. La Liberación de Responsabilidad NO se descarga
-                  aquí: llega por correo tras aprobar la inscripción. */}
+                  en la pestaña Reglamento del panel (texto y/o PDF subido).
+                  SIN reglamento fijo / hardcodeado: el cuerpo muestra
+                  exclusivamente el texto authored del organizador y la única
+                  descarga es el ARCHIVO SUBIDO (el reglamento automático por
+                  disciplina sigue vivo SOLO en el PDF del correo de
+                  aprobación — endpoint /reglamento/pdf — y en el panel).
+                  Pestaña vacía (sin texto ni PDF) → la sección desaparece
+                  por completo: sin títulos vacíos, sin marcos y sin espacios
+                  en blanco (móvil y escritorio). La Liberación de
+                  Responsabilidad NO se descarga aquí: llega por correo tras
+                  aprobar la inscripción. */}
               {(() => {
                 const customRules = (event.rules || "").trim();
                 // Pestaña Reglamento del panel vacía (sin texto ni PDF) →
                 // la sección desaparece por completo.
                 if (!customRules && !event.rulesFile) return null;
-                const reglamentoAuto = generateReglamentoDocument(
-                  {
-                    title: event.title,
-                    date: event.date,
-                    location: event.location,
-                    organizer: event.organizer,
-                    sportType: event.sportType,
-                  },
-                  lang // el PDF descargable sigue SIEMPRE en español
+                const downloadBtn = (
+                  <a
+                    href={event.rulesFile}
+                    download={`reglamento-${event.slug}-completo.pdf`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium transition-colors"
+                  >
+                    <FileText className="size-4" />
+                    {t("detalle.reglamentoArchivo")}
+                    <ArrowRight className="size-4" />
+                  </a>
                 );
                 return (
                   <motion.section
@@ -1416,41 +1424,28 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                       <BookOpen className="size-5 text-red-500" />
                       {t("detalle.reglasTitulo")}
                     </h2>
-                    <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
-                      <div className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-line leading-relaxed">
-                        {reglamentoAuto}
-                        {customRules ? `\n\n${txs("rules", customRules)}` : ""}
-                      </div>
-
-                      {/* ÚNICA descarga de la sección: el REGLAMENTO en PDF.
-                          La Liberación de Responsabilidad NO se descarga aquí
-                          — se envía automáticamente por correo al aprobar la
-                          inscripción. */}
-                      <div className="mt-4 flex flex-wrap gap-3 pt-4 border-t border-gray-200/50">
-                        <a
-                          href={`/api/events/${event.slug}/reglamento/pdf`}
-                          download={`reglamento-${event.slug}.pdf`}
-                          className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-medium transition-colors shadow-sm"
-                        >
-                          <FileDown className="size-4" />
-                          {t("detalle.descargarReglamento")}
-                        </a>
-                        {/* Reglamento completo subido por el organizador (si hay) */}
+                    {customRules ? (
+                      <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
+                        <div className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-line leading-relaxed">
+                          {txs("rules", customRules)}
+                        </div>
+                        {/* ÚNICA descarga de la sección: el archivo subido por
+                            el organizador (si hay). La Liberación de
+                            Responsabilidad NO se descarga aquí — se envía
+                            automáticamente por correo al aprobar la
+                            inscripción. */}
                         {event.rulesFile && (
-                          <a
-                            href={event.rulesFile}
-                            download={`reglamento-${event.slug}-completo.pdf`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium transition-colors"
-                          >
-                            <FileText className="size-4" />
-                            {t("detalle.reglamentoArchivo")}
-                            <ArrowRight className="size-4" />
-                          </a>
+                          <div className="mt-4 flex flex-wrap gap-3 pt-4 border-t border-gray-200/50">
+                            {downloadBtn}
+                          </div>
                         )}
                       </div>
-                    </div>
+                    ) : (
+                      /* Sin texto authored pero CON archivo subido: solo el
+                         botón de descarga — sin marco vacío ni espacios en
+                         blanco. */
+                      <div className="flex flex-wrap gap-3">{downloadBtn}</div>
+                    )}
                   </motion.section>
                 );
               })()}
