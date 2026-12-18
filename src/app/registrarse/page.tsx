@@ -24,6 +24,8 @@ import {
   Loader2,
   UserPlus,
   Mail,
+  MailCheck,
+  Send,
   Lock,
   AlertCircle,
   ShieldCheck,
@@ -66,6 +68,29 @@ function RegistrarseForm() {
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // ── Verificación de correo (tras Crear mi cuenta) ──
+  // La cuenta se crea NO VERIFICADA y se envía el enlace «Confirmar mi
+  // cuenta»: la pantalla muestra «revisa tu correo» + Reenviar enlace.
+  const [verificationRequired, setVerificationRequired] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState("");
+  const [verificationSent, setVerificationSent] = useState(true);
+  const [linkedRunnerInfo, setLinkedRunnerInfo] = useState<{
+    nombres: string;
+    apellidos: string;
+  } | null>(null);
+  const [resendMsg, setResendMsg] = useState("");
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // Cuenta atrás del botón «Reenviar enlace» (60 s entre envíos)
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setInterval(() => {
+      setResendCooldown((s) => (s <= 1 ? 0 : s - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [resendCooldown]);
 
   // Si ya hay sesión, al perfil
   useEffect(() => {
@@ -135,12 +160,165 @@ function RegistrarseForm() {
         setLoading(false);
         return;
       }
+      // La cuenta se crea NO VERIFICADA: pantalla «revisa tu correo».
+      // NO hay sesión hasta confirmar el enlace (login bloqueado hasta
+      // entonces): el redirect al perfil ocurre tras iniciar sesión.
+      if (data?.verificationRequired) {
+        setRegisteredEmail(email.trim());
+        setVerificationSent(Boolean(data?.verificationSent));
+        setLinkedRunnerInfo(data?.runner || null);
+        setVerificationRequired(true);
+        setLoading(false);
+        return;
+      }
       router.push(redirect);
     } catch {
       setError("Error de conexión. Intenta de nuevo.");
       setLoading(false);
     }
   };
+
+  /** Reenviar el enlace «Confirmar mi cuenta» (60 s de espera entre envíos). */
+  const handleResend = async () => {
+    if (resendCooldown > 0 || resendLoading) return;
+    setResendLoading(true);
+    setResendMsg("");
+    try {
+      const res = await fetch("/api/auth/verificar-correo/reenviar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: registeredEmail }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setResendMsg(
+          data?.error || "No pudimos reenviar el enlace. Intenta de nuevo en unos minutos."
+        );
+        return;
+      }
+      setResendMsg(
+        data?.message ||
+          "Si tu cuenta está pendiente de confirmación, te enviamos un enlace nuevo."
+      );
+      setResendCooldown(60);
+    } catch {
+      setResendMsg("Error de conexión. Intenta de nuevo.");
+    } finally {
+      setResendLoading(false);
+    }
+  };
+
+  // Pantalla «Confirma tu correo» — reemplaza al formulario tras crear la
+  // cuenta. Requiere Reenviar enlace (con espera) y aviso de spam.
+  if (verificationRequired) {
+    return (
+      <main className="flex-1 pt-24 pb-16 px-4">
+        <div className="max-w-md mx-auto">
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center justify-center size-14 rounded-2xl gradient-primary mb-4">
+              <MailCheck className="size-7 text-white" />
+            </div>
+            <h1 className="text-2xl md:text-3xl font-bold text-white">
+              Confirma tu correo electrónico
+            </h1>
+            <p className="text-white/60 text-sm mt-2">
+              Último paso para activar tu cuenta VBR
+            </p>
+          </div>
+
+          <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6 md:p-8">
+            <p className="text-white/80 text-sm text-center">
+              Enviamos un enlace de confirmación a{" "}
+              <strong className="text-white break-all">{registeredEmail}</strong>
+            </p>
+            <p className="text-white/60 text-sm mt-3 text-center">
+              Abre el correo y pulsa el botón{" "}
+              <strong className="text-white">«Confirmar mi cuenta»</strong>. El
+              enlace dura <strong className="text-white">24 horas</strong> y solo
+              puede usarse una vez.
+            </p>
+
+            {!verificationSent && (
+              <div className="mt-4 flex items-start gap-2 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 text-sm text-amber-300">
+                <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                <span>
+                  Ahora mismo no pudimos enviarte el correo automáticamente.
+                  Espera unos minutos y pulsa «Reenviar enlace»; si sigue
+                  fallando, contáctanos por WhatsApp.
+                </span>
+              </div>
+            )}
+
+            <div className="mt-4 flex items-start gap-2 bg-white/5 border border-white/10 rounded-lg p-3 text-xs text-white/60">
+              <Info className="size-4 shrink-0 mt-0.5" />
+              <span>
+                No te llega nada? Revisa la carpeta de <strong>spam</strong> o
+                promociones: los correos de confirmación a veces caen ahí.
+              </span>
+            </div>
+
+            {linkedRunnerInfo && (
+              <div className="mt-4 flex items-start gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3 text-xs text-emerald-300">
+                <BadgeCheck className="size-4 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Historial listo para vincularse:</strong> al confirmar
+                  tu correo, la ficha de {linkedRunnerInfo.nombres}{" "}
+                  {linkedRunnerInfo.apellidos} se despliega automáticamente en Mi
+                  Perfil con inscripciones y dorsales.
+                </span>
+              </div>
+            )}
+
+            {resendMsg && (
+              <div className="mt-4 flex items-start gap-2 bg-white/5 border border-white/10 rounded-lg p-3 text-xs text-white/70">
+                <MailCheck className="size-4 shrink-0 mt-0.5" />
+                <span>{resendMsg}</span>
+              </div>
+            )}
+
+            <Button
+              type="button"
+              onClick={handleResend}
+              disabled={resendLoading || resendCooldown > 0}
+              className="w-full mt-6 bg-white/10 hover:bg-white/15 text-white border border-white/15 h-11"
+            >
+              {resendLoading ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <>
+                  <Send className="size-4 mr-1" />
+                  {resendCooldown > 0
+                    ? `Reenviar enlace (espera ${resendCooldown}s)`
+                    : "Reenviar enlace"}
+                </>
+              )}
+            </Button>
+
+            <div className="mt-6 text-center text-sm">
+              <p className="text-white/60">
+                ¿Ya confirmaste tu correo?{" "}
+                <Link
+                  href={`/iniciar-sesion${
+                    redirect !== "/mi-perfil"
+                      ? `?redirect=${encodeURIComponent(redirect)}`
+                      : ""
+                  }`}
+                  className="text-red-400 hover:text-red-300 font-semibold"
+                >
+                  Inicia sesión
+                </Link>
+              </p>
+            </div>
+          </div>
+
+          <p className="text-center text-xs text-white/40 mt-6 flex items-center justify-center gap-1.5">
+            <ShieldCheck className="size-3.5" />
+            Verificamos tu correo para proteger tu cuenta e historial deportivo
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="flex-1 pt-24 pb-16 px-4">
@@ -199,7 +377,7 @@ function RegistrarseForm() {
               <Label htmlFor="documento" className="text-white/80 text-sm">
                 Documento de identidad *
               </Label>
-              <div className="relative flex gap-2">
+              <div className="flex gap-2">
                 {/* Tipo de documento ANTES del número: V / E / Pasaporte (+Otro) */}
                 <Select value={docType} onValueChange={setDocType}>
                   <SelectTrigger
@@ -216,22 +394,27 @@ function RegistrarseForm() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Input
-                  id="documento"
-                  required
-                  // Pasaporte/otro llevan letras: teclado alfanumérico;
-                  // cédula V/E conserva el teclado numérico en móvil
-                  inputMode={
-                    docType === "PASAPORTE" || docType === "OTRO"
-                      ? "text"
-                      : "numeric"
-                  }
-                  placeholder={placeholderDocumento(docType)}
-                  value={cedula}
-                  onChange={(e) => handleCedulaChange(e.target.value)}
-                  className="bg-black/40 border-white/15 text-white placeholder:text-white/30 pl-9"
-                />
-                <IdCard className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-white/40" />
+                {/* El ícono vive DENTRO del campo del número (left-3 == el
+                    pl-9 del input): jamás se monta sobre la letra del
+                    selector «V Venezolano / E Extranjero / P Pasaporte». */}
+                <div className="relative flex-1 min-w-0">
+                  <Input
+                    id="documento"
+                    required
+                    // Pasaporte/otro llevan letras: teclado alfanumérico;
+                    // cédula V/E conserva el teclado numérico en móvil
+                    inputMode={
+                      docType === "PASAPORTE" || docType === "OTRO"
+                        ? "text"
+                        : "numeric"
+                    }
+                    placeholder={placeholderDocumento(docType)}
+                    value={cedula}
+                    onChange={(e) => handleCedulaChange(e.target.value)}
+                    className="bg-black/40 border-white/15 text-white placeholder:text-white/30 pl-9"
+                  />
+                  <IdCard className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-white/40" />
+                </div>
               </div>
               <p className="text-white/35 text-[11px]">
                 V cédula venezolana · E extranjería · P pasaporte: tu historial

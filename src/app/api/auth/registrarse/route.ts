@@ -1,9 +1,15 @@
 /**
  * POST /api/auth/registrarse
  *
- * Registro de cuenta de la comunidad VBR.
+ * Registro de cuenta de la comunidad VBR con VERIFICACIÓN DE CORREO.
  *
- * Flujo de vinculación por documento de identidad:
+ * Flujo:
+ * 0. La cuenta se crea NO VERIFICADA (emailVerified=false) + token único de
+ *    confirmación (24 h, un solo uso) y se envía automáticamente el correo
+ *    «Confirmar mi cuenta» (Resend). La respuesta NO inicia sesión: el login
+ *    queda bloqueado (403 needsVerification) hasta confirmar el enlace.
+ *
+ * Vinculación por documento de identidad:
  * 1. Se recibe { nombre, apellido?, email, password, documentType?, cedula }.
  *    documentType: CEDULA (V venezolano) / EXTRANJERO (E) / PASAPORTE / OTRO —
  *    corredores internacionales (Colombia y resto del mundo) registran su
@@ -11,9 +17,9 @@
  * 2. Si el documento existe en la tabla Runner (4.000 corredores iniciales
  *    y lotes futuros), se VINCULA la cuenta al Runner: el historial de
  *    inscripciones y la ficha personal se despliegan al instante en
- *    "Mi Perfil" y el formulario de inscripción se auto-completa. La
- *    búsqueda es TOLERANTE por variantes de formato ("V12345678",
- *    "12345678", "V-12345678", "E-12345678", "12.345.678"…).
+ *    "Mi Perfil" (al confirmar el correo) y el formulario de inscripción se
+ *    auto-completa. La búsqueda es TOLERANTE por variantes de formato
+ *    ("V12345678", "12345678", "V-12345678", "E-12345678", "12.345.678"…).
  * 3. Si el documento NO existe, la cuenta se crea sin vinculación: cuando
  *    el organizador importe sus datos (scripts/import-runners.ts) o el
  *    corredor complete su ficha en Mi Perfil, quedará vinculada.
@@ -26,9 +32,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, getDb } from "@/lib/db";
 import {
-  createUserToken,
   hashPassword,
-  setSessionCookie,
 } from "@/lib/user-auth";
 import {
   cedulaVariants,
@@ -36,6 +40,12 @@ import {
   inferDocumentType,
 } from "@/lib/cedula";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import {
+  generateVerificationToken,
+  hashVerificationToken,
+  verificationTokenExpiry,
+} from "@/lib/email-verification";
+import { sendEmailVerificationEmail } from "@/lib/email";
 
 export async function POST(request: NextRequest) {
   try {
@@ -158,7 +168,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // --- Crear cuenta (passwordHash con scrypt) ---
+    // --- Crear cuenta NO VERIFICADA (passwordHash con scrypt) ---
+    // emailVerified=false: la cuenta queda inactiva hasta que el corredor
+    // confirme su correo con el enlace enviado (verificación 24 h).
     const displayName = apellido ? `${nombre} ${apellido}`.trim() : nombre;
     const user = await db.user.create({
       data: {
@@ -166,6 +178,7 @@ export async function POST(request: NextRequest) {
         passwordHash: hashPassword(password),
         nombre: displayName,
         role: "user",
+        emailVerified: false,
         runnerId: runner ? runner.id : null,
       },
       select: { id: true, email: true, nombre: true, runnerId: true },
@@ -179,17 +192,58 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // --- Sesión iniciada de inmediato ---
-    const token = createUserToken(user.id);
+    // ── Token de verificación (24 h, un solo uso) ──
+    // En la BD solo se guarda el hash SHA-256; el token crudo vive
+    // únicamente en el enlace «/verificar-correo?token=…» del correo.
+    const verifyToken = generateVerificationToken();
+    await db.emailVerificationToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: hashVerificationToken(verifyToken),
+        expiresAt: verificationTokenExpiry(),
+      },
+    });
+
+    // Origen real de la request (en Vercel es la URL pública del deploy);
+    // NEXT_PUBLIC_BASE_URL tiene prioridad si está configurado.
+    const origin =
+      process.env.NEXT_PUBLIC_BASE_URL || new URL(request.url).origin;
+    const verificationUrl = `${origin.replace(/\/$/, "")}/verificar-correo?token=${encodeURIComponent(verifyToken)}`;
+
+    // Envío automático del correo de confirmación. El registro NUNCA falla
+    // por el correo: si el envío no puede hacerse el usuario puede pulsar
+    // «Reenviar enlace» (y la URL queda en el log del servidor como respaldo).
+    const mail = await sendEmailVerificationEmail({
+      email: user.email,
+      nombre: user.nombre,
+      verificationUrl,
+    });
+    if (!mail.sent) {
+      console.error(
+        `[auth/registrarse] correo de verificación NO enviado a ${email} (${mail.error || "desconocido"}). Enlace de respaldo: ${verificationUrl}`
+      );
+    }
+
+    // ── SIN sesión: la cuenta se activa al confirmar el correo ──
+    // El login queda bloqueado (403 needsVerification) hasta la confirmación.
     const response = NextResponse.json({
       ok: true,
+      verificationRequired: true,
+      verificationSent: mail.sent,
       linked: Boolean(runner),
       runner: runner
         ? { nombres: runner.nombres, apellidos: runner.apellidos }
         : null,
-      user: { id: user.id, email: user.email, nombre: user.nombre },
+      // SOLO desarrollo/E2E (NODE_ENV !== "production") y con el servicio de
+      // correo sin configurar: permite probar el ciclo completo sin Resend.
+      // En producción JAMÁS se expone el token.
+      ...(mail.sent
+        ? {}
+        : process.env.NODE_ENV !== "production"
+          ? { devVerificationUrl: verificationUrl }
+          : {}),
     });
-    return setSessionCookie(response, token);
+    return response;
   } catch (err) {
     console.error("[auth/registrarse]", err);
     return NextResponse.json(

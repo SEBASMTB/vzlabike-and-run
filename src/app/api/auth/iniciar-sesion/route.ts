@@ -47,21 +47,38 @@ export async function POST(request: NextRequest) {
     }
 
     // Identificador: correo (contiene @) O cédula (búsqueda vía Runner vinculado)
-    let user: { id: string; email: string; nombre: string; passwordHash: string } | null =
-      null;
+    let user: {
+      id: string;
+      email: string;
+      nombre: string;
+      passwordHash: string;
+      emailVerified: boolean;
+    } | null = null;
 
     if (identificador.includes("@")) {
       const email = identificador.toLowerCase();
       user = await db.user.findUnique({
         where: { email },
-        select: { id: true, email: true, nombre: true, passwordHash: true },
+        select: {
+          id: true,
+          email: true,
+          nombre: true,
+          passwordHash: true,
+          emailVerified: true,
+        },
       });
     } else {
       const cedula = normalizeCedula(identificador);
       if (cedula.length >= 5) {
         const byRunner = await db.user.findFirst({
           where: { runner: { cedula } },
-          select: { id: true, email: true, nombre: true, passwordHash: true },
+          select: {
+            id: true,
+            email: true,
+            nombre: true,
+            passwordHash: true,
+            emailVerified: true,
+          },
         });
         user = byRunner;
       }
@@ -72,6 +89,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Correo/cédula o contraseña incorrectos" },
         { status: 401 }
+      );
+    }
+
+    // ── BLOQUEO hasta confirmar el correo ──
+    // Cuentas creadas con el flujo nuevo quedan emailVerified=false hasta
+    // pulsar «Confirmar mi cuenta» del correo (enlace de 24 h). El mensaje
+    // incluye needsVerification=true para que el login muestre «Reenviar
+    // enlace». Las cuentas ANTERIORES a la verificación (DEFAULT true) y las
+    // creadas por el panel entran sin cambios.
+    if (!user.emailVerified) {
+      return NextResponse.json(
+        {
+          error:
+            "Tu cuenta aún no está confirmada: te enviamos un enlace «Confirmar mi cuenta» a tu correo (revisa también spam/promociones). El enlace dura 24 horas.",
+          needsVerification: true,
+        },
+        { status: 403 }
       );
     }
 

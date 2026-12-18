@@ -9,7 +9,16 @@ import { Label } from "@/components/ui/label";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { Loader2, LogIn, Mail, Lock, AlertCircle, ShieldCheck } from "lucide-react";
+import {
+  Loader2,
+  LogIn,
+  Mail,
+  MailCheck,
+  Send,
+  Lock,
+  AlertCircle,
+  ShieldCheck,
+} from "lucide-react";
 
 function IniciarSesionForm() {
   const router = useRouter();
@@ -29,6 +38,23 @@ function IniciarSesionForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // ── Cuenta pendiente de confirmar el correo (403 needsVerification) ──
+  // El login está bloqueado hasta pulsar «Confirmar mi cuenta»: mostramos
+  // un aviso ámbar con botón «Reenviar enlace» (en vez del error rojo).
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendMsg, setResendMsg] = useState("");
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // Cuenta atrás del botón «Reenviar enlace» (60 s entre envíos)
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setInterval(() => {
+      setResendCooldown((s) => (s <= 1 ? 0 : s - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [resendCooldown]);
+
   // Si ya hay sesión, la página de login no aporta nada: al perfil
   useEffect(() => {
     fetch("/api/auth/me")
@@ -43,6 +69,8 @@ function IniciarSesionForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setNeedsVerification(false);
+    setResendMsg("");
     setLoading(true);
     try {
       const res = await fetch("/api/auth/iniciar-sesion", {
@@ -52,6 +80,12 @@ function IniciarSesionForm() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        // Cuenta sin confirmar: aviso especial + Reenviar enlace
+        if (data?.needsVerification) {
+          setNeedsVerification(true);
+          setLoading(false);
+          return;
+        }
         setError(data?.error || "No pudimos iniciar sesión");
         setLoading(false);
         return;
@@ -61,6 +95,44 @@ function IniciarSesionForm() {
     } catch {
       setError("Error de conexión. Intenta de nuevo.");
       setLoading(false);
+    }
+  };
+
+  /** Reenviar el enlace «Confirmar mi cuenta» (60 s de espera entre envíos).
+   *  Solo funciona con el correo escrito (el endpoint no acepta cédulas). */
+  const handleResend = async () => {
+    if (resendCooldown > 0 || resendLoading) return;
+    const correo = email.trim();
+    if (!correo.includes("@")) {
+      setResendMsg(
+        "Escribe tu correo electrónico (arriba, en el campo de acceso) y vuelve a pulsar Reenviar enlace."
+      );
+      return;
+    }
+    setResendLoading(true);
+    setResendMsg("");
+    try {
+      const res = await fetch("/api/auth/verificar-correo/reenviar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: correo }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setResendMsg(
+          data?.error || "No pudimos reenviar el enlace. Intenta de nuevo en unos minutos."
+        );
+        return;
+      }
+      setResendMsg(
+        data?.message ||
+          "Si tu cuenta está pendiente de confirmación, te enviamos un enlace nuevo."
+      );
+      setResendCooldown(60);
+    } catch {
+      setResendMsg("Error de conexión. Intenta de nuevo.");
+    } finally {
+      setResendLoading(false);
     }
   };
 
@@ -84,6 +156,42 @@ function IniciarSesionForm() {
             <div className="mb-4 flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-lg p-3 text-sm text-red-400">
               <AlertCircle className="size-4 shrink-0 mt-0.5" />
               <span>{error}</span>
+            </div>
+          )}
+
+          {needsVerification && (
+            <div className="mb-4 border border-amber-500/30 bg-amber-500/10 rounded-lg p-4">
+              <div className="flex items-start gap-2 text-sm text-amber-300">
+                <MailCheck className="size-4 shrink-0 mt-0.5" />
+                <span>
+                  Tu cuenta aún no está confirmada: te enviamos un enlace
+                  «Confirmar mi cuenta» a tu correo. Revisa también las carpetas
+                  de <strong>spam</strong> o promociones. El enlace dura 24 horas.
+                </span>
+              </div>
+              {resendMsg && (
+                <div className="mt-3 flex items-start gap-2 text-xs text-white/70">
+                  <Send className="size-3.5 shrink-0 mt-0.5" />
+                  <span>{resendMsg}</span>
+                </div>
+              )}
+              <Button
+                type="button"
+                onClick={handleResend}
+                disabled={resendLoading || resendCooldown > 0}
+                className="w-full mt-3 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 h-10"
+              >
+                {resendLoading ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <>
+                    <Send className="size-4 mr-1" />
+                    {resendCooldown > 0
+                      ? `Reenviar enlace (espera ${resendCooldown}s)`
+                      : "Reenviar enlace de confirmación"}
+                  </>
+                )}
+              </Button>
             </div>
           )}
 

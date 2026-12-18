@@ -407,12 +407,24 @@ check("cuenta VINCULADA al Runner histórico (linked=true)", reg_resp.get("linke
 cur.execute("SELECT bibNumber, status FROM Registration WHERE idNumber='12345678' AND eventId=?", (EV_ID,))
 row = cur.fetchone()
 check("su inscripción SIGUE intacta con dorsal 42", row and row["bibNumber"] == 42 and row["status"] == "APPROVED")
+# El registro crea la cuenta SIN VERIFICAR (verificación de correo): simulamos
+# que Juana abrió el enlace «Confirmar mi cuenta» y entra por login.
+for _ in range(6):
+    try:
+        cur.execute("UPDATE User SET emailVerified=1 WHERE email=?", ("juana@e2e-import.vzla",))
+        con.commit()
+        break
+    except sqlite3.OperationalError:
+        time.sleep(0.5)
+st, hd, body = req("POST", "/api/auth/iniciar-sesion", {"email": "juana@e2e-import.vzla", "password": "secreto123"})
+check("login tras confirmar correo → 200", st == 200, f"{st} {body.decode('utf-8', 'ignore')[:100]}")
 user_cookie = ""
 sc = hd.get("set-cookie", "")
 for line in sc.splitlines():
     if "vbr_user_token=" in line:
         user_cookie = line.split(";")[0].strip()
         break
+check("sesión tras login (cookie vbr_user_token)", bool(user_cookie))
 st, hd, body = req("GET", "/api/auth/mis-inscripciones", cookie=user_cookie)
 mis = json.loads(body)
 mis_text = json.dumps(mis)

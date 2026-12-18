@@ -350,11 +350,29 @@ CREATE TABLE IF NOT EXISTS "User" (
     "passwordHash" TEXT NOT NULL,
     "nombre" TEXT NOT NULL DEFAULT '',
     "role" TEXT NOT NULL DEFAULT 'user',
+    -- Verificación de correo: DEFAULT 1 = cuentas anteriores siguen entrando
+    -- (el registro público crea con 0 y exige confirmar antes de iniciar sesión)
+    "emailVerified" BOOLEAN NOT NULL DEFAULT 1,
     "runnerId" TEXT,
     FOREIGN KEY ("runnerId") REFERENCES "Runner"("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email");
 CREATE UNIQUE INDEX IF NOT EXISTS "User_runnerId_key" ON "User"("runnerId");
+
+-- Tokens de verificación de correo (Crear Cuenta → «Confirma tu correo»).
+-- Solo se guarda el hash SHA-256 del token (el crudo viaja únicamente en el
+-- enlace del correo). Vigencia 24 h, un solo uso (usedAt).
+CREATE TABLE IF NOT EXISTS "EmailVerificationToken" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "userId" TEXT NOT NULL,
+    "tokenHash" TEXT NOT NULL,
+    "expiresAt" DATETIME NOT NULL,
+    "usedAt" DATETIME,
+    FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "EmailVerificationToken_tokenHash_key" ON "EmailVerificationToken"("tokenHash");
+CREATE INDEX IF NOT EXISTS "EmailVerificationToken_userId_idx" ON "EmailVerificationToken"("userId");
 
 CREATE TABLE IF NOT EXISTS "Category" (
     "id" TEXT NOT NULL PRIMARY KEY,
@@ -785,6 +803,9 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     passwordHash: 'TEXT NOT NULL',
     nombre: "TEXT NOT NULL DEFAULT ''",
     role: "TEXT NOT NULL DEFAULT 'user'",
+    // ALTER TABLE en BDs existentes: DEFAULT 1 deja a los usuarios actuales
+    // verificados (siguen entrando); el registro público crea con 0
+    emailVerified: 'BOOLEAN NOT NULL DEFAULT 1',
     runnerId: 'TEXT',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',

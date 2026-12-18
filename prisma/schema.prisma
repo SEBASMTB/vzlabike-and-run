@@ -70,12 +70,39 @@ model User {
   nombre       String   @default("") // Nombre a mostrar en la interfaz
   role         String   @default("user") // user | admin (futuro)
 
+  // --- Verificación de correo electrónico ---
+  // DEFAULT true = las cuentas ANTERIORES a la verificación siguen entrando
+  // sin cambios; el registro público (/api/auth/registrarse) crea la cuenta
+  // con false y exige confirmar por correo antes de iniciar sesión.
+  emailVerified Boolean  @default(true)
+
   // --- Vinculación con el historial deportivo ---
   runnerId String? @unique
   runner   Runner? @relation(fields: [runnerId], references: [id], onDelete: SetNull)
 
   // --- Recuperación de contraseña ("¿Olvidaste tu contraseña?") ---
   passwordResetTokens PasswordResetToken[]
+
+  // --- Verificación de correo al crear la cuenta ---
+  emailVerificationTokens EmailVerificationToken[]
+}
+
+/// Token de verificación de correo electrónico — 24 horas de vigencia, de un
+/// solo uso. Mismo diseño de seguridad que PasswordResetToken: en la BD solo
+/// se guarda el hash SHA-256 (el token crudo vive únicamente en el enlace del
+/// correo); pedir uno nuevo invalida los anteriores sin usar del usuario.
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  createdAt DateTime  @default(now())
+
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tokenHash String    @unique // SHA-256 hex del token crudo (32 bytes base64url)
+  expiresAt DateTime  // createdAt + 24 h
+  usedAt    DateTime? // null = aún válido; se fija al confirmar el correo
+
+  @@index([userId])
 }
 
 /// Token de recuperación de contraseña — 1 hora de vigencia, de un solo uso.

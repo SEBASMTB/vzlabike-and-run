@@ -125,6 +125,10 @@ export const RATE_LIMITS = {
   passwordRecovery: { windowMs: 900, maxRequests: 5, keyPrefix: "password-recovery" } as RateLimitConfig,
   /** Password reset consume: 10 per 15 min per IP (anti fuerza bruta de tokens) */
   passwordReset: { windowMs: 900, maxRequests: 10, keyPrefix: "password-reset" } as RateLimitConfig,
+  /** Reenvío del enlace de verificación de correo: 5 per 15 min per IP (anti abuso de envío) */
+  emailVerificationResend: { windowMs: 900, maxRequests: 5, keyPrefix: "email-verification-resend" } as RateLimitConfig,
+  /** Consumo del token de verificación de correo: 10 per 15 min per IP (anti fuerza bruta) */
+  emailVerification: { windowMs: 900, maxRequests: 10, keyPrefix: "email-verification" } as RateLimitConfig,
   /** Baja de cuenta propia: 5 per 15 min per IP (acción destructiva con confirmación) */
   accountDeletion: { windowMs: 900, maxRequests: 5, keyPrefix: "account-deletion" } as RateLimitConfig,
   /** Solicitud de presupuesto (landing): 3 per 5 min per IP (anti spam del formulario público) */

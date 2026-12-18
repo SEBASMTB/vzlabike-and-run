@@ -20,9 +20,14 @@ Cubre:
   [7] Banner de vinculación SIN documentType: pasaporte/extranjería quedan
       clasificados por el tipo INFERIDO (no como cédula V)
 
-Uso:  E2E_BASE=http://localhost:3001 python3 scripts/e2e_documento_extranjero.py
+Uso:  SERVER_LOG=/tmp/next_start_3001.log E2E_BASE=http://localhost:3001 python3 scripts/e2e_documento_extranjero.py
       (antes: bun scripts/seed-doc-extranjero.ts → exporta E2E_TOKEN)
 Limpieza posterior: bun scripts/cleanup-doc-extranjero.ts
+
+Nota verificación de correo: el registro crea la cuenta SIN VERIFICAR y sin
+sesión. En el servidor de pruebas (sin RESEND_API_KEY) el enlace de
+confirmación queda en el log (SERVER_LOG) como «Enlace de respaldo»: la suite
+lo consume y entra por login para obtener la sesión.
 """
 import json
 import os
@@ -77,6 +82,30 @@ def cookie_of(headers):
     return ""
 
 
+def poll_respaldo(log_path, email, occurrence=1, timeout=15):
+    """Espera en el log del servidor la línea «… Enlace de respaldo: <URL>» del
+    registro/reenvío para el correo dado (la N-ésima) y devuelve el token."""
+    import re
+    import time
+    pat = re.compile(r"Enlace de respaldo: (\S+)")
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        urls = []
+        try:
+            with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if email in line and "Enlace de respaldo:" in line:
+                        m = pat.search(line)
+                        if m:
+                            urls.append(m.group(1))
+        except FileNotFoundError:
+            pass
+        if len(urls) >= occurrence:
+            return urls[occurrence - 1]
+        time.sleep(0.5)
+    return ""
+
+
 print("=" * 72)
 print("E2E Registro: tipo de documento V/E/Pasaporte + Estado según país")
 print("=" * 72)
@@ -86,6 +115,7 @@ if not TOKEN:
     sys.exit(1)
 
 registrar = {}
+SERVER_LOG = os.environ.get("SERVER_LOG", "/tmp/next_start_3001.log")
 
 # ── [1] Registro con PASAPORTE — sin bloqueo ──
 print("\n[1] Registro con PASAPORTE alfanumérico (sin histórico)")
@@ -98,7 +128,20 @@ d = json.loads(body) if body[:1] == b"{" else {}
 check("POST → 200 (alta NO bloqueada por formato)", st == 200, f"{st} {err_of(body)}")
 check("cuenta creada sin historial (linked=false)", d.get("linked") is False, str(d.get("linked")))
 registrar["p"] = cookie_of(hd)
-check("sesión iniciada (cookie vbr_user_token)", bool(registrar["p"]))
+check("registro NO inicia sesión (sin cookie)", registrar["p"] == "")
+check("cuenta creada NO VERIFICADA (verificationRequired=true)",
+      d.get("verificationRequired") is True, str(d.get("verificationRequired")))
+
+# Sin RESEND_API_KEY el correo no sale: el enlace queda en el log del servidor
+link1 = poll_respaldo(SERVER_LOG, "e2e-doc-reg-p@vbr-test.local")
+check("enlace de confirmación emitido (log del servidor)", bool(link1))
+st, hd, body = req("GET", "/api/auth/verificar-correo?token=" + link1.split("token=")[-1])
+check("confirmar correo → 200 ok", st == 200, f"{st} {err_of(body)}")
+st, hd, body = req("POST", "/api/auth/iniciar-sesion", {
+    "email": "e2e-doc-reg-p@vbr-test.local", "password": "secreto123",
+})
+registrar["p"] = cookie_of(hd)
+check("login tras confirmar → sesión (cookie)", bool(registrar["p"]))
 
 # ── [2] Registro con EXTRANJERO (E) — sin bloqueo ──
 print("\n[2] Registro con EXTRANJERO E-98765430 (sin histórico)")
@@ -111,6 +154,18 @@ d = json.loads(body) if body[:1] == b"{" else {}
 check("POST → 200 (alta NO bloqueada)", st == 200, f"{st} {err_of(body)}")
 check("linked=false", d.get("linked") is False, str(d.get("linked")))
 registrar["e"] = cookie_of(hd)
+check("registro E NO inicia sesión (sin cookie)", registrar["e"] == "")
+
+# Confirmar el correo de la cuenta E y entrar por login (sesión para [7])
+link2 = poll_respaldo(SERVER_LOG, "e2e-doc-reg-e@vbr-test.local")
+check("enlace E de confirmación emitido (log del servidor)", bool(link2))
+st, hd, body = req("GET", "/api/auth/verificar-correo?token=" + link2.split("token=")[-1])
+check("confirmar correo E → 200 ok", st == 200, f"{st} {err_of(body)}")
+st, hd, body = req("POST", "/api/auth/iniciar-sesion", {
+    "email": "e2e-doc-reg-e@vbr-test.local", "password": "secreto123",
+})
+registrar["e"] = cookie_of(hd)
+check("login E tras confirmar → sesión (cookie)", bool(registrar["e"]))
 
 # ── [3] Vinculación tolerante con históricos (4 formatos) ──
 print("\n[3] Vinculación del historial VBR con históricos en 4 formatos")
