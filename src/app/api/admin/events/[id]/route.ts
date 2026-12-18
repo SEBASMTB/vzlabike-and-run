@@ -214,6 +214,25 @@ export async function PUT(
     for (const [key, col] of Object.entries(fieldMap)) {
       if (body[key] !== undefined) {
         let val = body[key];
+        // Campos de imagen: el literal STRING "null"/"undefined" es basura de
+        // guardados antiguos del panel (era truthy → la ficha pública lo
+        // montaba como URL real y en móvil pedía GET /null → 404 → banner
+        // invisible). NUNCA volver a persistirlo: se guarda "" (vacío).
+        if (
+          key === "imageUrl" ||
+          key === "bannerImage" ||
+          key === "bannerHorizontalUrl" ||
+          key === "bannerVerticalUrl" ||
+          key === "soldOutImage" ||
+          key === "shirtImage"
+        ) {
+          if (
+            typeof val === "string" &&
+            ["null", "undefined"].includes(val.trim().toLowerCase())
+          ) {
+            val = "";
+          }
+        }
         // notificationEmails se normaliza (valida formato, deduplica)
         if (key === "notificationEmails") {
           val = normalizeNotificationEmails(String(val || ""));

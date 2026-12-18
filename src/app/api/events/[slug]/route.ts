@@ -4,6 +4,7 @@ import { computeTakenByDistance, computeDistanceSlots } from "@/lib/distances";
 import { quotaWhere, QUOTA_ACTIVE_STATUSES, isManualSoldOut } from "@/lib/quotas";
 import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
 import { getBcvRates } from "@/lib/bcv";
+import { safeImageSrc, eventImageUrl } from "@/lib/image-src";
 
 // Nunca cachear: el evento se edita desde el admin y la web pública debe
 // reflejar los cambios al instante (sin caché de build ni de CDN).
@@ -99,8 +100,19 @@ export async function GET(
 
     const isDataUri = (s?: string | null) => !!s && s.startsWith("data:");
     const version = event.updatedAt ? String(event.updatedAt.getTime()) : "0";
+    // Slug SIEMPRE codificado: slugs históricos con espacio ("…de-san
+    // sebastian") generaban URLs que ROMPÍAN el parser de srcSet en móvil
+    // (el espacio separa candidatas) → 404 del banner vertical.
     const imageUrlFor = (variant: string) =>
-      `/api/events/${event.slug}/image?variant=${variant}&v=${encodeURIComponent(version)}`;
+      eventImageUrl(event.slug, variant, version);
+
+    // Saneo de literales "null"/"undefined" guardados en la BD por guardados
+    // antiguos del panel: como string son truthy y la ficha pública los
+    // montaba como URL real (GET /null → 404 → banner invisible en móvil).
+    publicEvent.bannerImage = safeImageSrc(publicEvent.bannerImage);
+    publicEvent.imageUrl = safeImageSrc(publicEvent.imageUrl);
+    publicEvent.bannerHorizontalUrl = safeImageSrc(publicEvent.bannerHorizontalUrl);
+    publicEvent.bannerVerticalUrl = safeImageSrc(publicEvent.bannerVerticalUrl);
 
     // Banner principal (bannerImage || imageUrl en el endpoint de imagen):
     // ambos campos apuntan a la MISMA URL cacheable (una sola descarga).

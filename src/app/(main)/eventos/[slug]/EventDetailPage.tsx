@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef, type SyntheticEvent } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { formatEventDateLong } from "@/lib/date-utils";
+import { safeImageSrc, eventImageUrl } from "@/lib/image-src";
 import { useLanguage } from "@/lib/i18n";
 import {
   evaluateRegistrationWindow,
@@ -50,6 +51,7 @@ import {
   Flag,
   Music,
   CalendarDays,
+  ImageOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -615,8 +617,55 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
   // Banners del hero: el VERTICAL (móvil) guardado en el panel y el principal
   // (bannerImage/imageUrl, con el vertical como último respaldo). Normalizados
   // a string una sola vez: <img src> no acepta null/undefined tipados.
-  const verticalBanner = event.bannerVerticalUrl || "";
-  const mainBannerSrc = event.bannerImage || event.imageUrl || verticalBanner;
+  // safeImageSrc SANEAN basura histórica de la BD (el literal "null" guardado
+  // como string era truthy → en móvil el <picture><source srcSet="null">
+  // pedía GET /null → 404 → banner invisible SOLO en el celular).
+  const verticalBanner = safeImageSrc(event.bannerVerticalUrl);
+  const mainBannerSrc =
+    safeImageSrc(event.bannerImage) ||
+    safeImageSrc(event.imageUrl) ||
+    safeImageSrc(event.bannerVerticalUrl);
+
+  // ── Fallback visible / aviso de carga del banner ──
+  // loading: velo pulsante mientras baja la imagen; error: aviso claro
+  // (icono + texto) si la URL falló en el navegador — nunca un banner en
+  // blanco sin explicación. verticalFailed recae al principal cuando el
+  // vertical elegido por <source> no cargó (reintento en el mismo render).
+  const [bannerStatus, setBannerStatus] = useState<"loading" | "ok" | "error">(
+    "loading"
+  );
+  const [verticalFailed, setVerticalFailed] = useState(false);
+  const bannerImgRef = useRef<HTMLImageElement | null>(null);
+  useEffect(() => {
+    // La URL del banner cambió (evento distinto / saneo distinto) → reintentar
+    setBannerStatus("loading");
+    setVerticalFailed(false);
+    // Imagen YA COMPLETA al montar (cacheada / carga mas rapida que la
+    // hidratacion): el evento onLoad puede no dispararse nunca y el velo
+    // de carga quedaria pulsando eternamente sobre una imagen ya bien.
+    // complete+naturalWidth>0 = cargada; complete+naturalWidth==0 = fallo.
+    const el = bannerImgRef.current;
+    if (el && el.complete) {
+      if (el.naturalWidth > 0) setBannerStatus("ok");
+      else setBannerStatus("error");
+    }
+  }, [mainBannerSrc, verticalBanner]);
+  const onBannerImgLoad = () => setBannerStatus("ok");
+  const onBannerImgError = (e: SyntheticEvent<HTMLImageElement>) => {
+    const failedUrl = e.currentTarget.currentSrc || e.currentTarget.src || "";
+    // Falló el VERTICAL elegido por <source media=(max-width:767px)> y existe
+    // un principal distinto → reintentar con el principal (una sola vez).
+    if (
+      verticalBanner &&
+      mainBannerSrc &&
+      verticalBanner !== mainBannerSrc &&
+      failedUrl.includes("variant=vertical")
+    ) {
+      setVerticalFailed(true);
+      return;
+    }
+    setBannerStatus("error");
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -636,18 +685,21 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
              inscripción — con el botón «Inscribirse» — entre completa en
              pantalla al abrir. Teléfonos y monitores altos no cambian. */
           <div className="relative h-[280px] sm:h-[350px] md:h-[420px] md:[@media(max-height:820px)]:h-[320px] w-full overflow-hidden">
-            {verticalBanner && !verticalBanner.startsWith("data:") ? (
+            {verticalBanner && !verticalBanner.startsWith("data:") && !verticalFailed ? (
               <picture>
                 <source
                   media="(max-width: 767px)"
                   srcSet={verticalBanner}
                 />
                 <img
+                  ref={bannerImgRef}
                   src={mainBannerSrc}
                   alt={event.title}
                   className="w-full h-full object-cover"
                   fetchPriority="high"
                   decoding="async"
+                  onLoad={onBannerImgLoad}
+                  onError={onBannerImgError}
                 />
               </picture>
             ) : (
@@ -659,6 +711,8 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                     className="absolute inset-0 w-full h-full object-cover object-top md:hidden"
                     fetchPriority="high"
                     decoding="async"
+                    onLoad={onBannerImgLoad}
+                    onError={onBannerImgError}
                   />
                 )}
                 <img
@@ -669,10 +723,34 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                   }`}
                   fetchPriority="high"
                   decoding="async"
+                  onLoad={onBannerImgLoad}
+                  onError={onBannerImgError}
                 />
               </>
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+            {/* Fallback visible: skeleton mientras carga / aviso claro si la
+                imagen falló (móvil y PC, sobre el gradiente = contraste). */}
+            {bannerStatus !== "ok" && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                {bannerStatus === "error" ? (
+                  <div className="flex flex-col items-center gap-2 rounded-2xl bg-black/60 backdrop-blur-sm border border-white/20 px-5 py-4 text-white max-w-[85%] text-center">
+                    <ImageOff className="size-6 shrink-0 opacity-90" aria-hidden="true" />
+                    <p className="text-sm sm:text-base font-semibold leading-snug">
+                      No se pudo cargar la imagen del evento
+                    </p>
+                    <p className="text-xs sm:text-sm opacity-80 leading-snug">
+                      La información sigue disponible abajo.
+                    </p>
+                  </div>
+                ) : (
+                  <div
+                    className="w-full h-full bg-gray-900/50 animate-pulse"
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="relative h-[280px] sm:h-[350px] md:h-[420px] md:[@media(max-height:820px)]:h-[320px] w-full gradient-primary">
@@ -1758,7 +1836,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                           {/* Imagen del evento (1200×630 recomendado); sin
                               imagen configurada → 404 → respaldo VBR. */}
                           <img
-                            src={`/api/events/${event.slug}/image?variant=soldout`}
+                            src={eventImageUrl(event.slug, "soldout")}
                             alt="Cupos agotados"
                             loading="lazy"
                             className="w-full aspect-[1200/630] object-cover"

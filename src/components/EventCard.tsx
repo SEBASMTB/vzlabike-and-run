@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { MapPin, Calendar, Ruler, Users, ArrowRight } from "lucide-react";
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { CountdownTimer } from "./CountdownTimer";
 import { formatEventDate } from "@/lib/date-utils";
 import { useLanguage } from "@/lib/i18n";
+import { safeImageSrc, eventImageUrl } from "@/lib/image-src";
 import {
   currencySymbol,
   currencyLabel,
@@ -163,19 +165,23 @@ export function EventCard({
 
   // Imagen de la tarjeta: prop directa (bannerImage/imageUrl) o, si la lista
   // solo marcó hasImage (JSON liviano sin base64), el endpoint dedicado.
-  const inlineImage = bannerImage || imageUrl;
+  // safeImageSrc ignora el literal "null" guardado en la BD; eventImageUrl
+  // codifica el slug (espacios rompían srcSet en móvil → 404).
+  const inlineImage = safeImageSrc(bannerImage) || safeImageSrc(imageUrl);
   const cardImageSrc = inlineImage
     ? inlineImage
     : hasImage
-    ? `/api/events/${slug}/image?v=${encodeURIComponent(imageVersion || "")}`
+    ? eventImageUrl(slug, "main", imageVersion)
     : null;
   // Banner VERTICAL (móvil): en pantallas < md la tarjeta lo muestra (si la
   // lista lo marcó) en lugar del principal — mismo endpoint, ?variant=vertical.
   const verticalSrc = hasBannerVertical
-    ? `/api/events/${slug}/image?variant=vertical&v=${encodeURIComponent(
-        imageVersion || ""
-      )}`
+    ? eventImageUrl(slug, "vertical", imageVersion)
     : null;
+  // Fallback visible: si la imagen de la tarjeta no carga (URL rota / red),
+  // se pinta el gradiente de la categoría en su lugar — nunca un hueco gris.
+  const [cardImgFailed, setCardImgFailed] = useState(false);
+  const cardHasImage = Boolean((cardImageSrc || verticalSrc) && !cardImgFailed);
 
   return (
     <motion.div
@@ -187,7 +193,7 @@ export function EventCard({
       {/* Image Header — en móvil (< md) muestra el banner VERTICAL del evento
           cuando está guardado (hasBannerVertical); en md+ el principal. */}
       <div className="relative h-48 overflow-hidden">
-        {cardImageSrc || verticalSrc ? (
+        {cardHasImage ? (
           <picture>
             {verticalSrc && cardImageSrc && (
               <source media="(max-width: 767px)" srcSet={verticalSrc} />
@@ -202,6 +208,9 @@ export function EventCard({
                     : "object-top"
                   : ""
               } group-hover:scale-105 transition-transform duration-500`}
+              loading="lazy"
+              decoding="async"
+              onError={() => setCardImgFailed(true)}
             />
           </picture>
         ) : (

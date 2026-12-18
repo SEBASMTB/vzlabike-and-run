@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { formatEventDateLong } from "@/lib/date-utils";
+import { safeImageSrc, eventImageUrl } from "@/lib/image-src";
 import {
   Calendar,
   MapPin,
@@ -147,22 +148,23 @@ function EventListCard({ event }: { event: EventData }) {
   // Imagen de la tarjeta: prop directa (base64, si algún día la lista la
   // trae) o, si la lista marcó hasImage, el endpoint dedicado con versión
   // para invalidar caché; sin imagen → degradado de la categoría.
-  const inlineImage = event.bannerImage || event.imageUrl;
+  // safeImageSrc ignora el literal "null" guardado en la BD; eventImageUrl
+  // codifica el slug (espacios rompían srcSet en móvil → 404).
+  const inlineImage = safeImageSrc(event.bannerImage) || safeImageSrc(event.imageUrl);
   const cardImageSrc = inlineImage
     ? inlineImage
     : event.hasImage
-    ? `/api/events/${event.slug}/image?v=${encodeURIComponent(
-        event.imageVersion || ""
-      )}`
+    ? eventImageUrl(event.slug, "main", event.imageVersion)
     : null;
   // Banner VERTICAL (móvil): la lista lo marca con hasBannerVertical (sin
   // enviar el base64) y lo sirve el mismo endpoint con ?variant=vertical —
   // en pantallas < md la tarjeta muestra el vertical en lugar del principal.
   const verticalSrc = event.hasBannerVertical
-    ? `/api/events/${event.slug}/image?variant=vertical&v=${encodeURIComponent(
-        event.imageVersion || ""
-      )}`
+    ? eventImageUrl(event.slug, "vertical", event.imageVersion)
     : null;
+  // Fallback visible: imagen rota → degradado de la categoría (nunca hueco).
+  const [cardImgFailed, setCardImgFailed] = useState(false);
+  const cardHasImage = Boolean((cardImageSrc || verticalSrc) && !cardImgFailed);
 
   return (
     <motion.div
@@ -175,7 +177,7 @@ function EventListCard({ event }: { event: EventData }) {
             evento cuando está guardado (hasBannerVertical); en md+ el
             principal. <picture> descarga SOLO la fuente elegida. */}
         <div className="relative h-48 overflow-hidden">
-          {cardImageSrc || verticalSrc ? (
+          {cardHasImage ? (
             <picture>
               {verticalSrc && cardImageSrc && (
                 <source media="(max-width: 767px)" srcSet={verticalSrc} />
@@ -190,6 +192,9 @@ function EventListCard({ event }: { event: EventData }) {
                       : "object-top"
                     : ""
                 } group-hover:scale-105 transition-transform duration-500`}
+                loading="lazy"
+                decoding="async"
+                onError={() => setCardImgFailed(true)}
               />
             </picture>
           ) : (

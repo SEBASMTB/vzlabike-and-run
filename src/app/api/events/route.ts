@@ -23,6 +23,12 @@ import {
 } from "@/lib/events-cache";
 import { getBcvRates } from "@/lib/bcv";
 
+// SIEMPRE dinamico: la cartelera cambia con cada guardado del panel y la
+// respuesta se auto-cachea por red con su propio Cache-Control. Sin esto,
+// un build local puede prerenderizar el handler como ESTATICO (JSON de
+// build-time sin X-Cache) y servir [] aunque la BD tenga eventos.
+export const dynamic = "force-dynamic";
+
 export { invalidateEventsCache };
 
 /** Serializa BigInt (COUNT(*) del adaptador libSQL) a Number para JSON */
