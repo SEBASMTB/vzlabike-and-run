@@ -442,3 +442,202 @@ export async function buildDocumentPdf(params: {
   const finalPdf = last!.pdf;
   return finalPdf.save();
 }
+
+// ── Liberación de Responsabilidad: UNA HOJA CARTA, máquina de escribir ──
+
+/**
+ * buildWaiverLetterPdf — PDF de la Declaración de Liberación de
+ * Responsabilidad en TAMÁS CARTA (612×792 pt) con fuente de MÁQUINA DE
+ * ESCRIBIR (Courier) en TODO el documento: estética uniforme y control
+ * exacto del espacio — las líneas con "|" y espacios múltiples quedan
+ * alineadas por columnas, y cada evento (San Sebastián, La Divina Pastora,
+ * ciclismo, …) genera su hoja automáticamente con sus datos.
+ *
+ * MEMBRETE (solo 1.ª hoja): logo VBR en NEGRO a la izquierda + sello dorado
+ * «25 Anniversary» a la derecha, línea divisoria fina y el título CENTRADO.
+ *
+ * AUTO-AJUSTE UNA HOJA: si con el tamaño base no cabe (nombres largos,
+ * dupla), reconstruye con tamaños menores hasta que quepa — jamás una 2.ª
+ * página ni un texto cortado.
+ */
+export async function buildWaiverLetterPdf(params: {
+  text: string; // documento completo (generateWaiverCompactDocument)
+  docTitle: string; // título que se dibuja CENTRADO bajo el membrete
+  headerImages: PdfHeaderImages | null | undefined; // logo negro + sello 25
+}): Promise<Uint8Array> {
+  const sizes: number[] = [9.5, 9, 8.5, 8, 7.5, 7];
+
+  const letterW = 612; // 8.5"
+  const letterH = 792; // 11"
+  const margin = 40;
+  const maxWidth = letterW - margin * 2; // 532 pt
+
+  const buildOnce = async (
+    bodySize: number
+  ): Promise<{ pdf: PDFDocument; fit: boolean }> => {
+    const pdf = await PDFDocument.create();
+    pdf.setTitle(sanitizeWinAnsi(params.docTitle));
+    pdf.setProducer("Venezuela Bike and Run");
+    pdf.setCreator("Venezuela Bike and Run");
+    const regular = await pdf.embedFont(StandardFonts.Courier);
+    const bold = await pdf.embedFont(StandardFonts.CourierBold);
+
+    const page = pdf.addPage([letterW, letterH]);
+    let y = letterH - margin;
+
+    // ── Membrete: logo VBR negro (izquierda) + sello 25 (derecha) ──
+    let headerH = 0;
+    let logoImg: PDFImage | null = null;
+    let sealImg: PDFImage | null = null;
+    try {
+      if (params.headerImages?.logo?.bytes) {
+        logoImg =
+          params.headerImages.logo.type === "jpg"
+            ? await pdf.embedJpg(params.headerImages.logo.bytes)
+            : await pdf.embedPng(params.headerImages.logo.bytes);
+      }
+    } catch {}
+    try {
+      if (params.headerImages?.thumb?.bytes) {
+        sealImg =
+          params.headerImages.thumb.type === "jpg"
+            ? await pdf.embedJpg(params.headerImages.thumb.bytes)
+            : await pdf.embedPng(params.headerImages.thumb.bytes);
+      }
+    } catch {}
+    if (logoImg) {
+      const w = 158;
+      const h = Math.min((w * logoImg.height) / logoImg.width, 40);
+      page.drawImage(logoImg, { x: margin, y: y - h, width: w, height: h });
+      headerH = Math.max(headerH, h);
+    }
+    if (sealImg) {
+      const h = 58;
+      const w = Math.min((h * sealImg.width) / sealImg.height, 52);
+      page.drawImage(sealImg, {
+        x: letterW - margin - w,
+        y: y - h,
+        width: w,
+        height: h,
+      });
+      headerH = Math.max(headerH, h);
+    }
+    if (logoImg || sealImg) {
+      // Línea divisoria FINA debajo del membrete
+      headerH += 8;
+      page.drawLine({
+        start: { x: margin, y: y - headerH },
+        end: { x: letterW - margin, y: y - headerH },
+        thickness: 0.7,
+        color: RULE,
+      });
+      y -= headerH + 6;
+    }
+
+    // ── Título CENTRADO (CourierBold) debajo de la línea ──
+    const titleSize = 12;
+    const titleText = sanitizeWinAnsi(params.docTitle).toUpperCase();
+    const titleW = bold.widthOfTextAtSize(titleText, titleSize);
+    // El título legal largo puede exceder el ancho en CourierBold: escala
+    page.drawText(titleText, {
+      x: margin + Math.max(0, (maxWidth - titleW) / 2),
+      y: y - titleSize,
+      size: titleSize > 0 && titleW > maxWidth ? titleSize * (maxWidth / titleW) : titleSize,
+      font: bold,
+      color: INK,
+    });
+    y -= titleSize * 1.35 + 10;
+
+    // ── Cuerpo: TODAS las líneas en Courier (uniforme) ──
+    const rawLines = sanitizeWinAnsi(params.text).split("\n");
+    const titleNormalized = titleText.trim();
+    const leading = bodySize * 1.32;
+    const clauseRe = /^\d{1,2}\.\s/;
+    // Marcador de desborde: si alguna línea cae por debajo del margen
+    // inferior, esta escala NO sirve y el auto-ajuste prueba una menor.
+    let overflowed = false;
+    const markOverflow = () => {
+      if (y - bodySize < margin + 2) overflowed = true;
+    };
+
+    const drawLiteralFit = (line: string): number => {
+      // Dibuja la línea en UN renglón reduciendo el tamaño si excede el
+      // ancho (control exacto de espacio: las columnas "|" nunca se rompen)
+      let size = bodySize;
+      let w = regular.widthOfTextAtSize(line, size);
+      if (w > maxWidth) size = Math.max(6.4, (size * maxWidth) / w);
+      markOverflow();
+      page.drawText(line, { x: margin, y: y - bodySize, size, font: regular, color: INK });
+      y -= Math.max(leading, size * 1.32);
+      return size;
+    };
+
+    rawLines.forEach((rawLine, idx) => {
+      const line = rawLine.replace(/\s+$/, "");
+      // La primera línea del texto es el título — el membrete ya lo muestra
+      // centrado: se omite aquí (case-insensitive, sin espacios sobrantes).
+      if (idx === 0 && line.trim().toUpperCase() === titleNormalized) return;
+      if (line.trim() === "") {
+        y -= leading * 0.55;
+        return;
+      }
+      // Espaciados de sección (líneas EN MAYÚSCULAS de sección y firmas):
+      // un pequeño aire antes, igual tipografía.
+      const isSection =
+        /^DATOS DEL PARTICIPANTE/.test(line) ||
+        /^(FIRMAS|FIRMA DEL PARTICIPANTE)/.test(line) ||
+        /^(Integrante \d:)/.test(line) ||
+        /^(Documento generado automáticamente)/.test(line);
+      if (isSection && idx > 0) y -= 4;
+
+      const fits = regular.widthOfTextAtSize(line, bodySize) <= maxWidth;
+      if (fits || !clauseRe.test(line)) {
+        drawLiteralFit(line);
+        return;
+      }
+      // Cláusula larga: wrap por palabras (mismo tamaño, sangría 0)
+      const words = line.split(/\s+/).filter(Boolean);
+      let current = "";
+      const flush = () => {
+        if (current) {
+          markOverflow();
+          page.drawText(current, {
+            x: margin,
+            y: y - bodySize,
+            size: bodySize,
+            font: regular,
+            color: INK,
+          });
+          y -= leading;
+          current = "";
+        }
+      };
+      for (const w of words) {
+        const candidate = current ? `${current} ${w}` : w;
+        if (regular.widthOfTextAtSize(candidate, bodySize) > maxWidth && current) {
+          flush();
+          current = w;
+        } else {
+          current = candidate;
+        }
+      }
+      flush();
+    });
+
+    // Cota de seguridad: si el contenido rebasó la hoja, el auto-ajuste
+    // exterior reintenta con el siguiente tamaño menor.
+    return { pdf, fit: !overflowed };
+  };
+
+  // Auto-ajuste: primer tamaño que QUEPA en UNA sola hoja carta
+  let lastPdf: PDFDocument | null = null;
+  for (const size of sizes) {
+    const { pdf, fit } = await buildOnce(size);
+    lastPdf = pdf;
+    if (fit) return pdf.save();
+  }
+  // Última escala (aun si desbordara: jamás romper la descarga)
+  if (lastPdf) return lastPdf.save();
+  const fallback = await buildOnce(sizes[sizes.length - 1]);
+  return fallback.pdf.save();
+}

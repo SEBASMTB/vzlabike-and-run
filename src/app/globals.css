@@ -175,9 +175,9 @@
 }
 
 /* ── Loader VBR (logo como indicador de espera) — reemplaza el circulito
-   genérico. Animación LIGERA: solo transform+opacity (GPU), un ciclo de
-   «pedaleo» (latido con leve inclinación). Con prefers-reduced-motion el
-   logo queda ESTÁTICO sin animación alguna. ── */
+   genérico. Animación LIGERA: solo transform (GPU, sin layout thrashing).
+   El logo VBR GIRA (rotación completa continua, vuelta suave de 2.4 s).
+   Con prefers-reduced-motion el logo queda ESTÁTICO sin animación alguna. ── */
 @keyframes vbr-loader-beat {
   0%, 100% {
     transform: scale(1) rotate(0deg);
@@ -197,10 +197,22 @@
   }
 }
 
+/* Giro COMPLETO del logo VBR (petición del organizador: el svg de VBR
+   «debería de girar, estar animado»): vuelta continua y fluida, solo
+   transform (GPU) — el resto del documento nunca se mueve. */
+@keyframes vbr-loader-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .vbr-loader {
-    animation: vbr-loader-beat 1.1s ease-in-out infinite;
-    will-change: transform, opacity;
+    animation: vbr-loader-spin 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    will-change: transform;
   }
 }
 @media (prefers-reduced-motion: reduce) {

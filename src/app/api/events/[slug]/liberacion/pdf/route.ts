@@ -19,9 +19,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateWaiverCompactDocument } from "@/lib/waiver";
 import { disciplinaLabel, loadWaiverContext } from "@/lib/waiver-doc";
-import { buildDocumentPdf, type PdfHeaderImages } from "@/lib/pdf";
-import { loadVbrLogo, loadEventThumb } from "@/lib/pdf-images";
-import { siteOriginFromRequest } from "@/lib/site-url";
+import { buildWaiverLetterPdf, type PdfHeaderImages } from "@/lib/pdf";
+import {
+  loadWaiverLogoBlack,
+  loadAnniversarySeal,
+} from "@/lib/pdf-images";
+import { fixKnownTypos } from "@/lib/ortografia";
 
 interface RouteParams {
   params: Promise<{ slug: string }>;
@@ -43,8 +46,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       event: {
         title: event.title,
         date: event.date,
-        organizer: event.organizer || "VzlaBike and Run®",
-        location: event.location,
+        organizer: fixKnownTypos(event.organizer) || "Venezuela Bike and Run",
+        location: fixKnownTypos(event.location),
         disciplina: disciplinaLabel(event.sportType),
       },
       athlete: ctx.athlete,
@@ -52,26 +55,26 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       isDupla: ctx.isDupla,
     });
 
-    // MEMBRETE: logo VBR + miniatura del evento. Si cualquier imagen falla
-    // (formato, red, tamaño) se genera el PDF igual, sin membrete — jamás
+    // MEMBRETE LEGAL (una hoja carta): logo VBR en NEGRO a la izquierda +
+    // sello dorado «25 Anniversary» a la derecha (assets del repo). Si
+    // cualquier imagen falla se genera el PDF igual, sin membrete — jamás
     // un botón muerto en el correo.
     let headerImages: PdfHeaderImages | null = null;
     try {
-      const [logo, thumb] = await Promise.all([
-        loadVbrLogo(),
-        loadEventThumb(event.imageUrl, event.bannerImage, siteOriginFromRequest(request)),
+      const [logo, seal] = await Promise.all([
+        loadWaiverLogoBlack(),
+        loadAnniversarySeal(),
       ]);
-      if (logo || thumb) headerImages = { logo, thumb };
+      if (logo || seal) headerImages = { logo, thumb: seal };
     } catch {}
 
-    // COMPACTO UNA HOJA: el atleta imprime UNA sola hoja (móvil y PC).
-    // El generador auto-ajusta la escala hasta que el documento cabe en 1 página.
-    const pdfBytes = await buildDocumentPdf({
-      docTitle: `Declaración de Liberación de Responsabilidad — ${event.title}`,
+    // UNA HOJA CARTA con fuente de máquina de escribir (Courier) en todo
+    // el documento y el título CENTRADO bajo el membrete — el generador
+    // auto-ajusta el tamaño hasta que el documento cabe en 1 sola página.
+    const pdfBytes = await buildWaiverLetterPdf({
       text: documentText,
+      docTitle: "Declaración de Liberación de Responsabilidad",
       headerImages,
-      compact: true,
-      maxPages: 1,
     });
 
     const pdfBuffer = Buffer.from(pdfBytes);

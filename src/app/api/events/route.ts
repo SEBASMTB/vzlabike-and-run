@@ -22,6 +22,7 @@ import {
   isEventsCacheFresh,
 } from "@/lib/events-cache";
 import { getBcvRates } from "@/lib/bcv";
+import { fixKnownTypos } from "@/lib/ortografia";
 
 // SIEMPRE dinamico: la cartelera cambia con cada guardado del panel y la
 // respuesta se auto-cachea por red con su propio Cache-Control. Sin esto,
@@ -202,7 +203,14 @@ export async function GET(request: NextRequest) {
     const publicEvents = eventList
       .map((e): Record<string, unknown> & { finished: number } => {
         const t = new Date(String(e.date ?? "")).getTime();
-        return { ...e, finished: Number.isFinite(t) && t <= nowMs ? 1 : 0 };
+        // Ortografía conocida en lectura (la tarjeta pública muestra location):
+        // "SANCRISTOBAL" pegado y "VENEZUELABIKEANDRUM" se muestran corregidos.
+        return {
+          ...e,
+          location: fixKnownTypos(e.location as string | null),
+          organizer: fixKnownTypos(e.organizer as string | null),
+          finished: Number.isFinite(t) && t <= nowMs ? 1 : 0,
+        };
       })
       .filter((e) => {
         const t = new Date(String(e.date ?? "")).getTime();

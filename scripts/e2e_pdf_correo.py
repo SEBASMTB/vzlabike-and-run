@@ -155,7 +155,7 @@ st, hd, body = get_bytes(f"{BASE}/api/events/e2e-pdf-evento/liberacion/pdf?reg={
 check("pre-rellenada status 200", st == 200)
 check("filename con sufijo -atleta", "liberacion-e2e-pdf-evento-atleta.pdf" in hd.get("content-disposition", ""))
 txt2 = pdf_text(body)
-for needle in ["Juan Pérez", "V-12345678", "E2E MEDIA MARATON DE PRUEBA", "21K", "Master F 40-49", "42", "NO REEMBOLSO", "NO TRANSFERIBILIDAD"]:
+for needle in ["Juan Pérez", "V-12345678", "E2E MEDIA MARATON DE PRUEBA", "21K", "Master F 40-49", "42", "No reembolso", "No transferibilidad", "Declaro de manera libre, espontánea y voluntaria"]:
     check(f"pre-rellenada contiene «{needle[:30]}»", needle in txt2)
 
 # Firma inválida → plantilla (nunca datos personales)

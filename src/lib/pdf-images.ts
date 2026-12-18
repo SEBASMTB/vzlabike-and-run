@@ -108,6 +108,17 @@ export async function loadVbrLogo(): Promise<PdfImageBytes | null> {
   return resolveImageSource("/logo-vbr-horizontal.png");
 }
 
+/** Logo VBR en NEGRO para la Liberación de Responsabilidad (fondo blanco,
+ *  versión oscura aportada por el organizador — asset del repo). */
+export async function loadWaiverLogoBlack(): Promise<PdfImageBytes | null> {
+  return resolveImageSource("/waiver/vbr-logo-black.png");
+}
+
+/** Sello dorado «25 Anniversary» para el membrete de la Liberación. */
+export async function loadAnniversarySeal(): Promise<PdfImageBytes | null> {
+  return resolveImageSource("/waiver/sello-25-aniversario.png");
+}
+
 /** Miniatura del evento: bannerImage primero, imageUrl de respaldo */
 export async function loadEventThumb(
   imageUrl: string | null | undefined,

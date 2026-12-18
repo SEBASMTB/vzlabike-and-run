@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { Metadata } from "next";
 import { Printer, FileDown } from "lucide-react";
 import {
-  generateWaiverDocument,
+  generateWaiverCompactDocument,
   type WaiverAthlete,
 } from "@/lib/waiver";
 import { disciplinaLabel, loadWaiverContext } from "@/lib/waiver-doc";
@@ -55,7 +55,7 @@ export default async function LiberacionPage({ params, searchParams }: PageProps
   const isDupla = ctx.isDupla;
 
   const documentText = ev
-    ? generateWaiverDocument({
+    ? generateWaiverCompactDocument({
         event: {
           title: ev.title,
           date: ev.date,
@@ -112,7 +112,13 @@ export default async function LiberacionPage({ params, searchParams }: PageProps
       <div className="mx-auto max-w-3xl px-4 print:max-w-none print:px-0">
         <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm sm:p-10 print:rounded-none print:border-0 print:p-0 print:shadow-none">
           <pre
-            className="whitespace-pre-wrap font-serif text-[13px] leading-relaxed text-gray-900"
+            className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-gray-900"
+            style={{
+              // Fuente de máquina de escribir EN PANTALLA igual que el PDF
+              // (font-mono de Tailwind apunta a --font-geist-mono, que no
+              // está definida en este layout → caería a Figtree)
+              fontFamily: "ui-monospace, 'Courier New', Courier, monospace",
+            }}
           >
             {documentText}
           </pre>

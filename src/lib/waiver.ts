@@ -75,7 +75,8 @@ function legalDate(date: WaiverEventData["date"]): string {
 }
 
 /** Edad legible calculada desde la fecha de nacimiento (si viene) */
-function ageOf(a: WaiverAthlete): number | null {
+function ageOf(a?: WaiverAthlete | null): number | null {
+  if (!a) return null;
   if (typeof a.edad === "number") return a.edad;
   if (!a.fechaNacimiento) return null;
   const d = new Date(a.fechaNacimiento);
@@ -181,19 +182,24 @@ Autorizo a los Organizadores y patrocinadores de "${title} EL ${date}", organiza
 Documento generado automáticamente por Venezuela Bike and Run — presentarlo impreso y firmado el día del evento.`;
 }
 
-// ── Versión COMPACTA para el PDF de UNA SOLA HOJA ────────────────
+// ── Versión de UNA SOLA HOJA CARTA (PDF de descarga directa) ─────
 
 /**
- * Documento de Liberación de Responsabilidad CONDENSADO para el PDF
- * descargable que el atleta imprime: mismas cláusulas legales (voluntariedad,
- * salud/entrenamiento, riesgos y exoneración, reglamento publicado, no
- * reembolso, no transferibilidad, evento privado y autorización de imagen)
- * redactadas de forma compacta para que — combinado con el modo compacto del
- * generador de PDF — quepa ESTRICRAMENTE en UNA SOLA HOJA A4.
+ * Declaración de Liberación de Responsabilidad — PLANTILLA DINÁMICA
+ * SIMPLIFICADA (reemplaza el texto largo que salía en 2 páginas).
  *
- * El texto completo para pantalla sigue siendo generateWaiverDocument
- * (intacto): esta variante SOLO alimenta el PDF de descarga directa.
- * Texto 100% Venezuela Bike and Run — sin referencias a terceros ajenos.
+ * Cada evento (Media Maratón de San Sebastián, La Divina Pastora, carreras
+ * de ciclismo, etc.) genera AUTOMÁTICAMENTE su propia liberación en UNA
+ * SOLA HOJA tamaño carta, sustituyendo eventName/eventDate/eventLocation/
+ * eventOrganizer y los datos del atleta (fullName, document, age, modality,
+ * category, bibNumber) que correspondan.
+ *
+ * - Primera línea: el título — el PDF lo dibuja CENTRADO en el membrete
+ *   (logo VBR negro + sello 25 Anniversary) y omite esa línea del cuerpo.
+ * - Fuente de máquina de escribir en todo el documento: el generador de
+ *   PDF (buildWaiverLetterPdf) la renderiza en Courier con anchos EXACTOS
+ *   — las líneas con "|" y espacios múltiples quedan alineadas por columnas.
+ * - Texto 100% Venezuela Bike and Run — sin referencias a terceros ajenos.
  */
 export function generateWaiverCompactDocument(params: {
   event: WaiverEventData;
@@ -202,65 +208,79 @@ export function generateWaiverCompactDocument(params: {
   isDupla?: boolean;
 }): string {
   const { event, athlete, partner, isDupla } = params;
-  const date = legalDate(event.date);
-  const title = (event.title || "EVENTO DEPORTIVO").toUpperCase();
-  const org = (event.organizer || "VZLABIKE AND RUN®").toUpperCase();
-  const lugarLine = event.location ? `Lugar: ${event.location}` : "";
+  // Fecha legible plana («30 de enero de 2027») — la plantilla la muestra
+  // tal cual, sin convertir a mayúsculas.
+  const date = event.date
+    ? formatEventDate(String(event.date), {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    : "____ de ______ de ______";
+  const eventName = event.title || "Evento Deportivo";
+  const eventOrganizer = event.organizer || "Venezuela Bike and Run";
+  const eventLocation = event.location || "____";
 
-  const header = [
-    "DECLARACIÓN DE LIBERACIÓN DE RESPONSABILIDAD",
-    `Evento: ${title}`,
-    `Fecha: ${date}`,
-    lugarLine,
-    `Organizador: ${org}`,
-  ]
-    .filter(Boolean)
-    .join("\n");
+  // ── Datos de un integrante (línea de identidad + línea de carrera) ──
+  const dataLinesOf = (a?: WaiverAthlete | null): string => {
+    const nombre = a?.nombre || "____";
+    const doc = a?.cedula || "____";
+    const age = ageOf(a);
+    const edad = age !== null && !isNaN(age) ? String(age) : "____";
+    const modality = a?.distancia || "____";
+    const category = a?.categoria || "____";
+    const dorsal =
+      typeof a?.dorsal === "number" && a.dorsal > 0 ? `#${a.dorsal}` : "#____";
+    return [
+      `Nombre completo: ${nombre}   |   Cédula / Doc.: ${doc}   |   Edad: ${edad} años`,
+      `Modalidad / Distancia: ${modality}   |   Categoría: ${category}   |   Dorsal: ${dorsal}`,
+    ].join("\n");
+  };
 
-  const identification = athlete
-    ? `\n\nDATOS DEL PARTICIPANTE\n${athleteLines(
-        isDupla ? "INTEGRANTE 1" : "ATLETA",
-        athlete
-      )}${
-        isDupla && partner
-          ? `\n\n${athleteLines("INTEGRANTE 2 (DUPLA)", partner)}`
-          : ""
-      }`
-    : "\n\nDATOS DEL PARTICIPANTE\n  Nombre completo: ____  Cédula: ____  Dorsal: ____";
+  const participantData = athlete
+    ? isDupla
+      ? [
+          `DATOS DEL PARTICIPANTE (DUPLA)`,
+          `Integrante 1:`,
+          dataLinesOf(athlete),
+          `Integrante 2:`,
+          dataLinesOf(partner),
+        ].join("\n")
+      : `DATOS DEL PARTICIPANTE\n${dataLinesOf(athlete)}`
+    : `DATOS DEL PARTICIPANTE\n${dataLinesOf(null)}`;
 
-  const clauses = `Declaro de manera libre, espontánea y voluntaria que participo en la "${title} EL ${date}", organizada por ${org} (en adelante, "los Organizadores"), y que:
+  // Cláusulas EXACTAS de la plantilla aprobada (6 puntos, dinámicas)
+  const clauses = [
+    `1. Participación y estado de salud: Decido participar en ${eventName} (fecha: ${date}), organizada por ${eventOrganizer} (en adelante, "los Organizadores"). Declaro estar en óptimas condiciones físicas y mentales, debidamente entrenado(a), y sin enfermedades o lesiones que me impidan competir. Mi inscripción únicamente me otorga el derecho de participación.`,
+    `2. Asunción de riesgos y exoneración: Conozco, asumo y acepto todos los riesgos propios del evento (caídas, accidentes, enfermedades, lesiones o fallecimiento), por encontrarse la actividad bajo mi exclusivo control. En mi nombre y en el de mis representantes o sucesores, libero y exonero a los Organizadores, patrocinadores y sus representantes de todo reclamo o responsabilidad derivada de mi participación.`,
+    `3. Reglamento y publicidad: Declaro conocer y aceptar el reglamento del evento publicado en www.vzlabikeandrun.com y entiendo que está prohibido realizar actividades publicitarias o promocionales de marcas no autorizadas por la Organización.`,
+    `4. No reembolso: La inscripción no es reembolsable bajo ninguna circunstancia, salvo causas naturales o de fuerza mayor comunicadas oficialmente por la Organización. El pago aprobado es definitivo.`,
+    `5. No transferibilidad: El dorsal y el chip de cronometraje son personales e intransferibles. Cederlos, venderlos o traspasarlos sin autorización previa y expresa de la Organización acarrea descalificación inmediata y sanciones reglamentarias.`,
+    `6. Derecho de admisión e imagen: Este es un evento privado y la Organización se reserva el derecho de admisión y permanencia. Autorizo a los Organizadores y patrocinadores a utilizar fotografías, videos y grabaciones con mi imagen para fines legítimos y promocionales del evento, sin compensación económica.`,
+  ].join("\n");
 
-1. Estoy en perfectas condiciones físicas, mentales y de salud; no padezco enfermedad, lesión, incapacidad ni condición que me inhabilite para participar, y estoy adecuadamente entrenado(a) para el esfuerzo físico que la Carrera exige. Conozco y adopto las recomendaciones deportivas y médicas necesarias atendiendo a mi condición física y circunstancias personales.
-
-2. Conozco, asumo y acepto todos los riesgos de mi participación, incluyendo caídas, accidentes, lesiones o incluso fallecimiento, y declaro que la actividad durante la Carrera está bajo mi control y ejecución exclusiva. Por tanto, en mi nombre y en el de quien actúe en mi representación, LIBERO de toda reclamación o responsabilidad a los Organizadores, patrocinadores, representantes y sucesores.
-
-3. He leído el reglamento de la Carrera, publicado en www.vzlabikeandrun.com, y acepto que está prohibida la realización de actividades publicitarias o promocionales de marcas distintas a las de los patrocinadores oficiales autorizados por la Organización.
-
-4. NO REEMBOLSO: la inscripción NO es reembolsable bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor dispuestas y comunicadas por la Organización (suspensión, cancelación o reprogramación del evento). El pago aprobado es definitivo y no admite devolución por cambio de planes o ausencia el día del evento.
-
-5. NO TRANSFERIBILIDAD: el número (dorsal) y el chip de cronometraje son PERSONALES E INTRANSFERIBLES; cederlos, venderlos o traspasarlos sin autorización expresa de la Organización altera las clasificaciones y premiaciones, puede constituir fraude o suplantación de identidad y acarrea la descalificación inmediata y las demás sanciones previstas en el reglamento.
-
-6. La Carrera es un evento privado y se reserva el derecho de admisión y permanencia. Autorizo a los Organizadores y patrocinadores a usar fotografías, videos y cualquier registro de mi imagen tomado durante la Carrera para usos legítimos relacionados con ella (incluyendo usos publicitarios, sin compensación u obligación económica alguna).`;
-
+  // Bloque de firmas (dupla = 2 líneas de firma)
   const signatureBlock = athlete
-    ? `\n\nFIRMAS\n${
-        isDupla
-          ? `Integrante 1 — Nombre: ${
-              athlete?.nombre || "____________________"
-            }   Cédula: ${athlete?.cedula || "____________"}   Firma: ____________________\nIntegrante 2 — Nombre: ${
-              partner?.nombre || "____________________"
-            }   Cédula: ${partner?.cedula || "____________"}   Firma: ____________________`
-          : `Nombre: ${athlete.nombre || "____________________"}   Cédula: ${
-              athlete.cedula || "____________"
-            }   Firma: ____________________`
-      }\nFecha de firma: ____/____/______`
-    : `\n\nFIRMA DEL PARTICIPANTE\nNombre: ____________________   Cédula: ____________   Firma: ____________________\nFecha de firma: ____/____/______`;
+    ? isDupla
+      ? `Nombre: ${athlete?.nombre || "____"}     Cédula: ${athlete?.cedula || "____"}\nFirma: ______________________________     Fecha: ____ / ____ / ______\n\nNombre: ${partner?.nombre || "____"}     Cédula: ${partner?.cedula || "____"}\nFirma: ______________________________     Fecha: ____ / ____ / ______`
+      : `Nombre: ${athlete.nombre || "____"}     Cédula: ${athlete.cedula || "____"}\nFirma: ______________________________     Fecha: ____ / ____ / ______`
+    : `Nombre: ______________________________     Cédula: ____________________\nFirma: ______________________________     Fecha: ____ / ____ / ______`;
 
-  return `${header}${identification}
+  return `DECLARACIÓN DE LIBERACIÓN DE RESPONSABILIDAD
 
-${clauses}${signatureBlock}
+Evento: ${eventName}
+Fecha: ${date}   |   Lugar: ${eventLocation}
+Organizador: ${eventOrganizer}
 
-Documento generado automáticamente por Venezuela Bike and Run — presentarlo impreso y firmado el día del evento.`;
+${participantData}
+
+Declaro de manera libre, espontánea y voluntaria que:
+${clauses}
+
+${signatureBlock}
+
+Documento generado automáticamente por Venezuela Bike and Run · vzlabikeandrun.com
+Presentarlo impreso y firmado el día del evento.`;
 }
 
 // ── Enlace firmado del documento pre-rellenado ───────────────────

@@ -5,6 +5,7 @@ import { quotaWhere, QUOTA_ACTIVE_STATUSES, isManualSoldOut } from "@/lib/quotas
 import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
 import { getBcvRates } from "@/lib/bcv";
 import { safeImageSrc, eventImageUrl } from "@/lib/image-src";
+import { fixKnownTypos } from "@/lib/ortografia";
 
 // Nunca cachear: el evento se edita desde el admin y la web pública debe
 // reflejar los cambios al instante (sin caché de build ni de CDN).
@@ -113,6 +114,12 @@ export async function GET(
     publicEvent.imageUrl = safeImageSrc(publicEvent.imageUrl);
     publicEvent.bannerHorizontalUrl = safeImageSrc(publicEvent.bannerHorizontalUrl);
     publicEvent.bannerVerticalUrl = safeImageSrc(publicEvent.bannerVerticalUrl);
+
+    // Ortografía CONOCIDA corregida en lectura (BD sin tocar): la marca de
+    // la casa escrita "VENEZUELABIKEANDRUM" y la ciudad pegada "SANCRISTOBAL"
+    // (evento San Sebastián) se muestran ya correctas en la ficha pública.
+    publicEvent.organizer = fixKnownTypos(publicEvent.organizer);
+    publicEvent.location = fixKnownTypos(publicEvent.location);
 
     // Banner principal (bannerImage || imageUrl en el endpoint de imagen):
     // ambos campos apuntan a la MISMA URL cacheable (una sola descarga).

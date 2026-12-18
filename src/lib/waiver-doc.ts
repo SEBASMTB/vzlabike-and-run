@@ -13,6 +13,7 @@
 
 import { db } from "@/lib/db";
 import { verifyWaiverToken, type WaiverAthlete } from "@/lib/waiver";
+import { fixKnownTypos } from "@/lib/ortografia";
 
 /** Fecha de nacimiento DD/MM/YYYY o ISO → edad en años cumplidos */
 export function ageFromDob(raw: string | null | undefined): number | null {
@@ -89,6 +90,15 @@ export async function loadWaiverContext(
   });
   out.event = event;
   if (!event) return out;
+
+  // Ortografía CONOCIDA corregida en lectura (la BD no se toca): la
+  // liberación generada —pantalla y PDF— muestra organizer/location ya
+  // corregidos (VENEZUELABIKEANDRUN, SAN CRISTÓBAL) sin importar cómo
+  // quedaron guardados en el panel.
+  if (event) {
+    event.organizer = fixKnownTypos(event.organizer);
+    event.location = fixKnownTypos(event.location);
+  }
 
   // ── Documento pre-rellenado (solo con firma HMAC válida) ──
   if (regId && token && verifyWaiverToken(regId, token)) {
