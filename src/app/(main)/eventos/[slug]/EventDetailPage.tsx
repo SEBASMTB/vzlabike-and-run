@@ -1592,10 +1592,12 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
             </div>
 
             {/* Right Column - Registration Sidebar */}
-            {/* En móvil la tarjeta de inscripción va ARRIBA (order-first) y
-                toda la información debajo; en tablet/PC vuelve a su columna
-                derecha fija (lg:order-none restaura el orden del DOM). */}
-            <div className="lg:col-span-1 order-first lg:order-none">
+            {/* En móvil/tablet (grid de 1 columna) el orden del DOM manda:
+                PRIMERO toda la información general del evento y DESPUÉS la
+                tarjeta de inscripción (sin order-*: nada reordena aquí).
+                En PC (lg) la tarjeta vuelve a su columna derecha fija
+                (lg:order-none restaura el orden del DOM). */}
+            <div className="lg:col-span-1 lg:order-none">
               {/* Sticky seguro en laptops: cuando la tarjeta es más alta que la
                   pantalla (viewport ≤ 820px de alto en desktop), se limita a la
                   altura visible y hace scroll INTERNO — nada queda cortado por
