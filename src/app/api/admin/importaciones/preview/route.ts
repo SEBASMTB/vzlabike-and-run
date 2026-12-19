@@ -2,16 +2,26 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { parseAndValidateFile } from "@/lib/import-parse";
+import {
+  calcularEdad,
+  resolverCategoria,
+  type CategoryLite,
+} from "@/lib/import-categorias";
 
 /**
  * POST /api/admin/importaciones/preview
  *
  * VISTA PREVIA / VALIDACIÓN de la importación masiva (PASO 1 — no escribe
  * nada en la BD): recibe el archivo Excel/CSV por multipart/form-data junto
- * con el eventId, lo parsea, valida CADA fila (obligatorios, duplicados por
- * cédula dentro del archivo y contra el evento, dorsales repetidos y
- * modalidades contra las pestañas reales) y devuelve el detalle fila por
- * fila para que el organizador revise ANTES de confirmar.
+ * con el eventId, lo parsea y valida CADA fila:
+ *  - obligatorios (nombre, apellido, cédula)
+ *  - duplicados por cédula (dentro del archivo y contra el evento)
+ *  - correos repetidos dentro del archivo / con cuenta existente (avisos)
+ *  - dorsales repetidos y modalidades contra las pestañas reales
+ *  - CATEGORÍA AUTOMÁTICA por fecha de nacimiento (edad del atleta dentro de
+ *    los rangos ya creados en el panel; el texto de categoría del archivo
+ *    solo manda cuando coincide con una categoría especial real)
+ *  - PLAN DE CUENTA: nueva sin contraseña / ya existe / sin correo
  *
  * multipart/form-data: { file: File, eventId: string }
  */
@@ -36,7 +46,13 @@ export async function POST(request: NextRequest) {
 
     const event = await db.event.findUnique({
       where: { id: eventId },
-      select: { id: true, title: true, slug: true },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        date: true,
+        ageCalcMode: true,
+      },
     });
     if (!event) {
       return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
@@ -46,20 +62,37 @@ export async function POST(request: NextRequest) {
     const distances = await db.eventDistance.findMany({
       where: { eventId: event.id, active: true },
       orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
-      select: { label: true },
+      select: { id: true, label: true },
     });
+    const distanceIdByLabel = new Map(
+      distances.map((d) => [d.label.toLowerCase(), d.id])
+    );
 
     // Estado actual del evento: cédulas ya inscritas + dorsales ocupados
-    const [existingRegs, bibRegs] = await Promise.all([
-      db.registration.findMany({
-        where: { eventId: event.id },
-        select: { idNumber: true },
-      }),
-      db.registration.findMany({
-        where: { eventId: event.id, bibNumber: { not: null } },
-        select: { bibNumber: true },
-      }),
-    ]);
+    const [existingRegs, bibRegs, categories, usersWithEmails] =
+      await Promise.all([
+        db.registration.findMany({
+          where: { eventId: event.id },
+          select: { idNumber: true, email: true },
+        }),
+        db.registration.findMany({
+          where: { eventId: event.id, bibNumber: { not: null } },
+          select: { bibNumber: true },
+        }),
+        db.category.findMany({
+          where: { eventId: event.id },
+          select: {
+            id: true,
+            name: true,
+            minAge: true,
+            maxAge: true,
+            gender: true,
+            distanceId: true,
+            isDiscapacidad: true,
+          },
+        }),
+        db.user.findMany({ select: { email: true } }),
+      ]);
 
     const digitsOf = (s: string) => {
       const cleaned = String(s ?? "").toUpperCase().replace(/\s+/g, "").replace(/^[VE]-?/, "");
@@ -67,6 +100,12 @@ export async function POST(request: NextRequest) {
     };
     const existingDedupKeys = new Set(
       existingRegs.map((r) => digitsOf(String(r.idNumber || ""))).filter(Boolean)
+    );
+    const existingEmails = new Set<string>(
+      [
+        ...existingRegs.map((r) => String(r.email || "").trim().toLowerCase()),
+        ...usersWithEmails.map((u) => String(u.email || "").trim().toLowerCase()),
+      ].filter(Boolean)
     );
     const takenBibs = new Set(
       bibRegs.map((r) => r.bibNumber).filter((b): b is number => typeof b === "number")
@@ -81,6 +120,7 @@ export async function POST(request: NextRequest) {
       existingDedupKeys,
       takenBibs,
       distanceLabels: distances.map((d) => d.label),
+      existingEmails,
     });
 
     if (outcome.results.length === 0) {
@@ -93,12 +133,78 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ── Plan por fila: edad + categoría automática + cuenta ──
+    const categoriesLite: CategoryLite[] = categories;
+    const seenEmails = new Set<string>();
+    let accountsNew = 0;
+    let accountsExisting = 0;
+    let sinCorreo = 0;
+    let conCategoriaAuto = 0;
+
+    const planRows = outcome.results.map((r) => {
+      const distanceId = r.data.distanceLabel
+        ? distanceIdByLabel.get(r.data.distanceLabel.toLowerCase()) ?? null
+        : null;
+      const edad = calcularEdad(r.data.dateOfBirth, {
+        eventDate: event.date,
+        ageCalcMode: event.ageCalcMode,
+      });
+      const cat = resolverCategoria({
+        categories: categoriesLite,
+        age: edad,
+        gender: r.data.gender,
+        distanceId,
+        specialText: r.data.category,
+      });
+      if (cat.mode === "edad" || cat.mode === "especial") conCategoriaAuto++;
+
+      // Plan de cuenta (SOLO informativo en la vista previa)
+      const emailNorm = r.data.email;
+      let accountAction: "nueva" | "existente" | "sin-correo" = "sin-correo";
+      if (!emailNorm) {
+        accountAction = "sin-correo";
+        sinCorreo++;
+      } else if (seenEmails.has(emailNorm) || existingEmails.has(emailNorm)) {
+        accountAction = "existente";
+        accountsExisting++;
+      } else {
+        accountAction = "nueva";
+        accountsNew++;
+        seenEmails.add(emailNorm);
+      }
+
+      return {
+        ...r,
+        plan: {
+          edad,
+          categoryId: cat.categoryId,
+          categoryName: cat.categoryName,
+          categoriaDetalle: cat.detalle,
+          categoriaMode: cat.mode,
+          accountAction,
+        },
+      };
+    });
+
     const okCount = outcome.results.filter((r) => r.status === "ok").length;
     const errorCount = outcome.results.filter((r) => r.status === "error").length;
     const warningCount = outcome.results.filter((r) => r.status === "warning").length;
 
+    // Conteo de categorías del evento para el aviso del panel
+    const categoriasPorEdad = categories.filter((c) => !c.isDiscapacidad).length;
+
+    // Siguiente dorsal libre (para prellenar el número inicial del importador)
+    const maxBib = Math.max(0, ...Array.from(takenBibs));
+    const siguienteDorsalLibre = maxBib + 1;
+
     return NextResponse.json({
-      event: { id: event.id, title: event.title, slug: event.slug },
+      event: {
+        id: event.id,
+        title: event.title,
+        slug: event.slug,
+        date: event.date,
+        ageCalcMode: event.ageCalcMode,
+      },
       filename: (file as File).name,
       headers: outcome.headers,
       unmappedHeaders: outcome.unmappedHeaders,
@@ -106,8 +212,15 @@ export async function POST(request: NextRequest) {
       okCount,
       errorCount,
       warningCount,
+      cuentas: {
+        nuevas: accountsNew,
+        existentes: accountsExisting,
+        sinCorreo: sinCorreo,
+      },
+      categoriasPorEdad,
+      siguienteDorsalLibre,
       // Para la tabla de vista previa (capado por seguridad de payload)
-      rows: outcome.results.slice(0, 1000),
+      rows: planRows.slice(0, 1000),
     });
   } catch (err) {
     console.error("[API importaciones preview] Error:", err);

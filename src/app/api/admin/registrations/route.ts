@@ -55,6 +55,26 @@ export async function GET(request: NextRequest) {
       whereParts.push(`(r.firstName LIKE '%${term}%' OR r.lastName LIKE '%${term}%' OR r.idNumber LIKE '%${term}%' OR r.email LIKE '%${term}%' OR CAST(r.bibNumber AS TEXT) LIKE '%${term}%')`);
     }
 
+    // FILTRO por estado del correo de confirmación masiva (lotes de 50):
+    // pendiente-envio | enviado | error | sin-correo
+    const notificationStatus = searchParams.get("notificationStatus");
+    if (notificationStatus && notificationStatus !== "all") {
+      const map: Record<string, string> = {
+        "pendiente-envio": "PENDIENTE",
+        enviado: "ENVIADO",
+        error: "ERROR",
+        "sin-correo": "SIN_CORREO",
+      };
+      const val = map[notificationStatus];
+      if (val) {
+        if (val === "ERROR") {
+          whereParts.push(`UPPER(r.notificationStatus) = 'ERROR'`);
+        } else {
+          whereParts.push(`UPPER(r.notificationStatus) = '${val}'`);
+        }
+      }
+    }
+
     const whereClause = whereParts.join(" AND ");
 
     // Orden: por defecto el histórico (más recientes primero); sort=modalidad
@@ -76,6 +96,7 @@ export async function GET(request: NextRequest) {
               r.emergName, r.emergPhone, r.emergRelation,
               r.discapacidad,
               r.distanceId, r.distanceLabel,
+              r.notificationStatus, r.notificationSentAt, r.notificationError,
               e.title as eventTitle, e.date as eventDate,
               e.slug as eventSlug, e.location as eventLocation,
               c.name as categoryName

@@ -96,7 +96,12 @@ async function notifyRejectionSafe(regId: string): Promise<boolean> {
  *
  * Acciones masivas sobre inscripciones del panel admin:
  *   - approve: aprueba cada inscripción y asigna dorsal + caja de forma
- *     atómica (lote de la categoría de cada corredor).
+ *     atómica (lote de la categoría de cada corredor). El correo de
+ *     aprobación SOLO se envía cuando el panel lo pide de forma explícita
+ *     (body.notify = true) — desde la mejora «Separar Confirmar de Enviar
+ *     correo», el flujo de confirmación en masa NO envía correos por sí
+ *     mismo: los envía después el botón «Enviar notificaciones» por lotes
+ *     de 50 con pausa entre cada envío.
  *   - reject: rechaza con motivo obligatorio, libera el dorsal y envía el
  *     correo de rechazo al corredor (motivo + cómo corregir/reportar pago).
  *   - delete: elimina permanentemente.
@@ -330,6 +335,10 @@ export async function POST(request: NextRequest) {
     }
 
     // ── approve: secuencial para que los lotes no choquen entre sí ──
+    // El correo de aprobación SOLO cuando el panel pide notify=true
+    // (separación «Confirmar» ≠ «Enviar correo»); el rechazo conserva su
+    // correo propio porque informa el motivo.
+    const notifyEmails = body.notify === true;
     const approved: Array<{ id: string; bibNumber: number | null; bibBoxLabel: string | null; emailSent: boolean }> = [];
     const failed: Array<{ id: string; error: string }> = [];
     let emailsSent = 0;
@@ -347,9 +356,9 @@ export async function POST(request: NextRequest) {
           data: { status: "APPROVED" },
         });
         const assigned = await assignBibForRegistration(id);
-        // Correo al corredor solo en transiciones NUEVAS a aprobado
+        // Correo al corredor solo con notify=true y en transiciones nuevas
         const emailSent =
-          !wasApproved && action === "approve"
+          notifyEmails && !wasApproved
             ? await notifyApprovalSafe(id, emailSiteUrl)
             : false;
         if (emailSent) emailsSent++;

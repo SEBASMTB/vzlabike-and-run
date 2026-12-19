@@ -46,7 +46,15 @@ import {
   hashVerificationToken,
   verificationTokenExpiry,
 } from "@/lib/email-verification";
-import { sendEmailVerificationEmail } from "@/lib/email";
+import {
+  generateResetToken,
+  hashResetToken,
+  resetTokenExpiry,
+} from "@/lib/password-reset";
+import {
+  sendEmailVerificationEmail,
+  sendPasswordResetEmail,
+} from "@/lib/email";
 
 export async function POST(request: NextRequest) {
   try {
@@ -137,6 +145,57 @@ export async function POST(request: NextRequest) {
     // --- Correo ya registrado ---
     const existingEmail = await db.user.findUnique({ where: { email } });
     if (existingEmail) {
+      // Cuenta RESTRINGIDA por el organizador: mensaje claro y profesional
+      // SIEMPRE (tenga o no contraseña) — nunca se filtra si tiene clave.
+      if (existingEmail.blocked) {
+        return NextResponse.json(
+          {
+            error:
+              "Tu cuenta está temporalmente restringida por el organizador. Contáctanos por WhatsApp o con el equipo del evento para revisarlo y desbloquearla.",
+            blocked: true,
+          },
+          { status: 403 }
+        );
+      }
+      // Cuenta IMPORTADA por el organizador SIN CONTRASEÑA (passwordHash=""):
+      // NO duplicamos el registro ni mostramos un error confuso — generamos
+      // el enlace de activación (flujo estándar de recuperación, 1 h, un solo
+      // uso) y lo enviamos al correo: al crear su contraseña la cuenta queda
+      // activa con su ficha e inscripciones precargadas.
+      if (existingEmail.passwordHash === "") {
+        await db.passwordResetToken.updateMany({
+          where: { userId: existingEmail.id, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+        const actToken = generateResetToken();
+        await db.passwordResetToken.create({
+          data: {
+            userId: existingEmail.id,
+            tokenHash: hashResetToken(actToken),
+            expiresAt: resetTokenExpiry(),
+          },
+        });
+        const actOrigin =
+          process.env.NEXT_PUBLIC_BASE_URL || new URL(request.url).origin;
+        const activationUrl = `${actOrigin.replace(/\/$/, "")}/restablecer-contrasena?token=${encodeURIComponent(actToken)}`;
+        const actMail = await sendPasswordResetEmail({
+          email: existingEmail.email,
+          nombre: existingEmail.nombre,
+          resetUrl: activationUrl,
+        });
+        if (!actMail.sent) {
+          console.error(
+            `[auth/registrarse] enlace de activación NO enviado a ${email} (${actMail.error || "desconocido"}). Enlace de respaldo: ${activationUrl}`
+          );
+        }
+        return NextResponse.json({
+          ok: true,
+          activationSent: true,
+          activationSentMail: actMail.sent,
+          message:
+            "Ya estás pre-registrado por el organizador (sin duplicar tu registro). Te enviamos un enlace a tu correo para crear tu contraseña y activar tu cuenta: al entrar verás tu ficha e inscripciones ya cargadas.",
+        });
+      }
       return NextResponse.json(
         {
           error:
@@ -168,6 +227,17 @@ export async function POST(request: NextRequest) {
       ? await db.user.findFirst({ where: { runnerId: runner.id } })
       : null;
     if (existingByCedula) {
+      // ¿Está restringida esa cuenta? Mensaje claro sin exponer datos
+      if (existingByCedula.blocked) {
+        return NextResponse.json(
+          {
+            error:
+              "Tu cuenta está temporalmente restringida por el organizador. Contáctanos por WhatsApp o con el equipo del evento para revisarlo y desbloquearla.",
+            blocked: true,
+          },
+          { status: 403 }
+        );
+      }
       return NextResponse.json(
         {
           error:

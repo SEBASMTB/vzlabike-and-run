@@ -4,9 +4,10 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
   type ReactNode,
 } from "react";
-import { Search, Filter, CheckCircle, XCircle, Eye, Download, ChevronLeft, ChevronRight, User, Mail, Phone, CreditCard, Hash, Calendar, MapPin, Tag, Info, FileSpreadsheet, ShieldCheck, Image as ImageIcon, X, Ban, Heart, Droplets, Trash2, Undo2, Users, Landmark, Zap, KeyRound, Pencil, ClipboardList, MessageCircle, Accessibility } from "lucide-react";
+import { Search, Filter, CheckCircle, XCircle, Eye, Download, ChevronLeft, ChevronRight, User, Mail, MailCheck, MailX, Send, Loader2, Phone, CreditCard, Hash, Calendar, MapPin, Tag, Info, FileSpreadsheet, ShieldCheck, Image as ImageIcon, X, Ban, Heart, Droplets, Trash2, Undo2, Users, Landmark, Zap, KeyRound, Pencil, ClipboardList, MessageCircle, Accessibility } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +50,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import { sendNotificationBatch } from "@/lib/notificaciones-cliente";
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-accounts";
 import {
   bibBoxBloquesRangeLabel,
@@ -129,6 +131,10 @@ interface Registration {
   team: string;
   emergencyContact: string;
   emergencyPhone: string;
+  /** Estado del correo de confirmación masiva (lotes de 50): */
+  notificationStatus?: string | null;
+  notificationSentAt?: string | null;
+  notificationError?: string | null;
 }
 
 interface EventsData {
@@ -324,6 +330,8 @@ export default function AdminInscripcionesPage() {
   const [eventFilter, setEventFilter] = useState("all");
   // Pendientes por defecto: la bandeja de trabajo es revisar los nuevos pagos
   const [statusFilter, setStatusFilter] = useState("PENDING");
+  // Filtro por estado del correo de confirmación masiva
+  const [notificationFilter, setNotificationFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   // FILTRO Y ORDEN POR MODALIDAD (pestañas de distancia del evento):
   // sincronizados con las pestañas que el organizador crea/edita en el
@@ -346,6 +354,10 @@ export default function AdminInscripcionesPage() {
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [rejectTargetIds, setRejectTargetIds] = useState<string[]>([]);
   const [rejectReason, setRejectReason] = useState("");
+  // ── Envío CONTROLADO de correos de confirmación (lotes de 50, pausa 1,2 s) ──
+  const [mailSending, setMailSending] = useState(false);
+  const [mailProgress, setMailProgress] = useState<{ done: number; total: number; sent: number; failed: number } | null>(null);
+  const mailCancelRef = useRef(false);
 
   // ── Eliminación por lotes según el estado del evento ──
   const [batchOpen, setBatchOpen] = useState(false);
@@ -480,6 +492,7 @@ export default function AdminInscripcionesPage() {
       params.set("limit", PAGE_SIZE.toString());
       if (eventFilter !== "all") params.set("eventId", eventFilter);
       if (statusFilter !== "todos") params.set("status", statusFilter);
+      if (notificationFilter !== "all") params.set("notificationStatus", notificationFilter);
       if (categoryFilter !== "all") params.set("categoryId", categoryFilter);
       if (search) params.set("search", search);
       // Filtro y orden por modalidad (pestaña de distancia del evento)
@@ -505,7 +518,7 @@ export default function AdminInscripcionesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, eventFilter, statusFilter, categoryFilter, search, distanceFilter, sortOrder, eventDistances, loadBibSummary]);
+  }, [page, eventFilter, statusFilter, categoryFilter, search, distanceFilter, sortOrder, eventDistances, loadBibSummary, notificationFilter]);
 
   const fetchPayments = useCallback(async () => {
     try {
@@ -825,6 +838,108 @@ export default function AdminInscripcionesPage() {
     });
   };
 
+  // ── Envío CONTROLADO de correos (lotes de 50, pausa 1,2 s entre envíos) ──
+
+  /** Selecciona los SIGUIENTES 50 pendientes de correo del evento filtrado:
+   *  pide al servidor las inscripciones con notificationStatus = PENDIENTE
+   *  (ordenadas por fecha de creación) y las marca como seleccionadas. */
+  const selectNext50Pending = async () => {
+    if (eventFilter === "all") {
+      toast({
+        title: "Filtra por un evento",
+        description:
+          "Selecciona un evento en el filtro para elegir los siguientes 50 pendientes de correo.",
+      });
+      return;
+    }
+    try {
+      const params = new URLSearchParams();
+      params.set("eventId", eventFilter);
+      params.set("notificationStatus", "pendiente-envio");
+      params.set("limit", "50");
+      params.set("page", "1");
+      params.set("status", "todos");
+      const res = await fetch(`/api/admin/registrations?${params.toString()}`);
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      const regs = (data.registrations || []) as Array<{ id: string }>;
+      if (regs.length === 0) {
+        toast({
+          title: "No hay pendientes de correo",
+          description:
+            "Todas las inscripciones con correo de este evento ya fueron notificadas (o no tienen correo).",
+        });
+        return;
+      }
+      setSelectedIds(new Set(regs.map((r) => r.id)));
+      toast({
+        title: `${regs.length} seleccionadas`,
+        description: "Pendientes de recibir el correo de confirmación. Revisa y pulsa «Enviar notificaciones».",
+      });
+    } catch {
+      toast({
+        title: "Error",
+        description: "No se pudo consultar los pendientes de correo",
+        variant: "destructive",
+      });
+    }
+  };
+
+  /** Envía el correo de confirmación a las inscripciones seleccionadas, UNA
+   *  POR UNA con pausa de 1,2 s (anti límite de Resend / anti spam). Cada
+   *  envío actualiza su estado en el servidor (ENVIADO con fecha / ERROR con
+   *  motivo) y la tabla se refresca al terminar — nadie recibe el correo dos
+   *  veces aunque se reintente. */
+  const sendNotificationsToSelected = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (
+      !window.confirm(
+        `¿Enviar el correo de confirmación a ${ids.length} inscripción(es)?
+
+Se envía UN correo por atleta con pausa de 1,2 segundos entre envíos (protege el límite de Resend y evita spam). Si una cuenta fue creada sin contraseña, el correo incluye el enlace para activarla creando su contraseña.
+
+Quien ya recibió el correo NO lo recibe de nuevo.`
+      )
+    ) {
+      return;
+    }
+    setMailSending(true);
+    mailCancelRef.current = false;
+    setMailProgress({ done: 0, total: ids.length, sent: 0, failed: 0 });
+    try {
+      const result = await sendNotificationBatch(ids, {
+        onProgress: (p) =>
+          setMailProgress({
+            done: p.done,
+            total: p.total,
+            sent: p.sent,
+            failed: p.failed,
+          }),
+        shouldContinue: () => !mailCancelRef.current,
+      });
+      toast({
+        title: "Envío de notificaciones completado",
+        description: `${result.sent} correo(s) enviado(s)${
+          result.failed ? ` · ${result.failed} con error` : ""
+        }${result.skippedAlreadySent ? ` · ${result.skippedAlreadySent} ya enviados antes (omitidos)` : ""}`,
+        variant: result.failed > 0 ? "destructive" : "default",
+      });
+      setSelectedIds(new Set());
+      fetchRegistrations();
+    } catch {
+      toast({
+        title: "Error",
+        description: "El envío masivo falló a mitad de camino (los estados por fila se conservan)",
+        variant: "destructive",
+      });
+      fetchRegistrations();
+    } finally {
+      setMailSending(false);
+      setMailProgress(null);
+    }
+  };
+
   const runBulk = async (action: "approve" | "reject" | "delete", reason?: string) => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
@@ -833,7 +948,10 @@ export default function AdminInscripcionesPage() {
       const res = await fetch("/api/admin/registrations/bulk", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, ids, reason }),
+        // notify:false — SEPARACIÓN «Confirmar» ≠ «Enviar correo»: aprobar en
+        // masa NO dispara correos; el envío se hace después con el botón
+        // «Enviar notificaciones» por lotes de 50 con pausa entre envíos.
+        body: JSON.stringify({ action, ids, reason, notify: false }),
       });
       const data = await res.json().catch(() => null);
       if (res.ok) {
@@ -1498,6 +1616,27 @@ export default function AdminInscripcionesPage() {
             </SelectContent>
           </Select>
 
+          {/* Correo de confirmación (estado del envío masivo) */}
+          <Select
+            value={notificationFilter}
+            onValueChange={(v) => {
+              setPage(1);
+              setNotificationFilter(v);
+            }}
+          >
+            <SelectTrigger className="w-full sm:w-[170px]">
+              <Mail className="size-4 mr-1 text-muted-foreground" />
+              <SelectValue placeholder="Correo: todos" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Correo: todos</SelectItem>
+              <SelectItem value="pendiente-envio">Pendiente de envío</SelectItem>
+              <SelectItem value="enviado">Enviado</SelectItem>
+              <SelectItem value="error">Error</SelectItem>
+              <SelectItem value="sin-correo">Sin correo</SelectItem>
+            </SelectContent>
+          </Select>
+
           {/* Category Filter */}
           {categories.length > 0 && (
             <Select
@@ -1558,9 +1697,25 @@ export default function AdminInscripcionesPage() {
         </div>
 
         <div className="flex items-center justify-between gap-2 mt-3">
-          <p className="text-xs text-muted-foreground">
-            {total} {total === 1 ? "resultado" : "resultados"} encontrados
-          </p>
+          <div className="flex items-center gap-3 flex-wrap">
+            <p className="text-xs text-muted-foreground">
+              {total} {total === 1 ? "resultado" : "resultados"} encontrados
+            </p>
+            {/* Selección rápida: los SIGUIENTES 50 pendientes de correo
+                del evento filtrado (lotes de 50 para el envío controlado) */}
+            {eventFilter !== "all" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-blue-300 text-blue-700 hover:bg-blue-50"
+                onClick={selectNext50Pending}
+                title="Marca las siguientes 50 inscripciones que aún no recibieron el correo de confirmación"
+              >
+                <MailCheck className="size-4 mr-1" />
+                Seleccionar los siguientes 50 pendientes de correo
+              </Button>
+            )}
+          </div>
           <div className="flex items-center gap-3">
             <Button
               size="sm"
@@ -1689,6 +1844,21 @@ export default function AdminInscripcionesPage() {
             <Button
               size="sm"
               variant="outline"
+              disabled={bulkWorking || mailSending}
+              className="border-blue-300 text-blue-600 hover:bg-blue-100"
+              onClick={sendNotificationsToSelected}
+              title="Envía el correo de confirmación a las seleccionadas, una por una con pausa de 1,2 s (Resend). Quien ya lo recibió no lo recibe de nuevo."
+            >
+              {mailSending ? (
+                <VbrLoader className="size-4" />
+              ) : (
+                <Send className="size-4" />
+              )}
+              Enviar notificaciones ({selectedIds.size})
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
               disabled={bulkWorking}
               className="border-red-300 text-red-600 hover:bg-red-100"
               onClick={() => openRejectDialog(Array.from(selectedIds))}
@@ -1718,6 +1888,37 @@ export default function AdminInscripcionesPage() {
               <X className="size-4" />
               Deseleccionar
             </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Progreso del envío de correos (lote en curso) */}
+      {mailProgress && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Loader2 className="size-4 animate-spin text-blue-600" />
+            <span className="text-sm text-blue-900 font-medium">
+              Enviando correos… {mailProgress.done}/{mailProgress.total}
+            </span>
+            <span className="text-xs text-blue-700">
+              {mailProgress.sent} enviados{mailProgress.failed ? ` · ${mailProgress.failed} con error` : ""} · pausa 1,2 s entre envíos
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto border-blue-300 text-blue-700 hover:bg-blue-100"
+              onClick={() => {
+                mailCancelRef.current = true;
+              }}
+            >
+              Cancelar el resto del lote
+            </Button>
+          </div>
+          <div className="mt-2 h-2 rounded-full bg-blue-100 overflow-hidden">
+            <div
+              className="h-full bg-blue-600 transition-all"
+              style={{ width: `${mailProgress.total ? Math.round((mailProgress.done / mailProgress.total) * 100) : 0}%` }}
+            />
           </div>
         </div>
       )}
@@ -1764,6 +1965,7 @@ export default function AdminInscripcionesPage() {
                       Pago
                     </TableHead>
                     <TableHead className="text-xs">Estado</TableHead>
+                    <TableHead className="text-xs">Correo</TableHead>
                     <TableHead className="text-xs text-right">
                       Acciones
                     </TableHead>
@@ -1773,7 +1975,7 @@ export default function AdminInscripcionesPage() {
                   {registrations.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={9}
+                        colSpan={10}
                         className="text-center py-12 text-muted-foreground"
                       >
                         No se encontraron inscripciones
@@ -1955,6 +2157,70 @@ export default function AdminInscripcionesPage() {
                                 </span>
                               ) : null}
                             </div>
+                          </TableCell>
+                          <TableCell>
+                            {(() => {
+                              const st = String(
+                                reg.notificationStatus || "PENDIENTE"
+                              ).toUpperCase();
+                              if (st === "ENVIADO") {
+                                return (
+                                  <div className="flex flex-col gap-0.5">
+                                    <Badge className="bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] whitespace-nowrap">
+                                      <MailCheck className="size-3 mr-1" />
+                                      Enviado
+                                    </Badge>
+                                    {reg.notificationSentAt && (
+                                      <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                                        {new Date(
+                                          reg.notificationSentAt
+                                        ).toLocaleString("es-VE", {
+                                          day: "2-digit",
+                                          month: "2-digit",
+                                          hour: "2-digit",
+                                          minute: "2-digit",
+                                        })}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              }
+                              if (st === "ERROR") {
+                                return (
+                                  <Badge
+                                    className="bg-amber-100 text-amber-800 border border-amber-300 text-[10px] whitespace-nowrap cursor-help"
+                                    title={
+                                      reg.notificationError ||
+                                      "No se pudo enviar el correo"
+                                    }
+                                  >
+                                    <MailX className="size-3 mr-1" />
+                                    Error
+                                  </Badge>
+                                );
+                              }
+                              if (st === "SIN_CORREO") {
+                                return (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] text-muted-foreground whitespace-nowrap"
+                                    title="El atleta no tiene correo en el registro"
+                                  >
+                                    Sin correo
+                                  </Badge>
+                                );
+                              }
+                              return (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-blue-50 text-blue-700 border border-blue-200 text-[10px] whitespace-nowrap"
+                                  title="Pendiente de recibir el correo de confirmación"
+                                >
+                                  <Mail className="size-3 mr-1" />
+                                  Pendiente
+                                </Badge>
+                              );
+                            })()}
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center justify-end gap-1">

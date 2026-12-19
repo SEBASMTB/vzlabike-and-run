@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { LogIn, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck } from "lucide-react";
+import { LogIn, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck, KeyRound } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import {
   TurnstileWidget,
@@ -46,6 +46,13 @@ function IniciarSesionForm() {
   const [resendMsg, setResendMsg] = useState("");
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  // ── Cuenta IMPORTADA sin contraseña (403 needsActivation) ──
+  // La cuenta la creó el organizador (importador Excel/CSV): en vez del error
+  // «contraseña incorrecta», un aviso azul con botón para enviar el enlace de
+  // activación al correo (o a la cédula escrita) y crear su contraseña.
+  const [needsActivation, setNeedsActivation] = useState(false);
+  const [activationMsg, setActivationMsg] = useState("");
+  const [activationLoading, setActivationLoading] = useState(false);
   // Verificación humana del REENVÍO (Cloudflare Turnstile): el endpoint
   // rechaza todo lo que llegue sin token válido. El widget se muestra junto
   // al botón «Reenviar enlace» y se reinicia tras cada intento (el token es
@@ -77,6 +84,8 @@ function IniciarSesionForm() {
     e.preventDefault();
     setError("");
     setNeedsVerification(false);
+    setNeedsActivation(false);
+    setActivationMsg("");
     setResendMsg("");
     setLoading(true);
     try {
@@ -93,6 +102,13 @@ function IniciarSesionForm() {
           setLoading(false);
           return;
         }
+        // Cuenta importada SIN CONTRASEÑA: aviso especial + activación
+        if (data?.needsActivation) {
+          setNeedsActivation(true);
+          setError("");
+          setLoading(false);
+          return;
+        }
         setError(data?.error || "No pudimos iniciar sesión");
         setLoading(false);
         return;
@@ -102,6 +118,35 @@ function IniciarSesionForm() {
     } catch {
       setError("Error de conexión. Intenta de nuevo.");
       setLoading(false);
+    }
+  };
+
+  /** Enviar el enlace de ACTIVACIÓN (crear contraseña) para una cuenta
+   *  importada sin contraseña. Acepta correo o cédula (lo escrito en el
+   *  campo de acceso) y responde de forma genérica (anti-enumeración). */
+  const handleActivation = async () => {
+    const id = email.trim();
+    if (!id) {
+      setActivationMsg("Escribe tu correo o cédula arriba y vuelve a intentarlo.");
+      return;
+    }
+    setActivationLoading(true);
+    setActivationMsg("");
+    try {
+      const res = await fetch("/api/auth/recuperar-contrasena", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setActivationMsg(
+        data?.message ||
+          "Si tu correo o cédula están registrados, te enviamos el enlace para crear tu contraseña (revisa spam). Expira en 1 hora."
+      );
+    } catch {
+      setActivationMsg("Error de conexión. Intenta de nuevo.");
+    } finally {
+      setActivationLoading(false);
     }
   };
 
@@ -175,6 +220,42 @@ function IniciarSesionForm() {
             <div className="mb-4 flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-lg p-3 text-sm text-red-400">
               <AlertCircle className="size-4 shrink-0 mt-0.5" />
               <span>{error}</span>
+            </div>
+          )}
+
+          {needsActivation && (
+            <div className="mb-4 border border-blue-500/30 bg-blue-500/10 rounded-lg p-4">
+              <div className="flex items-start gap-2 text-sm text-blue-300">
+                <KeyRound className="size-4 shrink-0 mt-0.5" />
+                <span>
+                  Tu cuenta la creó el organizador al confirmar tu inscripción
+                  y aún no tiene contraseña. Crea la tuya en un minuto: te
+                  enviamos un enlace al correo registrado (o busca en el
+                  correo de confirmación del evento el botón «Crear mi
+                  contraseña»).
+                </span>
+              </div>
+              {activationMsg && (
+                <div className="mt-3 flex items-start gap-2 text-xs text-white/70">
+                  <Send className="size-3.5 shrink-0 mt-0.5" />
+                  <span>{activationMsg}</span>
+                </div>
+              )}
+              <Button
+                type="button"
+                onClick={handleActivation}
+                disabled={activationLoading}
+                className="w-full mt-2 bg-blue-500/20 hover:bg-blue-500/30 text-blue-200 border border-blue-500/40 h-10"
+              >
+                {activationLoading ? (
+                  <VbrLoader className="size-4" />
+                ) : (
+                  <>
+                    <Send className="size-4 mr-1" />
+                    Enviar enlace para crear mi contraseña
+                  </>
+                )}
+              </Button>
             </div>
           )}
 

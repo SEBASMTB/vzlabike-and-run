@@ -1634,3 +1634,223 @@ export async function sendPasswordResetEmail(
     return { sent: false, error: String(error).slice(0, 200) };
   }
 }
+
+// ============================================================
+// CORREO DE CONFIRMACIÓN MASIVA (importador / lotes de 50)
+// ============================================================
+// Aviso al atleta importado del Excel: «ya estás CONFIRMADO en el evento».
+// Incluye su dorsal, categoría, talla y, si su cuenta fue pre-creada SIN
+// contraseña, el enlace OPCIONAL para activarla creando su contraseña
+// (el enlace es el flujo estándar /restablecer-contrasena?token=…).
+
+export interface ImportNotificationEmailData {
+  firstName: string;
+  lastName: string;
+  email: string;
+  eventTitle: string;
+  eventDate?: string | null;
+  eventLocation?: string | null;
+  eventDistance?: string | null;
+  categoryName?: string | null;
+  bibNumber: number | null;
+  shirtSize?: string | null;
+  eventSlug?: string | null;
+  /** Enlace OPCIONAL para activar la cuenta (crear contraseña). Solo se
+   *  incluye cuando la cuenta fue importada sin contraseña. */
+  activationUrl?: string | null;
+  /** Origen público real de la petición (siteOriginFromRequest). */
+  siteUrl?: string | null;
+}
+
+function generateImportNotificationHTML(data: ImportNotificationEmailData): string {
+  const formattedDate = data.eventDate
+    ? formatEventDate(data.eventDate, {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      })
+    : "";
+  const siteUrl = (data.siteUrl || SITE_URL).replace(/\/+$/, "");
+  const eventUrl = `${siteUrl}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
+  const bibText =
+    data.bibNumber != null ? `#${data.bibNumber}` : "Se asignará pronto";
+
+  return `
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="only light">
+  <meta name="supported-color-schemes" content="only light">
+  <style>
+    :root { color-scheme: only light; supported-color-schemes: only light; }
+    body { background-color: #f5f5f5 !important; color: #333333; }
+  </style>
+  <title>Confirmado - ${data.eventTitle}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f5f5f5; padding: 40px 20px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.08);">
+
+          <!-- Header Banner -->
+          <tr>
+            <td style="background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); padding: 30px 40px; text-align: center;">
+              <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: bold;">
+                VzlaBike and Run
+              </h1>
+              <p style="margin: 8px 0 0 0; color: rgba(255,255,255,0.7); font-size: 14px;">
+                Inscripcion Confirmada
+              </p>
+            </td>
+          </tr>
+
+          <!-- Main Content -->
+          <tr>
+            <td style="padding: 40px;">
+              <p style="margin: 0 0 8px 0; font-size: 16px; color: #333333;">
+                Hola <strong>${data.firstName} ${data.lastName}</strong>,
+              </p>
+              <p style="margin: 0 0 24px 0; font-size: 16px; color: #16a34a; font-weight: bold;">
+                Ya estas CONFIRMADO en ${data.eventTitle}. ¡Nos vemos en la salida!
+              </p>
+
+              <!-- Dorsal Destacado -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background: linear-gradient(135deg, #0f3460 0%, #16213e 100%); border-radius: 12px; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 28px 20px; text-align: center;">
+                    <p style="margin: 0; color: rgba(255,255,255,0.75); font-size: 13px; text-transform: uppercase; letter-spacing: 1px;">Tu numero de corredor</p>
+                    <p style="margin: 8px 0 0 0; color: #ffffff; font-size: 52px; font-weight: bold; line-height: 1;">${bibText}</p>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Event Card -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 20px;">
+                    <h2 style="margin: 0 0 16px 0; font-size: 20px; color: #1a1a2e;">
+                      ${data.eventTitle}
+                    </h2>
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                      ${formattedDate ? `<tr>
+                        <td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0;">
+                          <span style="color: #888888; font-size: 13px;">FECHA</span><br>
+                          <span style="color: #333333; font-size: 15px; font-weight: 600;">${formattedDate}</span>
+                        </td>
+                      </tr>` : ""}
+                      ${data.eventLocation ? `<tr>
+                        <td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0;">
+                          <span style="color: #888888; font-size: 13px;">LUGAR</span><br>
+                          <span style="color: #333333; font-size: 15px; font-weight: 600;">${data.eventLocation}</span>
+                        </td>
+                      </tr>` : ""}
+                      ${data.eventDistance ? `<tr>
+                        <td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0;">
+                          <span style="color: #888888; font-size: 13px;">MODALIDAD</span><br>
+                          <span style="color: #333333; font-size: 15px; font-weight: 600;">${data.eventDistance}</span>
+                        </td>
+                      </tr>` : ""}
+                      ${data.categoryName ? `<tr>
+                        <td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0;">
+                          <span style="color: #888888; font-size: 13px;">CATEGORIA</span><br>
+                          <span style="color: #333333; font-size: 15px; font-weight: 600;">${data.categoryName}</span>
+                        </td>
+                      </tr>` : ""}
+                      ${data.shirtSize ? `<tr>
+                        <td style="padding: 8px 0;">
+                          <span style="color: #888888; font-size: 13px;">TALLA DE FRANELA</span><br>
+                          <span style="color: #333333; font-size: 15px; font-weight: 600;">${data.shirtSize}</span>
+                        </td>
+                      </tr>` : ""}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              ${
+                data.activationUrl
+                  ? `<!-- Activacion de cuenta (opcional) -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #eff6ff; border-radius: 8px; border: 1px solid #93c5fd; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 20px;">
+                    <p style="margin: 0 0 8px 0; color: #1e3a8a; font-size: 14px; line-height: 1.5;">
+                      <strong>Tu cuenta ya esta lista.</strong> La creamos por ti para que veas tu inscripcion e historial en la app. Cuando quieras, crea tu contrasena para entrar con tu correo:
+                    </p>
+                    <a href="${data.activationUrl}" style="display: inline-block; background-color: #0f3460; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 14px; margin-top: 4px;">
+                      Crear mi contrasena y activar mi cuenta
+                    </a>
+                    <p style="margin: 12px 0 0 0; color: #64748b; font-size: 12px;">
+                      El enlace expira en 1 hora. Si ya tienes contrasena, ignora este mensaje. Tambien puedes activarla desde «¿Olvidaste tu contrasena?» en la app.
+                    </p>
+                  </td>
+                </tr>
+              </table>`
+                  : ""
+              }
+
+              <div style="text-align: center; margin-bottom: 24px;">
+                <a href="${eventUrl}" style="display: inline-block; background-color: #0f3460; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 14px;">
+                  Ver detalles del evento
+                </a>
+              </div>
+
+              <p style="margin: 0 0 8px 0; color: #666666; font-size: 13px; line-height: 1.6;">
+                El dia del evento llega con tiempo para recoger tu kit. Si tienes alguna duda, contactanos por WhatsApp.
+              </p>
+              <p style="margin: 0; color: #999999; font-size: 12px;">
+                Si no esperabas este mensaje, puedes ignorarlo.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #1a1a2e; padding: 24px 40px; text-align: center;">
+              <p style="margin: 0; color: rgba(255,255,255,0.6); font-size: 12px;">
+                ${FROM_NAME} · Este correo es parte de tu inscripcion
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export async function sendImportNotificationEmail(
+  data: ImportNotificationEmailData
+): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
+  try {
+    if (!data.email || !data.email.includes("@")) {
+      return { sent: false, skipped: true, error: "El atleta no tiene correo registrado" };
+    }
+    if (!process.env.RESEND_API_KEY) {
+      console.log(
+        `Email: RESEND_API_KEY no configurada — confirmación masiva de ${data.firstName} ${data.lastName} (${data.email}) no enviada`
+      );
+      return { sent: false, skipped: true, error: "RESEND_API_KEY no configurada" };
+    }
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    const { error } = await resend.emails.send({
+      from: `${FROM_NAME} <${FROM_EMAIL}>`,
+      to: [data.email],
+      subject: `Ya estas confirmado${data.bibNumber != null ? ` — Dorsal #${data.bibNumber}` : ""} — ${data.eventTitle}`,
+      html: generateImportNotificationHTML(data),
+    });
+    if (error) {
+      console.error(`Resend rechazó la confirmación masiva a ${data.email}:`, error);
+      return { sent: false, error: `${error.name || "error"}: ${error.message}`.slice(0, 200) };
+    }
+    console.log(`Email de confirmación masiva enviado a ${data.email} (dorsal ${data.bibNumber ?? "n/d"})`);
+    return { sent: true };
+  } catch (error) {
+    console.error("Error enviando email de confirmación masiva:", error);
+    return { sent: false, error: String(error).slice(0, 200) };
+  }
+}

@@ -8,12 +8,8 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { db, getDb } from "@/lib/db";
-import {
-  createUserToken,
-  normalizeCedula,
-  setSessionCookie,
-  verifyPassword,
-} from "@/lib/user-auth";
+import { createUserToken, setSessionCookie, verifyPassword } from "@/lib/user-auth";
+import { cedulaLookupVariants } from "@/lib/cedula";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
@@ -53,6 +49,7 @@ export async function POST(request: NextRequest) {
       nombre: string;
       passwordHash: string;
       emailVerified: boolean;
+      blocked: boolean;
     } | null = null;
 
     if (identificador.includes("@")) {
@@ -65,19 +62,26 @@ export async function POST(request: NextRequest) {
           nombre: true,
           passwordHash: true,
           emailVerified: true,
+          blocked: true,
         },
       });
     } else {
-      const cedula = normalizeCedula(identificador);
-      if (cedula.length >= 5) {
+      // Búsqueda TOLERANTE por variantes de formato: los atletas importados
+      // quedaron con la cédula PELADA ("89123456") mientras el usuario puede
+      // escribir "V-89123456", "V89123456", "8.912.345-6"… — cedulaLookupVariants
+      // genera todas las formas bajo las que la MISMA cédula está guardada
+      // (bare digits, V/E/P con y sin guion, formato puntuado venezolano).
+      const variants = cedulaLookupVariants(identificador);
+      if (variants.length > 0) {
         const byRunner = await db.user.findFirst({
-          where: { runner: { cedula } },
+          where: { runner: { cedula: { in: variants } } },
           select: {
             id: true,
             email: true,
             nombre: true,
             passwordHash: true,
             emailVerified: true,
+            blocked: true,
           },
         });
         user = byRunner;
@@ -86,9 +90,39 @@ export async function POST(request: NextRequest) {
 
     // Mensaje genérico: no revelar si el identificador existe o no
     if (!user || !verifyPassword(password, user.passwordHash)) {
+      // Cuenta IMPORTADA SIN CONTRASEÑA (creada por el organizador desde el
+      // importador Excel/CSV, passwordHash=""): ningún intento de contraseña
+      // puede validar — en vez del error confuso «contraseña incorrecta» se
+      // guía al atleta a crear su contraseña con el enlace de activación
+      // (botón del login → /api/auth/recuperar-contrasena con su correo o
+      // cédula; también llega en el correo de confirmación del evento).
+      if (user && user.passwordHash === "") {
+        return NextResponse.json(
+          {
+            error:
+              "Tu cuenta la creó el organizador al confirmar tu inscripción y aún no tiene contraseña. Pulsa «Enviar enlace para crear mi contraseña»: te llega al correo registrado y la activas en un minuto.",
+            needsActivation: true,
+          },
+          { status: 403 }
+        );
+      }
       return NextResponse.json(
         { error: "Correo/cédula o contraseña incorrectos" },
         { status: 401 }
+      );
+    }
+
+    // ── Cuenta RESTRINGIDA por el organizador ──
+    // Mensaje claro y profesional (sin datos internos): la verificación de
+    // contraseña ya pasó, así que solo el dueño real de la cuenta lo ve.
+    if (user.blocked) {
+      return NextResponse.json(
+        {
+          error:
+            "Tu cuenta está temporalmente restringida por el organizador y no puede iniciar sesión. Si crees que es un error, contáctanos por WhatsApp o con el equipo del evento para revisarlo y desbloquearla.",
+          blocked: true,
+        },
+        { status: 403 }
       );
     }
 

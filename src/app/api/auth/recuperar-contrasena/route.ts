@@ -1,13 +1,16 @@
 /**
  * POST /api/auth/recuperar-contrasena
  *
- * Paso 1 del flujo "¿Olvidaste tu contraseña?":
- * - Recibe { email }.
- * - Si el correo existe: genera un token (32 bytes base64url), guarda SOLO su
+ * Paso 1 del flujo "¿Olvidaste tu contraseña?" (y de la ACTIVACIÓN de
+ * cuentas importadas sin contraseña):
+ * - Recibe { email } — ACEPTA CORREO O CÉDULA: un atleta importado que solo
+ *   recuerda su documento puede pedir el enlace para crear su contraseña.
+ *   Con cédula se resuelve vía el Runner vinculado (usuario importado).
+ * - Si la cuenta existe: genera un token (32 bytes base64url), guarda SOLO su
  *   hash SHA-256 en PasswordResetToken (vigencia 1 h) y envía el enlace
  *   /restablecer-contrasena?token=… por correo con Resend.
  * - Solicitar uno nuevo invalida los tokens anteriores sin usar del usuario.
- * - RESPUESTA IDÉNTICA exista o no el correo (anti-enumeración).
+ * - RESPUESTA IDÉNTICA exista o no el correo/cédula (anti-enumeración).
  * - Sin RESEND_API_KEY: el mensaje público indica claramente que el envío de
  *   correos está en configuración y que un administrador puede asignar una
  *   clave temporal desde el panel de usuarios.
@@ -15,6 +18,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, getDb } from "@/lib/db";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { cedulaLookupVariants } from "@/lib/cedula";
 import {
   generateResetToken,
   hashResetToken,
@@ -51,18 +55,37 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
     }
 
-    const email = String(body.email || "").trim().toLowerCase();
-    if (!email || !EMAIL_RE.test(email)) {
+    const identificador = String(body.email || body.identificador || "")
+      .trim();
+    const esCorreo = identificador.includes("@");
+    if (
+      !identificador ||
+      (esCorreo && !EMAIL_RE.test(identificador))
+    ) {
       return NextResponse.json(
-        { error: "Escribe un correo electrónico válido" },
+        { error: "Escribe tu correo electrónico o tu número de cédula" },
         { status: 400 }
       );
     }
 
-    const user = await db.user.findUnique({
-      where: { email },
-      select: { id: true, email: true, nombre: true },
-    });
+    // Cuenta destino: por correo, o por cédula vía el Runner vinculado
+    let user: { id: string; email: string; nombre: string } | null = null;
+    if (esCorreo) {
+      user = await db.user.findUnique({
+        where: { email: identificador.toLowerCase() },
+        select: { id: true, email: true, nombre: true },
+      });
+    } else {
+      // Cédula: búsqueda TOLERANTE por variantes (importados guardados con
+      // dígitos pelados; el usuario puede escribir V-89123456 u otros formatos)
+      const variants = cedulaLookupVariants(identificador);
+      if (variants.length > 0) {
+        user = await db.user.findFirst({
+          where: { runner: { cedula: { in: variants } } },
+          select: { id: true, email: true, nombre: true },
+        });
+      }
+    }
 
     if (user) {
       // Invalida tokens anteriores sin usar del mismo usuario

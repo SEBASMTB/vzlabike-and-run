@@ -17,8 +17,11 @@ import {
   MailCheck,
   MailX,
   ShieldAlert,
+  ShieldCheck,
+  Ban,
   Info,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { VbrLoader } from "@/components/VbrLoader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -59,6 +62,8 @@ interface UserRow {
   role: string;
   createdAt: string;
   emailVerified: boolean;
+  blocked: boolean;
+  blockedReason?: string | null;
   runnerId: string | null;
   runner?: {
     cedula: string;
@@ -202,6 +207,9 @@ export default function UsuariosPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteResult, setDeleteResult] = useState("");
   const [deleteError, setDeleteError] = useState("");
+  // ── Bloqueo/restricción de cuentas (individual y por selección) ──
+  const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
+  const [bulkBlockWorking, setBulkBlockWorking] = useState(false);
 
   // Modal de contraseña
   const [dialogUser, setDialogUser] = useState<UserRow | null>(null);
@@ -244,6 +252,71 @@ export default function UsuariosPage() {
     const t = setTimeout(load, 250); // debounce del buscador
     return () => clearTimeout(t);
   }, [load]);
+
+  // ── Bloquear / desbloquear cuentas (individual o por selección) ──
+  // Una cuenta bloqueada no puede iniciar sesión ni registrarse: recibe un
+  // mensaje claro y profesional con el contacto del organizador. Sus
+  // sesiones activas mueren en el siguiente guard del servidor.
+  const setBloqueo = async (
+    targets: { ids: string[]; cedulas: string[]; label: string },
+    action: "bloquear" | "desbloquear"
+  ) => {
+    if (targets.ids.length === 0 && targets.cedulas.length === 0) return;
+    const verbo = action === "bloquear" ? "bloquear" : "desbloquear";
+    let reason = "";
+    if (action === "bloquear") {
+      const input = window.prompt(
+        `Motivo de la restricción (opcional) para ${targets.ids.length} cuenta(s):\n\nEl usuario verá: «Tu cuenta está temporalmente restringida por el organizador…»`,
+        ""
+      );
+      if (input === null) return; // cancelado
+      reason = input.trim();
+    }
+    setBulkBlockWorking(true);
+    try {
+      const res = await fetch("/api/admin/users/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          ids: targets.ids,
+          cedulas: targets.cedulas,
+          reason,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Error al actualizar las cuentas");
+      const verbos = data.ok === 1 ? "cuenta actualizada" : "cuentas actualizadas";
+      setMessage(
+        `${data.ok} ${verbos} (${verbo})${
+          data.protegidas ? ` — ${data.protegidas} admin protegida(s) sin cambios` : ""
+        }${data.fail ? ` — ${data.fail} fallaron` : ""} · ${targets.label}`
+      );
+      setSelectedUserIds(new Set());
+      load();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Error al actualizar las cuentas");
+    } finally {
+      setBulkBlockWorking(false);
+    }
+  };
+
+  const toggleUserSelect = (id: string) => {
+    setSelectedUserIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleUserSelectAll = () => {
+    const allSelected =
+      users.length > 0 && users.every((u) => selectedUserIds.has(u.id));
+    setSelectedUserIds(
+      allSelected ? new Set() : new Set(users.map((u) => u.id))
+    );
+  };
 
   // ── Descarga auxiliar (blob → archivo con Content-Disposition) ──
   const descargarBlob = (blob: Blob, nombre: string) => {
@@ -618,6 +691,55 @@ export default function UsuariosPage() {
         )}
       </div>
 
+      {/* Barra de bloqueo/desbloqueo por selección */}
+      {selectedUserIds.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2">
+          <span className="text-sm font-medium text-amber-800">
+            {selectedUserIds.size} seleccionada{selectedUserIds.size === 1 ? "" : "s"}
+          </span>
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkBlockWorking}
+              onClick={() =>
+                setBloqueo(
+                  { ids: Array.from(selectedUserIds), cedulas: [], label: "por selección" },
+                  "bloquear"
+                )
+              }
+              className="border-red-300 text-red-700 hover:bg-red-50"
+            >
+              {bulkBlockWorking ? <VbrLoader className="size-3.5 mr-1" /> : <Ban className="size-3.5 mr-1" />}
+              Bloquear seleccionadas
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkBlockWorking}
+              onClick={() =>
+                setBloqueo(
+                  { ids: Array.from(selectedUserIds), cedulas: [], label: "por selección" },
+                  "desbloquear"
+                )
+              }
+              className="border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            >
+              <ShieldCheck className="size-3.5 mr-1" />
+              Desbloquear seleccionadas
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={bulkBlockWorking}
+              onClick={() => setSelectedUserIds(new Set())}
+            >
+              Deseleccionar
+            </Button>
+          </div>
+        </div>
+      )}
+
       {message && (
         <p className="text-xs rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
           {message}
@@ -639,6 +761,15 @@ export default function UsuariosPage() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 border-b">
                   <tr className="text-left">
+                    <th className="px-3 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Seleccionar todas las cuentas de la página"
+                        checked={users.length > 0 && users.every((u) => selectedUserIds.has(u.id))}
+                        onChange={toggleUserSelectAll}
+                        className="size-4 accent-red-600"
+                      />
+                    </th>
                     <th className="px-4 py-3 font-medium">Usuario</th>
                     <th className="px-4 py-3 font-medium">Correo y estado</th>
                     <th className="px-4 py-3 font-medium">Documento</th>
@@ -653,7 +784,16 @@ export default function UsuariosPage() {
                   {users.map((u) => {
                     const edad = edadDesde(u.runner?.fechaNacimiento);
                     return (
-                    <tr key={u.id} className="border-b last:border-0 hover:bg-muted/30 align-top">
+                    <tr key={u.id} className={cn("border-b last:border-0 hover:bg-muted/30 align-top", u.blocked && "bg-red-50/60")}>
+                      <td className="px-3 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Seleccionar cuenta de ${u.email}`}
+                          checked={selectedUserIds.has(u.id)}
+                          onChange={() => toggleUserSelect(u.id)}
+                          className="size-4 accent-red-600"
+                        />
+                      </td>
                       <td className="px-4 py-3">
                         <span className="font-medium text-foreground">
                           {u.runner?.nombres || u.runner?.apellidos
@@ -663,6 +803,11 @@ export default function UsuariosPage() {
                         {u.role && u.role !== "user" && (
                           <Badge variant="secondary" className="ml-2 text-[10px] uppercase">
                             {u.role}
+                          </Badge>
+                        )}
+                        {u.blocked && (
+                          <Badge className="ml-1.5 text-[10px] bg-red-100 text-red-800 border border-red-300" variant="outline" title={u.blockedReason || "Cuenta restringida por el organizador"}>
+                            <Ban className="size-2.5 mr-1" /> Bloqueada
                           </Badge>
                         )}
                       </td>
@@ -726,6 +871,37 @@ export default function UsuariosPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={bulkBlockWorking || u.role === "admin"}
+                            onClick={() =>
+                              setBloqueo(
+                                {
+                                  ids: [u.id],
+                                  cedulas: u.runner?.cedula ? [u.runner.cedula] : [],
+                                  label: u.email,
+                                },
+                                u.blocked ? "desbloquear" : "bloquear"
+                              )
+                            }
+                            className={cn(
+                              "gap-1.5",
+                              u.blocked
+                                ? "border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                                : "border-red-200 text-red-600 hover:bg-red-50"
+                            )}
+                            title={
+                              u.role === "admin"
+                                ? "Las cuentas admin no se bloquean"
+                                : u.blocked
+                                  ? "Quitar la restricción de la cuenta"
+                                  : "Restringir: no podrá iniciar sesión ni registrarse"
+                            }
+                          >
+                            {u.blocked ? <ShieldCheck className="size-3.5" /> : <Ban className="size-3.5" />}
+                            {u.blocked ? "Desbloquear" : "Bloquear"}
+                          </Button>
                           <Button
                             size="sm"
                             variant="outline"

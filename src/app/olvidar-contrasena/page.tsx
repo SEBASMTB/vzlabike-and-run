@@ -55,7 +55,8 @@ function OlvidarContrasenaForm() {
             ¿Olvidaste tu contraseña?
           </h1>
           <p className="text-white/60 text-sm mt-2">
-            Escribe tu correo y te enviamos un enlace para crear una nueva
+            Escribe tu correo o tu cédula y te enviamos un enlace para crear
+            tu contraseña (también activa cuentas creadas por el organizador)
           </p>
         </div>
 
@@ -77,16 +78,17 @@ function OlvidarContrasenaForm() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="email" className="text-white/80 text-sm">
-                Correo electrónico
+                Correo o cédula
               </Label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-white/40" />
                 <Input
                   id="email"
-                  type="email"
+                  type="text"
                   required
-                  autoComplete="email"
-                  placeholder="tucorreo@ejemplo.com"
+                  autoComplete="username"
+                  inputMode="email"
+                  placeholder="tucorreo@ejemplo.com o V-12345678"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="pl-9 bg-black/40 border-white/15 text-white placeholder:text-white/30"

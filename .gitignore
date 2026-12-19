@@ -62,3 +62,6 @@ corredores_vbr.csv
 upload/
 *.bak
 scripts/shots/
+
+# Respaldos locales de BD (PII — nunca al repo)
+backups/

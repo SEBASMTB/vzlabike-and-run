@@ -316,6 +316,11 @@ CREATE TABLE IF NOT EXISTS "Registration" (
     "hasShirt" BOOLEAN NOT NULL DEFAULT 1,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "mtbProfile" TEXT NOT NULL DEFAULT '',
+    -- Estado del correo de confirmación masiva (importador/lotes de 50)
+    -- 'PENDIENTE' | 'ENVIADO' | 'ERROR' | 'SIN_CORREO'
+    "notificationStatus" TEXT NOT NULL DEFAULT 'PENDIENTE',
+    "notificationSentAt" DATETIME,
+    "notificationError" TEXT,
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
@@ -356,6 +361,10 @@ CREATE TABLE IF NOT EXISTS "User" (
     -- Verificación de correo: DEFAULT 1 = cuentas anteriores siguen entrando
     -- (el registro público crea con 0 y exige confirmar antes de iniciar sesión)
     "emailVerified" BOOLEAN NOT NULL DEFAULT 1,
+    -- Cuenta restringida por el organizador (login/registro rechazados con
+    -- mensaje claro). DEFAULT 0 = todas las cuentas existentes sin cambio.
+    "blocked" BOOLEAN NOT NULL DEFAULT 0,
+    "blockedReason" TEXT,
     "runnerId" TEXT,
     FOREIGN KEY ("runnerId") REFERENCES "Runner"("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
@@ -783,6 +792,12 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // (null = manual / flujo público). La reversión del lote borra SOLO las
     // filas con este id y libera sus dorsales.
     importBatchId: 'TEXT',
+    // Estado del correo de confirmación masiva (importador + lotes de 50):
+    // 'PENDIENTE' | 'ENVIADO' | 'ERROR' | 'SIN_CORREO'. Con DEFAULT para que
+    // ALTER TABLE pueda añadirla a bases de datos antiguas.
+    notificationStatus: "TEXT NOT NULL DEFAULT 'PENDIENTE'",
+    notificationSentAt: 'DATETIME',
+    notificationError: 'TEXT',
     updatedAt: 'DATETIME',
   },
   Runner: {
@@ -820,6 +835,10 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // ALTER TABLE en BDs existentes: DEFAULT 1 deja a los usuarios actuales
     // verificados (siguen entrando); el registro público crea con 0
     emailVerified: 'BOOLEAN NOT NULL DEFAULT 1',
+    // Restricción de cuenta (bloquear/desbloquear desde el panel Usuarios):
+    // DEFAULT 0 = cuentas existentes sin cambio de comportamiento.
+    blocked: 'BOOLEAN NOT NULL DEFAULT 0',
+    blockedReason: 'TEXT',
     runnerId: 'TEXT',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',

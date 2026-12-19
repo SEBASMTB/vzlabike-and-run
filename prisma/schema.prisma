@@ -76,6 +76,12 @@ model User {
   // con false y exige confirmar por correo antes de iniciar sesión.
   emailVerified Boolean  @default(true)
 
+  // --- Restricción de cuenta (panel Usuarios: bloquear/desbloquear) ---
+  // true = login/registro rechazados con mensaje claro al usuario.
+  // DEFAULT false = cuentas existentes sin cambio de comportamiento.
+  blocked       Boolean  @default(false)
+  blockedReason String?
+
   // --- Vinculación con el historial deportivo ---
   runnerId String? @unique
   runner   Runner? @relation(fields: [runnerId], references: [id], onDelete: SetNull)
@@ -481,6 +487,13 @@ model Registration {
   // filas con este id — jamás toca inscripciones manuales ni otros eventos.
   importBatchId String?
   importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  // --- Correo de confirmación masiva (importador + envío por lotes de 50) ---
+  // 'PENDIENTE' | 'ENVIADO' | 'ERROR' | 'SIN_CORREO'. El panel muestra el
+  // estado por fila para no enviar dos veces el mismo correo.
+  notificationStatus  String    @default("PENDIENTE")
+  notificationSentAt  DateTime?
+  notificationError   String?
 
   @@index([eventId])
   @@index([runnerId])

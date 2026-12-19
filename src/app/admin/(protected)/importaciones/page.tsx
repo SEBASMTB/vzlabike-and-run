@@ -20,8 +20,9 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { FileSpreadsheet, Download, UploadCloud, CheckCircle2, AlertTriangle, XCircle, RotateCcw, History, Info } from "lucide-react";
+import { FileSpreadsheet, Download, UploadCloud, CheckCircle2, AlertTriangle, XCircle, RotateCcw, History, Info, Mail } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
+import { sendNotificationBatch } from "@/lib/notificaciones-cliente";
 
 /**
  * Admin → Importaciones — migración masiva de inscritos (Excel/CSV) por
@@ -41,6 +42,15 @@ interface EventOption {
   id: string;
   title: string;
   slug: string;
+}
+
+interface PreviewPlan {
+  edad: number | null;
+  categoryId: string | null;
+  categoryName: string;
+  categoriaDetalle: string;
+  categoriaMode: "especial" | "edad" | "";
+  accountAction: "nueva" | "existente" | "sin-correo";
 }
 
 interface PreviewRow {
@@ -64,17 +74,29 @@ interface PreviewRow {
   };
   status: "ok" | "error" | "warning";
   message: string;
+  plan?: PreviewPlan;
 }
 
 interface PreviewResult {
-  event: { id: string; title: string; slug: string };
+  event: { id: string; title: string; slug: string; date?: string; ageCalcMode?: string };
   filename: string;
   totalRows: number;
   okCount: number;
   errorCount: number;
   warningCount: number;
+  cuentas: { nuevas: number; existentes: number; sinCorreo: number };
+  categoriasPorEdad: number;
+  siguienteDorsalLibre: number;
   rows: PreviewRow[];
   unmappedHeaders: string[];
+}
+
+interface ApplySummary {
+  inserted: number;
+  skipped: number;
+  accountsCreated: number;
+  accountsLinked: number;
+  bibWarnings: number;
 }
 
 interface BatchRow {
@@ -158,6 +180,16 @@ export default function ImportacionesPage() {
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [validating, setValidating] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [summary, setSummary] = useState<ApplySummary | null>(null);
+  // Opciones de la carga:
+  // - createUsers: crear la cuenta de usuario del atleta (Importado / Sin contraseña)
+  // - noAutoEmails: NO enviar correos al importar (default ON — se revisa
+  //   primero y se envían después por lotes de 50 desde Inscripciones)
+  // - bibStart: dorsal inicial del correlativo automático (vacío = siguiente libre)
+  const [createUsers, setCreateUsers] = useState(true);
+  const [noAutoEmails, setNoAutoEmails] = useState(true);
+  const [bibStart, setBibStart] = useState<string>("");
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [revertingId, setRevertingId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -166,13 +198,18 @@ export default function ImportacionesPage() {
     try {
       const res = await fetch("/api/events?fresh=1");
       const data = await res.json();
-      const list: EventOption[] = Array.isArray(data?.events)
-        ? data.events.map((e: Record<string, unknown>) => ({
-            id: String(e.id),
-            title: String(e.title),
-            slug: String(e.slug),
-          }))
-        : [];
+      // La API devuelve ARRAY PLANO (con o sin ?fresh=1): se acepta ambas
+      // formas {events:[…]} y […] para que el selector nunca quede vacío.
+      const raw: Array<Record<string, unknown>> = Array.isArray(data?.events)
+        ? data.events
+        : Array.isArray(data)
+          ? data
+          : [];
+      const list: EventOption[] = raw.map((e) => ({
+        id: String(e.id),
+        title: String(e.title),
+        slug: String(e.slug),
+      }));
       setEvents(list);
     } catch {
       toast.error("No se pudieron cargar los eventos");
@@ -216,6 +253,8 @@ export default function ImportacionesPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "No se pudo validar el archivo");
       setPreview(data);
+      setSummary(null);
+      setBibStart(String(data.siguienteDorsalLibre || ""));
       toast.success(
         `Validado: ${data.okCount} listas, ${data.errorCount} con error, ${data.warningCount} con avisos`
       );
@@ -227,39 +266,117 @@ export default function ImportacionesPage() {
   };
 
   const apply = async () => {
-    if (!eventId || !file) return;
+    if (!eventId || !file || !preview) return;
+    const importables = preview.rows.filter((r) => r.status !== "error");
+    if (importables.length === 0) return;
+    const cuentasTxt = createUsers
+      ? `Se crearán ${preview.cuentas.nuevas} cuentas de usuario sin contraseña (activación por correo).`
+      : "NO se crearán cuentas de usuario.";
+    const correosTxt = noAutoEmails
+      ? "NO se enviarán correos ahora: quedan «Pendiente» para enviarlos por lotes de 50 desde Inscripciones."
+      : "AL TERMINAR se enviarán los correos de confirmación automáticamente (pausa 1,2 s entre cada envío).";
     if (
       !window.confirm(
-        `¿Importar ${preview?.okCount ?? 0} inscripciones al evento seleccionado?\n\nPodrás revertir este lote completo desde el historial si algo sale mal.`
+        `¿Importar ${importables.length} inscripciones al evento seleccionado?
+
+Estado: CONFIRMADO (aprobado) desde el primer momento — suma a los cupos.
+Dorsal inicial: ${bibStart || "automático (siguiente libre)"} — el archivo lo respeta si trae la columna Dorsal.
+Categoría: automática por fecha de nacimiento (la columna del archivo solo manda si coincide con una categoría especial).
+${cuentasTxt}
+${correosTxt}
+
+Podrás revertir este lote completo desde el historial si algo sale mal.`
       )
     ) {
       return;
     }
     setApplying(true);
+    setSummary(null);
+    const CHUNK = 25;
+    const chunks: PreviewRow[][] = [];
+    for (let i = 0; i < importables.length; i += CHUNK) {
+      chunks.push(importables.slice(i, i + CHUNK));
+    }
+    setProgress({ done: 0, total: importables.length });
     try {
-      const form = new FormData();
-      form.append("eventId", eventId);
-      form.append("file", file);
-      const res = await fetch("/api/admin/importaciones/apply", {
-        method: "POST",
-        body: form,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Error al importar");
+      let batchId = "";
+      const acum: ApplySummary = {
+        inserted: 0,
+        skipped: 0,
+        accountsCreated: 0,
+        accountsLinked: 0,
+        bibWarnings: 0,
+      };
+      const insertedIds: string[] = [];
+      for (let ci = 0; ci < chunks.length; ci++) {
+        const res = await fetch("/api/admin/importaciones/apply", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eventId,
+            batchId,
+            filename: preview.filename,
+            totalRows: preview.totalRows,
+            options: {
+              createUsers,
+              bibStart: bibStart ? Number(bibStart) : null,
+            },
+            rows: chunks[ci].map((r) => ({
+              row: r.row,
+              ...r.data,
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || "Error al importar");
+        batchId = data.batchId || batchId;
+        acum.inserted += data.chunkInserted || 0;
+        acum.skipped += data.chunkSkipped || 0;
+        acum.accountsCreated += data.accountsCreated || 0;
+        acum.accountsLinked += data.accountsLinked || 0;
+        acum.bibWarnings += data.bibWarnings || 0;
+        if (Array.isArray(data.insertedIds)) insertedIds.push(...data.insertedIds);
+        setProgress({
+          done: Math.min((ci + 1) * CHUNK, importables.length),
+          total: importables.length,
+        });
+      }
+
+      // Envío automático OPCIONAL (casilla «No enviar correos» DESMARCADA):
+      // los correos salen igual con pausa de 1,2 s entre cada envío vía Resend.
+      if (!noAutoEmails && insertedIds.length > 0) {
+        setProgress({
+          done: 0,
+          total: insertedIds.length,
+        });
+        const mailResult = await sendNotificationBatch(insertedIds, {
+          onProgress: (p) => setProgress({ done: p.done, total: p.total }),
+        });
+        acum.bibWarnings += mailResult.failed; // conservado en el resumen
+      }
+
+      setSummary(acum);
       toast.success(
-        `Importación aplicada: ${data.inserted} inscripciones creadas${
-          data.bibWarnings > 0 ? ` (${data.bibWarnings} sin dorsal)` : ""
+        `Importación aplicada: ${acum.inserted} inscripciones CONFIRMADAS · ${acum.accountsCreated} cuentas nuevas sin contraseña${
+          acum.skipped ? ` · ${acum.skipped} omitidas` : ""
         }`,
-        { duration: 6000 }
+        { duration: 8000 }
       );
       setPreview(null);
       setFile(null);
+      setBibStart("");
       if (inputRef.current) inputRef.current.value = "";
       await loadBatches();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Error al importar");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Error al importar (el lote queda en el historial para revisar/revertir)"
+      );
+      await loadBatches();
     } finally {
       setApplying(false);
+      setProgress(null);
     }
   };
 
@@ -359,6 +476,54 @@ export default function ImportacionesPage() {
             </Button>
           </div>
 
+          {/* Opciones de la carga masiva */}
+          <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-3">
+            <p className="text-xs font-semibold text-gray-700 uppercase tracking-wide">
+              Opciones de la carga
+            </p>
+            <div className="grid sm:grid-cols-3 gap-3">
+              <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={createUsers}
+                  onChange={(e) => setCreateUsers(e.target.checked)}
+                  className="size-4 mt-0.5 accent-red-600"
+                />
+                <span>
+                  <strong>Crear cuentas de usuario</strong> sin contraseña
+                  (estado «Importado»: se activan por correo o «¿Olvidaste tu
+                  contraseña?»)
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={noAutoEmails}
+                  onChange={(e) => setNoAutoEmails(e.target.checked)}
+                  className="size-4 mt-0.5 accent-red-600"
+                />
+                <span>
+                  <strong>No enviar correos automáticamente al importar</strong>
+                  (recomendado: revisa primero y envía luego por lotes de 50)
+                </span>
+              </label>
+              <div className="space-y-1">
+                <Label className="text-xs">Dorsal inicial (correlativo)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={bibStart}
+                  onChange={(e) => setBibStart(e.target.value)}
+                  placeholder="Automático (siguiente libre)"
+                  className="h-9"
+                />
+                <p className="text-[10px] text-gray-400">
+                  Si el archivo trae columna Dorsal, se respeta esa.
+                </p>
+              </div>
+            </div>
+          </div>
+
           <div className="rounded-lg bg-blue-50 border border-blue-100 p-3 text-xs text-blue-900 flex gap-2">
             <Info className="size-4 shrink-0 mt-0.5" />
             <div className="space-y-1">
@@ -366,15 +531,17 @@ export default function ImportacionesPage() {
                 Los encabezados se reconocen automáticamente: Cédula,
                 Nombre, Apellido, Correo, Teléfono, Género, Fecha de
                 nacimiento, Modalidad, Dorsal, Categoría, Talla, Equipo,
-                Estado, Ciudad. Sin ceros a la izquierda: «V-0012345678» y
-                «12345678» son la misma cédula.
+                Estado, Ciudad. Sin ceros a la izquierda ni puntos:
+                «V-0012.345.678» y «12345678» son la misma cédula.
               </p>
               <p>
                 Se omiten (sin duplicar) las cédulas ya inscritas en el
-                evento. Los dorsales del archivo se respetan; los que no
-                tienen reciben el siguiente número libre. Los corredores
-                quedan SIN cuenta: si después crean una con su correo y
-                cédula, se vinculan solos sin afectar su inscripción.
+                evento y no se crean cuentas repetidas por correo. La
+                CATEGORÍA se calcula sola con la fecha de nacimiento dentro
+                de los rangos del evento (la columna Categoría del archivo
+                solo manda si coincide con una categoría especial: Élite,
+                Silla de Ruedas, Caminata…). Los inscritos quedan
+                CONFIRMADOS desde el primer momento (suman a los cupos).
               </p>
             </div>
           </div>
@@ -424,6 +591,9 @@ export default function ImportacionesPage() {
                     <th className="px-2 py-2 text-left">Cédula</th>
                     <th className="px-2 py-2 text-left">Nombre</th>
                     <th className="px-2 py-2 text-left">Modalidad</th>
+                    <th className="px-2 py-2 text-left">Edad</th>
+                    <th className="px-2 py-2 text-left">Categoría (auto)</th>
+                    <th className="px-2 py-2 text-left">Cuenta</th>
                     <th className="px-2 py-2 text-left">Dorsal</th>
                     <th className="px-2 py-2 text-left">Estado</th>
                   </tr>
@@ -439,6 +609,29 @@ export default function ImportacionesPage() {
                         {r.data.firstName} {r.data.lastName}
                       </td>
                       <td className="px-2 py-1.5">{r.data.distanceLabel || "—"}</td>
+                      <td className="px-2 py-1.5">{r.plan?.edad ?? "—"}</td>
+                      <td className="px-2 py-1.5">
+                        {r.plan?.categoryName ? (
+                          <span
+                            title={r.plan.categoriaDetalle}
+                            className={r.plan.categoriaMode === "especial" ? "text-purple-700 font-medium" : "text-gray-700"}
+                          >
+                            {r.plan.categoryName}
+                            {r.plan.categoriaMode === "especial" && " ✦"}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400" title={r.plan?.categoriaDetalle || ""}>—</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {r.plan?.accountAction === "nueva" ? (
+                          <span className="text-blue-700" title="Se crea sin contraseña; el atleta la activa por correo">Nueva sin clave</span>
+                        ) : r.plan?.accountAction === "existente" ? (
+                          <span className="text-gray-500" title="Ya tiene cuenta: no se duplica">Ya tiene</span>
+                        ) : (
+                          <span className="text-gray-400">Sin correo</span>
+                        )}
+                      </td>
                       <td className="px-2 py-1.5">
                         {r.data.bibNumber !== null ? r.data.bibNumber : <span className="text-gray-400">auto</span>}
                       </td>
@@ -461,20 +654,52 @@ export default function ImportacionesPage() {
               </table>
             </div>
 
+            {progress && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
+                <div className="flex items-center gap-2 text-sm text-blue-900">
+                  <VbrLoader className="size-4" />
+                  {progress.done < (preview.totalRows || 0) || !applying
+                    ? `Procesando ${progress.done}/${progress.total}…`
+                    : `Procesando ${progress.done}/${progress.total}…`}
+                </div>
+                <div className="mt-2 h-2 rounded-full bg-blue-100 overflow-hidden">
+                  <div
+                    className="h-full bg-blue-600 transition-all"
+                    style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {summary && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 flex flex-wrap gap-x-6 gap-y-1">
+                <span><strong>{summary.inserted}</strong> inscripciones confirmadas</span>
+                <span><strong>{summary.accountsCreated}</strong> cuentas nuevas sin contraseña</span>
+                {summary.accountsLinked > 0 && <span><strong>{summary.accountsLinked}</strong> cuentas vinculadas</span>}
+                {summary.skipped > 0 && <span className="text-amber-700"><strong>{summary.skipped}</strong> omitidas</span>}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2">
-              <Button onClick={apply} disabled={applying || preview.okCount === 0} className="gradient-primary text-white">
+              <Button onClick={apply} disabled={applying || preview.okCount + preview.warningCount === 0} className="gradient-primary text-white">
                 {applying ? (
                   <>
                     <VbrLoader className="size-4 mr-2" />
-                    Importando… (puede tardar con lotes grandes)
+                    Importando… (por lotes de 25, no cierres la pestaña)
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="size-4 mr-2" />
-                    Confirmar e importar {preview.okCount} inscripciones
+                    Confirmar e importar {preview.okCount + preview.warningCount} inscripciones
                   </>
                 )}
               </Button>
+              {!noAutoEmails && !applying && (
+                <span className="text-xs text-amber-700 flex items-center gap-1">
+                  <Mail className="size-3.5" />
+                  Al confirmar se enviarán los correos automáticamente (pausa 1,2 s entre envíos)
+                </span>
+              )}
               <Button
                 variant="outline"
                 onClick={() => {

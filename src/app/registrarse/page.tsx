@@ -20,7 +20,7 @@ import {
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { UserPlus, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck, BadgeCheck, IdCard, Info } from "lucide-react";
+import { UserPlus, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck, BadgeCheck, IdCard, Info, KeyRound } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import {
   TurnstileWidget,
@@ -82,6 +82,12 @@ function RegistrarseForm() {
     nombres: string;
     apellidos: string;
   } | null>(null);
+  // ── Cuenta IMPORTADA sin contraseña (respuesta activationSent) ──
+  // El correo/cédula ya estaban pre-registrados por el organizador: NO se
+  // duplica la cuenta; se envió el enlace para crear la contraseña.
+  const [activationSent, setActivationSent] = useState(false);
+  const [activationEmail, setActivationEmail] = useState("");
+  const [activationOkMail, setActivationOkMail] = useState(true);
   const [resendMsg, setResendMsg] = useState("");
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -182,6 +188,14 @@ function RegistrarseForm() {
       // La cuenta se crea NO VERIFICADA: pantalla «revisa tu correo».
       // NO hay sesión hasta confirmar el enlace (login bloqueado hasta
       // entonces): el redirect al perfil ocurre tras iniciar sesión.
+      if (data?.activationSent) {
+        // Cuenta importada sin contraseña: se envió el enlace de activación
+        setActivationEmail(email.trim());
+        setActivationOkMail(Boolean(data?.activationSentMail));
+        setActivationSent(true);
+        setLoading(false);
+        return;
+      }
       if (data?.verificationRequired) {
         setRegisteredEmail(email.trim());
         setVerificationSent(Boolean(data?.verificationSent));
@@ -238,6 +252,70 @@ function RegistrarseForm() {
       setResendLoading(false);
     }
   };
+
+  // Pantalla «Cuenta pre-registrada: activa tu contraseña» — reemplaza al
+  // formulario cuando el correo/cédula ya estaba importado por el organizador.
+  if (activationSent) {
+    return (
+      <main className="flex-1 pt-24 pb-16 px-4">
+        <div className="max-w-md mx-auto">
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center justify-center size-14 rounded-2xl gradient-primary mb-4">
+              <KeyRound className="size-7 text-white" />
+            </div>
+            <h1 className="text-2xl md:text-3xl font-bold text-white">
+              Ya estás pre-registrado
+            </h1>
+            <p className="text-white/60 text-sm mt-2">
+              Te confirmamos tu inscripción — solo falta crear tu contraseña
+            </p>
+          </div>
+
+          <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6 md:p-8">
+            <p className="text-white/80 text-sm text-center">
+              No duplicamos tu registro: ya existe una cuenta asociada a{" "}
+              <strong className="text-white break-all">{activationEmail}</strong>{" "}
+              creada por el organizador al confirmar tu inscripción.
+            </p>
+            {activationOkMail ? (
+              <p className="text-white/60 text-sm mt-3 text-center">
+                Te enviamos un enlace para <strong className="text-white">crear tu
+                contraseña</strong> y activar la cuenta. Al entrar verás tu ficha
+                e inscripciones ya cargadas.
+              </p>
+            ) : (
+              <div className="mt-4 flex items-start gap-2 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 text-sm text-amber-300">
+                <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                <span>
+                  Ahora mismo no pudimos enviarte el enlace automáticamente.
+                  Usa <strong>«¿Olvidaste tu contraseña?»</strong> en la pantalla
+                  de inicio de sesión con tu correo o cédula para recibirlo de
+                  nuevo (expira en 1 hora).
+                </span>
+              </div>
+            )}
+
+            <div className="mt-4 flex items-start gap-2 bg-white/5 border border-white/10 rounded-lg p-3 text-xs text-white/60">
+              <Info className="size-4 shrink-0 mt-0.5" />
+              <span>
+                ¿No te llega nada? Revisa la carpeta de <strong>spam</strong> o
+                promociones: los correos a veces caen ahí.
+              </span>
+            </div>
+
+            <div className="mt-6 text-center text-sm space-y-2">
+              <Link
+                href="/iniciar-sesion"
+                className="inline-flex items-center justify-center w-full h-10 rounded-lg gradient-primary text-white font-semibold"
+              >
+                Ir a iniciar sesión
+              </Link>
+            </div>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   // Pantalla «Confirma tu correo» — reemplaza al formulario tras crear la
   // cuenta. Requiere Reenviar enlace (con espera) y aviso de spam.

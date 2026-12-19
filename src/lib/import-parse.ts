@@ -254,6 +254,12 @@ export function parseBibImport(raw: string): number | null {
   return n;
 }
 
+/** Correo en minúsculas, sin espacios — la clave anti-duplicado de cuentas. */
+export function normalizeEmailImport(raw: string): string {
+  const v = String(raw ?? "").trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? v : "";
+}
+
 // ── Parseo completo de filas con mapeo de encabezados ───────────────────────
 
 function rowFromMappedCells(cells: string[], map: (string | null)[]): ParsedRow {
@@ -283,7 +289,7 @@ function rowFromMappedCells(cells: string[], map: (string | null)[]): ParsedRow 
     lastName,
     idNumber: cedula.value,
     documentType: cedula.documentType,
-    email: get("email"),
+    email: normalizeEmailImport(get("email")),
     phone: get("phone"),
     gender: normalizeGender(get("gender")),
     dateOfBirth: parseFechaNacimiento(get("dateOfBirth")),
@@ -319,6 +325,9 @@ export async function parseAndValidateFile(opts: {
   existingDedupKeys: Set<string>; // cédulas ya inscritas EN ESTE evento
   takenBibs: Set<number>; // dorsales ya asignados EN ESTE evento
   distanceLabels: string[]; // pestañas reales del evento (modalidades)
+  // Correos que YA existen (cuentas User o inscripciones del evento): solo
+  // informativo — la fila se importa igual pero NO se crea otra cuenta.
+  existingEmails?: Set<string>;
 }): Promise<FileParseOutcome> {
   const table = await readFileTable(opts.filename, opts.mimeType, opts.buffer);
   if (table.length < 2) {
@@ -349,6 +358,7 @@ export async function parseAndValidateFile(opts: {
   const results: RowResult[] = [];
   const fileKeys = new Set<string>(); // cédulas dentro del archivo
   const fileBibs = new Set<number>(); // dorsales dentro del archivo
+  const fileEmails = new Set<string>(); // correos dentro del archivo
   let dataRow = 0;
 
   for (let i = headerIndex + 1; i < table.length; i++) {
@@ -393,6 +403,18 @@ export async function parseAndValidateFile(opts: {
       status = "error";
     }
 
+    // Correos: avisos (NO bloquean la fila — la inscripción siempre entra;
+    // lo que NO se duplica es la CUENTA de usuario)
+    if (data.email) {
+      if (fileEmails.has(data.email)) {
+        messages.push("Correo repetido dentro del archivo (solo la primera crea cuenta)");
+        status = status === "error" ? "error" : "warning";
+      } else if (opts.existingEmails?.has(data.email)) {
+        messages.push("Correo con cuenta existente (se vincula, no se duplica)");
+        status = status === "error" ? "error" : "warning";
+      }
+    }
+
     // Dorsal escrito en el archivo: validar colisiones
     if (data.bibNumber !== null) {
       if (fileBibs.has(data.bibNumber)) {
@@ -435,6 +457,7 @@ export async function parseAndValidateFile(opts: {
 
     if (data.idNumber) fileKeys.add(dedupKey);
     if (data.bibNumber !== null) fileBibs.add(data.bibNumber);
+    if (data.email) fileEmails.add(data.email);
 
     results.push({
       row: dataRow,

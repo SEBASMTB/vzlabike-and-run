@@ -166,15 +166,16 @@ export async function getSessionUser(
       role: true,
       runnerId: true,
       emailVerified: true,
+      blocked: true,
     },
   });
-  // ── Guard de verificación de correo (defensa en profundidad) ──
-  // Una cuenta SIN confirmar NO tiene sesión en NINGÚN endpoint: aunque un
-  // cookie llegara a existir (p. ej. token viejo), perfil/inscripción/APIs
-  // la tratan como sin sesión. El login ya la bloquea; esto cierra el resto
-  // de las puertas. Las cuentas anteriores a la verificación quedan con
-  // DEFAULT true y no se ven afectadas.
-  if (!user || !user.emailVerified) return null;
+  // ── Guard de verificación de correo + restricción (defensa en profundidad) ──
+  // Una cuenta SIN confirmar o RESTRINGIDA (blocked=true por el organizador)
+  // NO tiene sesión en NINGÚN endpoint: aunque un cookie llegara a existir
+  // (p. ej. token viejo), perfil/inscripción/APIs la tratan como sin sesión.
+  // El login ya las bloquea; esto cierra el resto de las puertas. Las cuentas
+  // anteriores a la verificación quedan con DEFAULT true y no se ven afectadas.
+  if (!user || !user.emailVerified || user.blocked) return null;
   return user;
 }
 
@@ -198,11 +199,12 @@ export async function getSessionUserFromServer(): Promise<SessionUser | null> {
         role: true,
         runnerId: true,
         emailVerified: true,
+        blocked: true,
       },
     });
-    // Guard de verificación de correo (mismo criterio que getSessionUser):
-    // cuenta sin confirmar = sin sesión en Server Components.
-    if (!user || !user.emailVerified) return null;
+    // Guard de verificación de correo + restricción (mismo criterio que
+    // getSessionUser): cuenta sin confirmar o bloqueada = sin sesión.
+    if (!user || !user.emailVerified || user.blocked) return null;
     return user;
   } catch {
     return null;

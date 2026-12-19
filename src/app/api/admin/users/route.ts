@@ -7,10 +7,11 @@ import { requireAuth } from "@/lib/auth";
  *
  * GET → RÉCORD COMPLETO de las cuentas de la comunidad (User) para el panel
  *       "Usuarios": datos de la cuenta (correo, nombre visible, rol, fecha de
- *       registro, estado de verificación) + ficha del atleta vinculado
- *       (tipo y número de documento, nombre completo, fecha de nacimiento,
- *       género, contactos, domicilio, talla, equipo) + conteo de inscripciones.
- *       Nunca incluye passwordHash ni datos médicos.
+ *       registro, estado de verificación, estado de restricción blocked) +
+ *       ficha del atleta vinculado (tipo y número de documento, nombre
+ *       completo, fecha de nacimiento, género, contactos, domicilio, talla,
+ *       equipo) + conteo de inscripciones. Nunca incluye passwordHash ni
+ *       datos médicos.
  *       ?q= filtra por correo, nombre, cédula o documento del atleta
  *       (contiene, sin distinguir mayúsculas).
  */
@@ -51,6 +52,8 @@ export async function GET(request: NextRequest) {
           role: true,
           createdAt: true,
           emailVerified: true,
+          blocked: true,
+          blockedReason: true,
           runnerId: true,
           runner: {
             select: {

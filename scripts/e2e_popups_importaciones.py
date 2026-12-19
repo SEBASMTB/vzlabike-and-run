@@ -347,11 +347,19 @@ check("dorsal 42 ya usado en el archivo → error", r8.get("status") == "error" 
 r1msg = r1.get("data", {})
 check("modalidad «21K» casa con la pestaña real del evento", r1msg.get("distanceLabel") == "21K", str(r1msg.get("distanceLabel")))
 
-print("\n[5] APPLY del lote — inserta SOLO las 3 válidas, respeta dorsales")
-st, hd, body = req_multipart("POST", "/api/admin/importaciones/apply", [("eventId", EV_ID), ("file", CSV)], cookie=admin_cookie)
+print("\n[5] APPLY del lote (por trozos JSON) — inserta SOLO las 4 válidas, respeta dorsales")
+importables = [r for r in prev.get("rows", []) if r.get("status") != "error"]
+st, hd, body = req("POST", "/api/admin/importaciones/apply", {
+    "eventId": EV_ID,
+    "batchId": "",
+    "filename": "lote-e2e.csv",
+    "totalRows": prev.get("totalRows", 0),
+    "options": {"createUsers": False, "bibStart": None},
+    "rows": [{"row": r["row"], **r["data"]} for r in importables],
+}, cookie=admin_cookie)
 applied = json.loads(body)
 check("POST apply → 200", st == 200, str(st))
-check("inserted = 4", applied.get("inserted") == 4, str(applied.get("inserted")))
+check("inserted = 4", applied.get("chunkInserted") == 4, str(applied.get("chunkInserted")))
 check("bibWarnings = 0 (lote de categoría asignó correlativo)", applied.get("bibWarnings") == 0, str(applied.get("bibWarnings")))
 batch_id = applied.get("batchId", "")
 check("batchId devuelto (lote creado)", bool(batch_id))
@@ -446,9 +454,16 @@ check("0 filas siguen apuntando al lote (dorsales 200/201/42 del archivo libres)
 cur.execute("SELECT bibNumber FROM Registration WHERE id=?", (MANUAL_REG_ID,))
 check("la MANUAL conserva su dorsal 7", cur.fetchone()["bibNumber"] == 7)
 # Reimportar tras revertir: los dorsales quedaron libres (cédulas sin bloqueo)
-st, hd, body = req_multipart("POST", "/api/admin/importaciones/apply", [("eventId", EV_ID), ("file", CSV)], cookie=admin_cookie)
+st, hd, body = req("POST", "/api/admin/importaciones/apply", {
+    "eventId": EV_ID,
+    "batchId": "",
+    "filename": "lote-e2e.csv",
+    "totalRows": prev.get("totalRows", 0),
+    "options": {"createUsers": False, "bibStart": None},
+    "rows": [{"row": r["row"], **r["data"]} for r in importables],
+}, cookie=admin_cookie)
 applied2 = json.loads(body)
-check("RE-IMPORTAR tras revertir funciona (cédulas y dorsales liberados)", st == 200 and applied2.get("inserted") == 4, str(applied2.get("inserted")))
+check("RE-IMPORTAR tras revertir funciona (cédulas y dorsales liberados)", st == 200 and applied2.get("chunkInserted") == 4, str(applied2.get("chunkInserted")))
 batch2 = applied2.get("batchId", "")
 cur.execute("SELECT bibNumber FROM Registration WHERE idNumber='12345678' AND eventId=?", (EV_ID,))
 check("Juana recibe de nuevo el dorsal 42 del archivo", (cur.fetchone() or {"bibNumber": None})["bibNumber"] == 42)

@@ -105,6 +105,8 @@ export async function GET(request: NextRequest) {
         role: true,
         createdAt: true,
         emailVerified: true,
+        blocked: true,
+        blockedReason: true,
         runnerId: true,
         runner: {
           select: {
@@ -150,6 +152,7 @@ export async function GET(request: NextRequest) {
       equipo: u.runner?.team || "",
       fechaRegistro: formatDateTime(u.createdAt),
       estadoCuenta: u.emailVerified ? "Verificada" : "Pendiente de confirmación",
+      estadoRestriccion: u.blocked ? `Bloqueada${u.blockedReason ? `: ${u.blockedReason}` : ""}` : "Activa",
       rol: u.role === "admin" ? "Administrador" : "Usuario",
       fichaVinculada: u.runnerId ? "Sí" : "No",
       inscripciones: u.runner?._count?.registrations ?? 0,
@@ -174,6 +177,7 @@ export async function GET(request: NextRequest) {
         "Equipo",
         "Fecha de Registro",
         "Estado de Cuenta",
+        "Estado de Restricción",
         "Rol",
         "Ficha Vinculada",
         "Inscripciones",
@@ -202,6 +206,7 @@ export async function GET(request: NextRequest) {
             f.equipo,
             f.fechaRegistro,
             f.estadoCuenta,
+            f.estadoRestriccion,
             f.rol,
             f.fichaVinculada,
             f.inscripciones,
@@ -247,6 +252,7 @@ export async function GET(request: NextRequest) {
       { header: "Equipo", key: "equipo", width: 20 },
       { header: "Fecha de Registro", key: "fechaRegistro", width: 18 },
       { header: "Estado de Cuenta", key: "estadoCuenta", width: 22 },
+      { header: "Estado de Restricción", key: "estadoRestriccion", width: 24 },
       { header: "Rol", key: "rol", width: 14 },
       { header: "Ficha Vinculada", key: "fichaVinculada", width: 14 },
       { header: "Inscripciones", key: "inscripciones", width: 13 },
@@ -271,7 +277,7 @@ export async function GET(request: NextRequest) {
     ws.views = [{ state: "frozen", ySplit: 1 }];
     ws.autoFilter = {
       from: { row: 1, column: 1 },
-      to: { row: 1, column: 19 },
+      to: { row: 1, column: 20 },
     };
 
     const buffer = await wb.xlsx.writeBuffer();
