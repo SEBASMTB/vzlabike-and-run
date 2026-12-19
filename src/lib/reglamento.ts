@@ -130,6 +130,15 @@ export function reglamentoSections(
     ? `The chip must be placed CORRECTLY to record your time: VERTICALLY on the shoe instep, TIED WITH THE BRAIDS, NOT FOLDED and NOT PUNCTURED. A folded, punctured, horizontal chip or one placed on any other part of the body or shoe may NOT record the time: incorrect chip placement is the participant's sole responsibility and gives no right to claim times or results.`
     : `El chip debe colocarse CORRECTAMENTE para registrar el tiempo: en VERTICAL sobre el empeine del zapato, AMARRADO CON LAS TRENZAS, SIN DOBLAR y SIN PERFORAR. Un chip doblado, perforado, horizontal o colocado en otra parte del cuerpo o del zapato puede NO registrar el tiempo: la incorrecta colocación del chip es responsabilidad exclusiva del participante y no da derecho a reclamo de tiempos ni resultados.`;
 
+  // ── Cláusula de FRANELAS / KITS (integrada en el artículo de inscripciones):
+  // política oficial de tallas y entrega — la talla elegida en el formulario
+  // es referencial, no garantiza disponibilidad y NO admite cambios en la
+  // entrega de kits; la producción se estima por históricos y demanda
+  // proyectada; los retiros tardíos quedan sujetos al inventario restante.
+  const franelaClause = en
+    ? `The size of the event shirt (or of the jersey/maillot, when the event includes one) selected in the registration form is REFERENCE ONLY: it does NOT guarantee size availability and does NOT admit exchanges under any circumstance during kit pickup. Garment production is estimated on the basis of the event's history and projected demand; late pickups are subject to the remaining inventory at the distribution table.`
+    : `La selección de talla de la franela (o del maillot/jersey, cuando el evento lo incluya) realizada en el formulario de inscripción es REFERENCIAL: NO garantiza la disponibilidad de la talla y NO admite cambios bajo ninguna circunstancia durante la entrega de kits. La producción de prendas se estima con base en los históricos del evento y la demanda proyectada; los retiros tardíos quedan sujetos al inventario restante en mesa.`;
+
   return [
     {
       heading: articulo(1, "OBJETO Y ACEPTACIÓN DEL REGLAMENTO", en),
@@ -157,6 +166,7 @@ export function reglamentoSections(
         en
           ? `Registrations are made exclusively through the official platform channels, within the registration window published in the event sheet. Each registration is subject to the quota of the selected modality or distance; when the quota is exhausted, the modality closes. The participant is responsible for the accuracy and truthfulness of their data (full name, ID card or passport, date of birth and emergency contact), which is the basis of the assigned category and bib number. A registration is confirmed only when its associated payment has been verified and approved by the Organization; the enabled payment methods are those the organizer defines for each event.`
           : `Las inscripciones se realizan exclusivamente por los canales oficiales de la plataforma, dentro de la ventana de inscripciones publicada en la ficha técnica del evento. Cada inscripción está sujeta al cupo de la modalidad o distancia seleccionada; agotado el cupo, la modalidad se cierra. El participante responde por la exactitud y veracidad de sus datos (nombre completo, cédula o pasaporte, fecha de nacimiento y contacto de emergencia), que son la base de la categoría y del dorsal asignado. Una inscripción queda confirmada únicamente cuando el pago asociado ha sido verificado y aprobado por la Organización; los métodos de pago habilitados son los que el organizador define para cada evento.`,
+        franelaClause,
       ],
     },
     {
@@ -300,6 +310,13 @@ export function generateReglamentoDocument(
     event.organizer ||
     "Venezuela Bike and Run"
   ).toUpperCase();
+  // Entidad/aliado: cuando el organizador configurado NO es Venezuela Bike
+  // and Run (ej. Active Evolution), el documento declara la alianza de forma
+  // explícita; si no hay organizador propio, la entidad es VBR.
+  const orgLine =
+    org && org !== "VENEZUELA BIKE AND RUN"
+      ? `${en ? "Organizer" : "Organizador"}: ${org} · ${en ? "In partnership with" : "En alianza con"} Venezuela Bike and Run`
+      : `${en ? "Organizer" : "Organizador"}: ${org}`;
   const lugar = event.location
     ? `\n${en ? "Location" : "Lugar"}: ${event.location}`
     : "";
@@ -308,11 +325,11 @@ export function generateReglamentoDocument(
     ? `GENERAL COMPETITION REGULATIONS — ${disciplina === "CICLISMO" ? "CYCLING" : "RUNNING"}
 Event: ${title}
 Date: ${date}${lugar}
-Organizer: ${org}`
+${orgLine}`
     : `REGLAMENTO GENERAL DE COMPETENCIA — ${disciplina}
 Evento: ${title}
 Fecha: ${date}${lugar}
-Organizador: ${org}`;
+${orgLine}`;
 
   const body = reglamentoSections(disciplina, lang)
     .map(
@@ -325,6 +342,18 @@ Organizador: ${org}`;
   // el PDF de descarga directa); entre el encabezado y los artículos.
   const fichaBlock = fichaText?.trim() ? `\n\n${fichaText.trim()}` : "";
 
+  // Fecha de VIGENCIA del documento (hora de Venezuela): identifica la
+  // versión del reglamento aceptado por cada inscripción (auditoría).
+  const vigencia = new Intl.DateTimeFormat(en ? "en-US" : "es-VE", {
+    timeZone: "America/Caracas",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date());
+
   return en
     ? `${header}
 ${body}
@@ -333,7 +362,7 @@ Document automatically generated by Venezuela Bike and Run according to the even
     : `${header}${fichaBlock}
 ${body}
 
-Documento generado automáticamente por Venezuela Bike and Run según la disciplina del evento (${disciplina}). El organizador puede añadir cláusulas propias; estas NO reemplazan ni reducen las presentes.`;
+Documento generado automáticamente por Venezuela Bike and Run según la disciplina del evento (${disciplina}). El organizador puede añadir cláusulas propias; estas NO reemplazan ni reducen las presentes. Fecha de vigencia: ${vigencia} (hora de Venezuela).`;
 }
 
 /** URL absoluta del PDF del reglamento para DESCARGA DIRECTA (correos/portal).

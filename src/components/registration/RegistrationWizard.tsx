@@ -79,7 +79,7 @@ import {
   DISCAPACIDAD_LABEL,
   poolForRunner,
 } from "@/lib/discapacidad";
-import { User, MapPin, Users, Shirt, CreditCard, ChevronLeft, ChevronRight, Check, AlertCircle, DollarSign, Info, ArrowLeft, Pencil, Lock, Smartphone, Wallet, Banknote, Hash, Building2, ShieldCheck, Route, Heart, PartyPopper, Accessibility, Calendar, Trophy, Phone, Mail, Printer, UserCheck, KeyRound, Landmark, Coins, type LucideIcon } from "lucide-react";
+import { User, MapPin, Users, Shirt, CreditCard, ChevronLeft, ChevronRight, Check, AlertCircle, DollarSign, Info, ArrowLeft, Pencil, Lock, Smartphone, Wallet, Banknote, Hash, Building2, ShieldCheck, Route, Heart, PartyPopper, Accessibility, Calendar, Trophy, Phone, Mail, Printer, UserCheck, KeyRound, Landmark, Coins, BookOpen, type LucideIcon } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import {
   TurnstileWidget,
@@ -638,7 +638,11 @@ export function RegistrationWizard({
   const [captchaToken, setCaptchaToken] = useState("");
   const captchaRef = useRef<TurnstileWidgetHandle | null>(null);
   const [waiverAccepted, setWaiverAccepted] = useState<boolean>(false);
-  const [errors, setErrors] = useState<Partial<Record<keyof RegFormData | "waiverAccepted", string>>>({});
+  // Aceptación del REGLAMENTO GENERAL DE COMPETENCIA del evento (check
+  // obligatorio del Paso 3, junto a la Liberación). El servidor exige esta
+  // aceptación y guarda versión+snapshot del reglamento por inscripción.
+  const [reglamentoAccepted, setReglamentoAccepted] = useState<boolean>(false);
+  const [errors, setErrors] = useState<Partial<Record<keyof RegFormData | "waiverAccepted" | "reglamentoAccepted", string>>>({});
   const [successData, setSuccessData] = useState<ReceiptData | null>(null);
 
   // Datos guardados del atleta (tabla Runner): se cargan al escribir la cédula
@@ -1481,7 +1485,7 @@ export function RegistrationWizard({
   // ─── Validation ────────────────────────────────────────────
 
   const validateStep = (step: number): boolean => {
-    const newErrors: Partial<Record<keyof RegFormData | "waiverAccepted", string>> = {};
+    const newErrors: Partial<Record<keyof RegFormData | "waiverAccepted" | "reglamentoAccepted", string>> = {};
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const digitsOnly = (s: string) => s.replace(/\D/g, "");
 
@@ -1601,6 +1605,8 @@ export function RegistrationWizard({
       )
         newErrors.paymentProof = "Sube el comprobante de pago";
       if (!waiverAccepted) newErrors.waiverAccepted = "Debes aceptar la responsabilidad";
+      if (!reglamentoAccepted)
+        newErrors.reglamentoAccepted = "Debes aceptar el Reglamento General de Competencia";
     }
 
     setErrors(newErrors);
@@ -1773,6 +1779,7 @@ export function RegistrationWizard({
             paymentBank: formData.paymentBank.trim(),
             paymentProof: formData.paymentProof || "",
             waiverAccepted,
+            reglamentoAccepted,
             captchaToken,
           }
         : {
@@ -1811,6 +1818,7 @@ export function RegistrationWizard({
             paymentBank: formData.paymentBank.trim(),
             paymentProof: formData.paymentProof || "",
             waiverAccepted,
+            reglamentoAccepted,
             captchaToken,
             totalAmount: totalUSD,
             bcvRate: bcvRate ?? undefined,
@@ -2458,6 +2466,8 @@ export function RegistrationWizard({
                         visibleAccounts,
                         waiverAccepted,
                         setWaiverAccepted,
+                        reglamentoAccepted,
+                        setReglamentoAccepted,
                         setErrors,
                         duplaMode,
                         perPersonBase,
@@ -2655,7 +2665,7 @@ interface Step1Props {
   /** Diagnóstico COMPLETO de la fecha (sanity + bloqueo por edad de
    *  competencia bajo la regla del evento) — manda sobre birthDateIssue */
   fechaNacimientoIssue: string | null;
-  errors: Partial<Record<keyof RegFormData | "waiverAccepted", string>>;
+  errors: Partial<Record<keyof RegFormData | "waiverAccepted" | "reglamentoAccepted", string>>;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   handleCedulaChange: (value: string) => void;
   /** Evento: pestañas de distancia (MODALIDAD/DISTANCIA se eligen PRIMERO) */
@@ -3595,7 +3605,7 @@ function renderStep1({
 
 interface Step2Props {
   formData: RegFormData;
-  errors: Partial<Record<keyof RegFormData | "waiverAccepted", string>>;
+  errors: Partial<Record<keyof RegFormData | "waiverAccepted" | "reglamentoAccepted", string>>;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   selectedCategory: RegCategory | null;
   /** Pool vigente de categorías de la pestaña (en dupla: SOLO categorías de dupla) */
@@ -4016,6 +4026,12 @@ function renderStep2({
           </div>
           <FieldError message={errors.shirtSize} />
 
+          {/* ── AVISO DE POLÍTICA DE TALLAS (visible siempre bajo el selector):
+              texto exacto solicitado por la organización — la talla es
+              REFERENCIAL, no garantiza disponibilidad y NO admite cambios en
+              la entrega de kits; aplica a franela y maillot/jersey por igual. */}
+          <AvisoPoliticaTallas esMaillot={garmentIsMaillot} />
+
           {/* ── DUPLA: la misma prenda para el integrante 2 (cobro propio) ── */}
           {duplaMode && (
             <div
@@ -4050,6 +4066,45 @@ function renderStep2({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Aviso de política de tallas y entrega de kits (texto EXACTO de la
+ * organización, verbatim). Nota visible bajo el selector de talla del
+ * formulario de inscripción: la talla es referencial, no garantiza
+ * disponibilidad ni admite cambios durante la entrega de kits.
+ */
+export const AVISO_POLITICA_TALLAS =
+  "La selección de talla en el formulario es referencial y no garantiza disponibilidad ni admite cambios bajo ninguna circunstancia durante la entrega de kits. La producción se estima con base en históricos y demanda proyectada; los retiros tardíos quedan sujetos al inventario restante en mesa.";
+
+function AvisoPoliticaTallas({ esMaillot }: { esMaillot?: boolean }) {
+  return (
+    <div
+      role="note"
+      aria-label="Política de tallas y entrega de kits"
+      className={`mt-3 flex items-start gap-2 rounded-lg border p-3 ${
+        esMaillot
+          ? "border-indigo-200 bg-indigo-50/70"
+          : "border-amber-300 bg-amber-50"
+      }`}
+    >
+      <Info
+        className={`mt-0.5 size-4 shrink-0 ${
+          esMaillot ? "text-indigo-600" : "text-amber-600"
+        }`}
+      />
+      <p
+        className={`text-xs leading-relaxed ${
+          esMaillot ? "text-indigo-900" : "text-amber-900"
+        }`}
+      >
+        <span className="font-bold">
+          {esMaillot ? "Política de tallas del maillot/jersey: " : "Política de tallas de la franela: "}
+        </span>
+        {AVISO_POLITICA_TALLAS}
+      </p>
     </div>
   );
 }
@@ -4188,10 +4243,10 @@ function JerseyGuideDialog() {
 
 interface Step3Props {
   formData: RegFormData;
-  errors: Partial<Record<keyof RegFormData | "waiverAccepted", string>>;
+  errors: Partial<Record<keyof RegFormData | "waiverAccepted" | "reglamentoAccepted", string>>;
   /** Limpia/actualiza errores (al marcar la casilla el banner rojo desaparece) */
   setErrors: React.Dispatch<
-    React.SetStateAction<Partial<Record<keyof RegFormData | "waiverAccepted", string>>>
+    React.SetStateAction<Partial<Record<keyof RegFormData | "waiverAccepted" | "reglamentoAccepted", string>>>
   >;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   event: RegEvent;
@@ -4208,6 +4263,9 @@ interface Step3Props {
   visibleAccounts: PaymentAccount[];
   waiverAccepted: boolean;
   setWaiverAccepted: (v: boolean) => void;
+  /** Aceptación OBLIGATORIA del Reglamento General de Competencia del evento */
+  reglamentoAccepted: boolean;
+  setReglamentoAccepted: (v: boolean) => void;
   /** Modalidad dupla: cobro por persona, pago único para el par */
   duplaMode: boolean;
   /** Precio por persona (categoría/distancia) para el desglose */
@@ -4436,6 +4494,8 @@ function renderStep3({
   visibleAccounts,
   waiverAccepted,
   setWaiverAccepted,
+  reglamentoAccepted,
+  setReglamentoAccepted,
   duplaMode,
   perPersonBase,
 }: Step3Props) {
@@ -4855,6 +4915,83 @@ function renderStep3({
               <p className="mt-0.5 text-red-600 dark:text-red-300">
                 La Liberación de Responsabilidad es obligatoria para
                 inscribirte. Márcala arriba para continuar.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── REGLAMENTO GENERAL DE COMPETENCIA — cláusula de aceptación
+          (check OBLIGATORIO vinculado al evento activo): el participante
+          declara haber leído y aceptado el reglamento generado para ESTE
+          evento (Artículos 1–12 + ficha técnica + cláusulas propias). La
+          inscripción guarda versión+snapshot del documento aceptado para
+          auditoría. Enlace al PDF oficial (mismo documento, mismo texto). */}
+      <div
+        id="reglamento-block"
+        className={`rounded-xl border-2 p-4 scroll-mt-28 transition-colors ${
+          errors.reglamentoAccepted
+            ? "border-red-500 bg-red-50 ring-4 ring-red-500/15 dark:bg-red-950/40"
+            : "border-gray-300 bg-gray-50/60 dark:border-gray-500/70 dark:bg-gray-900/40"
+        }`}
+      >
+        <div className="flex items-start gap-3 sm:gap-4">
+          <Checkbox
+            id="reglamento-accept"
+            checked={reglamentoAccepted}
+            onCheckedChange={(v) => {
+              setReglamentoAccepted(v === true);
+              if (v === true) {
+                setErrors((p) => ({ ...p, reglamentoAccepted: undefined }));
+              }
+            }}
+            aria-invalid={Boolean(errors.reglamentoAccepted) || undefined}
+            className="mt-0.5 size-6 shrink-0 rounded-md border-2 border-gray-500 bg-white shadow-sm focus-visible:ring-gray-500/40 data-[state=checked]:border-gray-700 data-[state=checked]:bg-gray-800 dark:bg-gray-900 [&_[data-slot=checkbox-indicator]>svg]:size-4 [&_[data-slot=checkbox-indicator]>svg]:stroke-[3]"
+          />
+          <div className="flex-1">
+            <Label
+              htmlFor="reglamento-accept"
+              className="flex cursor-pointer items-start gap-2 text-sm sm:text-base font-extrabold text-gray-900 leading-snug dark:text-gray-50"
+            >
+              <BookOpen className="mt-0.5 size-5 shrink-0 text-gray-700 dark:text-gray-300" />
+              <span>
+                Acepto el{" "}
+                <span className="underline decoration-gray-400 decoration-2 underline-offset-2">
+                  Reglamento General de Competencia
+                </span>{" "}
+                de este evento
+                <RequiredMark />
+              </span>
+            </Label>
+            <p className="mt-1.5 text-xs sm:text-sm text-gray-600 leading-relaxed dark:text-gray-300">
+              Declara que leíste el reglamento oficial de {event.title} — sus 12
+              artículos, la ficha técnica del evento y la cláusula de franelas
+              (la talla es referencial y no admite cambios en la entrega de
+              kits).{" "}
+              <a
+                href={`/api/events/${encodeURIComponent(event.slug)}/reglamento/pdf`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-red-600 underline underline-offset-2 hover:text-red-700 dark:text-red-400"
+              >
+                Ver el reglamento completo (PDF)
+              </a>
+            </p>
+          </div>
+        </div>
+        {errors.reglamentoAccepted && (
+          <div
+            className="mt-3 flex items-start gap-2.5 rounded-lg border-2 border-red-500 bg-white px-3 py-2.5 shadow-sm dark:bg-gray-900"
+            role="alert"
+          >
+            <AlertCircle className="mt-0.5 size-5 shrink-0 text-red-600" />
+            <div className="text-sm">
+              <p className="font-bold text-red-700 dark:text-red-400">
+                Falta aceptar el Reglamento General de Competencia
+              </p>
+              <p className="mt-0.5 text-red-600 dark:text-red-300">
+                La aceptación del reglamento es obligatoria para inscribirte.
+                Márcala arriba (puedes leerlo completo en el PDF enlazado).
               </p>
             </div>
           </div>

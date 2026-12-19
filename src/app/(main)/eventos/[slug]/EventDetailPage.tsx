@@ -63,6 +63,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { renderInfoGeneral } from "@/lib/info-general";
+import { ReglamentoEventoSection } from "@/components/ReglamentoEventoSection";
 import { parseCronograma } from "@/lib/cronograma";
 import { parseRouteMaps } from "@/lib/route-maps";
 import { parsePaymentMethodsEnabled } from "@/lib/payment-accounts";
@@ -1473,72 +1474,35 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                 } catch { return null; }
               })()}
 
-              {/* Rules — Reglamento SOLO cuando el organizador cargó contenido
-                  en la pestaña Reglamento del panel (texto y/o PDF subido).
-                  SIN reglamento fijo / hardcodeado: el cuerpo muestra
-                  exclusivamente el texto authored del organizador y la única
-                  descarga es el ARCHIVO SUBIDO (el reglamento automático por
-                  disciplina sigue vivo SOLO en el PDF del correo de
-                  aprobación — endpoint /reglamento/pdf — y en el panel).
-                  Pestaña vacía (sin texto ni PDF) → la sección desaparece
-                  por completo: sin títulos vacíos, sin marcos y sin espacios
-                  en blanco (móvil y escritorio). La Liberación de
-                  Responsabilidad NO se descarga aquí: llega por correo tras
-                  aprobar la inscripción. */}
-              {(() => {
-                const customRules = (event.rules || "").trim();
-                // Pestaña Reglamento del panel vacía (sin texto ni PDF) →
-                // la sección desaparece por completo.
-                if (!customRules && !event.rulesFile) return null;
-                const downloadBtn = (
-                  <a
-                    href={event.rulesFile}
-                    download={`reglamento-${event.slug}-completo.pdf`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium transition-colors"
-                  >
-                    <FileText className="size-4" />
-                    {t("detalle.reglamentoArchivo")}
-                    <ArrowRight className="size-4" />
-                  </a>
-                );
-                return (
-                  <motion.section
-                    id="reglamento"
-                    initial={{ opacity: 0, y: 10 }}
-                    whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
-                    transition={{ delay: 0.35 }}
-                  >
-                    <h2 className="text-xl font-bold text-foreground flex items-center gap-2 mb-4">
-                      <BookOpen className="size-5 text-red-500" />
-                      {t("detalle.reglasTitulo")}
-                    </h2>
-                    {customRules ? (
-                      <div className="bg-gradient-to-br from-white to-gray-50/80 rounded-2xl p-6 border border-gray-200/50">
-                        <div className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-line leading-relaxed">
-                          {txs("rules", customRules)}
-                        </div>
-                        {/* ÚNICA descarga de la sección: el archivo subido por
-                            el organizador (si hay). La Liberación de
-                            Responsabilidad NO se descarga aquí — se envía
-                            automáticamente por correo al aprobar la
-                            inscripción. */}
-                        {event.rulesFile && (
-                          <div className="mt-4 flex flex-wrap gap-3 pt-4 border-t border-gray-200/50">
-                            {downloadBtn}
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      /* Sin texto authored pero CON archivo subido: solo el
-                         botón de descarga — sin marco vacío ni espacios en
-                         blanco. */
-                      <div className="flex flex-wrap gap-3">{downloadBtn}</div>
-                    )}
-                  </motion.section>
-                );
-              })()}
+              {/* ── REGLAMENTO GENERAL DE COMPETENCIA (DINÁMICO POR EVENTO):
+                  TODO evento renderiza automáticamente su reglamento — la
+                  plantilla base (Artículos 1–12 por disciplina) con las
+                  VARIABLES AUTOMÁTICAS del evento (nombre, fecha, lugar,
+                  organizador/aliado, ficha técnica con distancias, cupos,
+                  cronograma y ventana, cláusula de franelas y vigencia) y
+                  las cláusulas propias del organizador DENTRO del documento
+                  (complementarias). Mismo documento que el PDF oficial y el
+                  que el wizard hace aceptar (snapshot por inscripción).
+                  Los datos propios de cada evento SIN perder los artículos
+                  base; degradación elegante si la API falla. ── */}
+              <ReglamentoEventoSection
+                slug={event.slug}
+                customRules={(event.rules || "").trim()}
+                rulesFile={event.rulesFile || null}
+                tituloSeccion={t("detalle.reglasTitulo")}
+                etiquetaPdfOficial={
+                  lang === "en" ? "Download official PDF" : "Descargar PDF oficial"
+                }
+                etiquetaArchivo={t("detalle.reglamentoArchivo")}
+                etiquetaLeerTodo={lang === "en" ? "Read full regulations" : "Leer reglamento completo"}
+                etiquetaContraer={lang === "en" ? "Collapse" : "Contraer"}
+                etiquetaVersion={lang === "en" ? "Regulation version" : "Versión del reglamento"}
+                etiquetaError={
+                  lang === "en"
+                    ? "The automatic document could not be loaded at this moment — the organizer's clauses are shown below."
+                    : "No se pudo cargar el documento automático en este momento — se muestran las cláusulas del organizador."
+                }
+              />
 
               {/* Sponsors — Carrusel de logos + texto (OCULTO en público:
                   la cartera de clientes no se expone; ver

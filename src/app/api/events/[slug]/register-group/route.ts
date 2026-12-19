@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
+import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
@@ -67,6 +68,9 @@ export async function POST(
       paymentMethod,
       paymentRef,
       waiverAccepted,
+      // Aceptación del Reglamento General de Competencia (obligatoria;
+      // snapshot de auditoría guardado en TODAS las fichas del grupo)
+      reglamentoAccepted,
       distanceId: groupDistanceId,
     } = body as {
       participants: GroupParticipant[];
@@ -77,6 +81,7 @@ export async function POST(
       paymentMethod: string;
       paymentRef: string;
       waiverAccepted: boolean;
+      reglamentoAccepted: boolean;
       // Distancia global del grupo (opcional; cada participante puede
       // sobrescribirla con su propio distanceId)
       distanceId?: string;
@@ -107,6 +112,13 @@ export async function POST(
     if (!waiverAccepted) {
       return NextResponse.json(
         { error: "Debes aceptar la liberación de responsabilidad" },
+        { status: 400 }
+      );
+    }
+
+    if (!reglamentoAccepted) {
+      return NextResponse.json(
+        { error: "Debes aceptar el Reglamento General de Competencia del evento" },
         { status: 400 }
       );
     }
@@ -392,6 +404,26 @@ export async function POST(
       bcvRate?: number;
     }> = [];
 
+    // SNAPSHOT DE AUDITORÍA del reglamento — UNA sola composición para todo
+    // el grupo (misma versión, mismo texto aceptado en todas las fichas).
+    // Nunca lanza: fallo → las fichas siguen con reglamentoVersion="".
+    let reglamentoSnapshotData: {
+      reglamentoVersion?: string;
+      reglamentoSnapshot?: string;
+    } = {};
+    try {
+      const { texto, version } = await composeReglamentoEvento({
+        id: event.id,
+        title: event.title,
+        date: event.date,
+        location: event.location,
+        organizer: event.organizer,
+        sportType: event.sportType,
+        rules: event.rules,
+      });
+      reglamentoSnapshotData = { reglamentoVersion: version, reglamentoSnapshot: texto };
+    } catch {}
+
     for (let i = 0; i < participants.length; i++) {
       const p = participants[i];
       // Referencia ÚNICA por inscripción: el índice único (eventId, paymentRef)
@@ -551,6 +583,7 @@ export async function POST(
           paymentMethod: paymentMethod || "",
           paymentRef: participantRef,
           waiverAccepted: waiverAccepted || false,
+          ...reglamentoSnapshotData,
           status: "pending",
           bibNumber,
           // Montos congelados server-side (tasa BCV de la divisa del evento/distancia)

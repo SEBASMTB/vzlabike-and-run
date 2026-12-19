@@ -466,6 +466,15 @@ model Registration {
   // --- Legal ---
   waiverAccepted Boolean @default(false) // Aceptación de responsabilidad
 
+  // --- Reglamento General de Competencia aceptado (AUDITORÍA) ---
+  // `reglamentoVersion`: huella sha256 (16 hex) del documento de reglamento
+  // generado para el evento en el instante de la inscripción (misma función
+  // que sirven la ficha pública y el PDF). `reglamentoSnapshot`: texto
+  // íntegro de esa versión — el participante aceptó EXACTAMENTE este
+  // documento, auditable aunque el organizador edite el evento después.
+  reglamentoVersion  String  @default("")
+  reglamentoSnapshot String?
+
   // --- Legacy fields (compatibilidad con formularios existentes) ---
   // `category` = nombre de la categoría en texto (columna NOT NULL en BD,
   // usada por todo el flujo legacy de inscripción y listados).

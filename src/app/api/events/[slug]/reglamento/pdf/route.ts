@@ -15,9 +15,8 @@
 
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
-import { generateReglamentoDocument } from "@/lib/reglamento";
+import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { buildDocumentPdf, type PdfHeaderImages } from "@/lib/pdf";
-import { loadEventFicha, buildEventFichaText } from "@/lib/event-ficha";
 import { loadVbrLogo, loadEventThumb } from "@/lib/pdf-images";
 import { siteOriginFromRequest } from "@/lib/site-url";
 
@@ -33,30 +32,21 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
     }
 
-    // Reglamento automático por disciplina + cláusulas propias del organizador
-    // + FICHA TÉCNICA DEL EVENTO (distancias, categorías, cronograma y ventana
-    // de inscripciones tomadas de la BD real — sin datos personales). Si la
-    // ficha falla por cualquier motivo, el PDF sigue generándose igual que
-    // siempre (degradación elegante, jamás un botón muerto en el correo).
-    let fichaText = "";
-    try {
-      fichaText = buildEventFichaText(await loadEventFicha(event.id));
-    } catch {}
-    const autoText = generateReglamentoDocument(
-      {
-        title: event.title,
-        date: event.date,
-        location: event.location,
-        organizer: event.organizer,
-        sportType: event.sportType,
-      },
-      "es", // el PDF descargable SIEMPRE en español (igual que el resto del papel)
-      fichaText || undefined
-    );
-    const customRules = (event.rules || "").trim();
-    const documentText = customRules
-      ? `${autoText}\n\n${"CLÁUSULAS PROPIAS DEL ORGANIZADOR (complementarias)"}\n${customRules}`
-      : autoText;
+    // Reglamento automático por disciplina + ficha técnica del evento real
+    // + cláusulas propias del organizador — TODO por el compositor único
+    // (reglamento-documento.ts), el mismo que usa la ficha pública y el
+    // snapshot de auditoría de las inscripciones: página, PDF y snapshot
+    // muestran SIEMPRE el mismo documento. Degradación elegante garantizada:
+    // si la ficha falla, el documento base se genera igual.
+    const { texto: documentText } = await composeReglamentoEvento({
+      id: event.id,
+      title: event.title,
+      date: event.date,
+      location: event.location,
+      organizer: event.organizer,
+      sportType: event.sportType,
+      rules: event.rules,
+    });
 
     // MEMBRETE: logo VBR + miniatura del evento (bannerImage/imageUrl). Si
     // cualquier imagen falla el PDF sigue generándose igual que siempre —

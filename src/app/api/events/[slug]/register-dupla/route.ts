@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
+import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import {
   calculateAge,
@@ -226,6 +227,9 @@ export async function POST(
       paymentBank,
       paymentProof,
       waiverAccepted,
+      // Aceptación del Reglamento General de Competencia (obligatoria;
+      // el servidor guarda el snapshot de auditoría en AMBAS inscripciones)
+      reglamentoAccepted,
       mtbProfile,
     } = body as {
       member: DuplaMember;
@@ -244,6 +248,7 @@ export async function POST(
       paymentBank?: string;
       paymentProof?: string;
       waiverAccepted: boolean;
+      reglamentoAccepted: boolean;
       mtbProfile?: string;
     };
 
@@ -281,6 +286,12 @@ export async function POST(
     if (!waiverAccepted) {
       return NextResponse.json(
         { error: "Debes aceptar la liberación de responsabilidad" },
+        { status: 400 }
+      );
+    }
+    if (!reglamentoAccepted) {
+      return NextResponse.json(
+        { error: "Debes aceptar el Reglamento General de Competencia del evento" },
         { status: 400 }
       );
     }
@@ -743,6 +754,26 @@ export async function POST(
     const docType1 = docTypeFor(member);
     const docType2 = docTypeFor(partner);
 
+    // SNAPSHOT DE AUDITORÍA del reglamento — UNA sola composición para las
+    // DOS inscripciones de la dupla (misma versión, mismo texto aceptado).
+    // Nunca lanza: fallo → ambas inscripciones siguen con reglamentoVersion="".
+    let reglamentoSnapshotData: {
+      reglamentoVersion?: string;
+      reglamentoSnapshot?: string;
+    } = {};
+    try {
+      const { texto, version } = await composeReglamentoEvento({
+        id: event.id,
+        title: event.title,
+        date: event.date,
+        location: event.location,
+        organizer: event.organizer,
+        sportType: event.sportType,
+        rules: event.rules,
+      });
+      reglamentoSnapshotData = { reglamentoVersion: version, reglamentoSnapshot: texto };
+    } catch {}
+
     let registrationA;
     let registrationB;
     try {
@@ -777,6 +808,7 @@ export async function POST(
             recipientName: nombre2,
             recipientCedula: cedula2,
             waiverAccepted: waiverAccepted || false,
+            ...reglamentoSnapshotData,
             status: "PENDING",
             bibNumber: null,
             categoryId,
@@ -813,6 +845,7 @@ export async function POST(
             recipientName: nombre1,
             recipientCedula: cedula1,
             waiverAccepted: waiverAccepted || false,
+            ...reglamentoSnapshotData,
             status: "PENDING",
             bibNumber: null,
             categoryId,

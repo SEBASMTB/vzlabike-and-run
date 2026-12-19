@@ -11,6 +11,7 @@ import {
 } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
+import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { computeTakenByDistance } from "@/lib/distances";
 import { isManualSoldOut, quotaWhere, QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
 import { sortCategoriesByLotPriority, modalityTokens } from "@/lib/bib-lots";
@@ -120,6 +121,10 @@ export async function POST(
       paymentBank,
       paymentProof,
       waiverAccepted,
+      // Aceptación del REGLAMENTO GENERAL DE COMPETENCIA del evento (check
+      // obligatorio del Paso 3). El servidor EXIGE la aceptación y guarda el
+      // snapshot de auditoría (versión + texto íntegro) en la inscripción.
+      reglamentoAccepted,
       mtbProfile,
       totalAmount,
       bcvRate,
@@ -183,6 +188,13 @@ export async function POST(
     if (!waiverAccepted) {
       return NextResponse.json(
         { error: "Debes aceptar la liberación de responsabilidad" },
+        { status: 400 }
+      );
+    }
+
+    if (!reglamentoAccepted) {
+      return NextResponse.json(
+        { error: "Debes aceptar el Reglamento General de Competencia del evento" },
         { status: 400 }
       );
     }
@@ -942,6 +954,27 @@ export async function POST(
         paymentProofUrl: paymentProof || null,
         registrationType: registrationType === "other" ? "other" : "self",
         waiverAccepted: waiverAccepted || false,
+        // SNAPSHOT DE AUDITORÍA del Reglamento General de Competencia:
+        // versión (sha256-16) + texto íntegro de la versión que el
+        // participante aceptó al inscribirse. El compositor es el MISMO que
+        // sirven la ficha pública y el PDF — nunca lanza: si algo falla, la
+        // inscripción sigue creándose con reglamentoVersion="".
+        ...(await (async () => {
+          try {
+            const { texto, version } = await composeReglamentoEvento({
+              id: event.id,
+              title: event.title,
+              date: event.date,
+              location: event.location,
+              organizer: event.organizer,
+              sportType: event.sportType,
+              rules: event.rules,
+            });
+            return { reglamentoVersion: version, reglamentoSnapshot: texto };
+          } catch {
+            return {};
+          }
+        })()),
         // Taxonomía única de estados: PENDING | APPROVED | REJECTED
         status: "PENDING",
         bibNumber: null,
