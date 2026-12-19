@@ -12,6 +12,7 @@ import {
   type CategoryOption,
 } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
 import {
   normalizePaymentRef,
   parsePaymentMethodsEnabled,
@@ -197,6 +198,14 @@ export async function POST(
 
     const { slug } = await params;
     const body = await request.json();
+
+    // ── Verificación humana OBLIGATORIA (Cloudflare Turnstile) ──
+    // Igual que el flujo individual: token del widget del Paso 3 validado
+    // contra siteverify (fail-closed) antes de tocar la BD.
+    const turnstile = await verifyTurnstile(request, body?.captchaToken);
+    if (!turnstile.ok) {
+      return turnstileErrorResponse(turnstile);
+    }
 
     const {
       member,

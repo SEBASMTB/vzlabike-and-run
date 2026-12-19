@@ -7,6 +7,12 @@ en produccion, solicita la recuperacion, espera el correo, usa el enlace para
 cambiar la contrasena, inicia sesion con la nueva y comprueba que el token
 usado ya no sirve.
 
+⚠️ DESDE TURNSTILE: el registro en produccion exige un captchaToken real de
+Cloudflare (verificacion humana obligatoria). Sin token el POST /registrarse
+devuelve 400 «Falta la verificación humana…» — comportamiento esperado del
+guard anti-bot. Este script ya no puede completar el registro por API sola;
+para el flujo positivo usar un navegador (el widget genera el token).
+
 Uso:
   python3 scripts/test-email-reset-prod.py [mail.tm|guerrilla] [--wait SEG]
 

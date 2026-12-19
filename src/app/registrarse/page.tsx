@@ -22,6 +22,11 @@ import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { UserPlus, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck, BadgeCheck, IdCard, Info } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
+import {
+  TurnstileWidget,
+  TURNSTILE_ENABLED_CLIENT,
+  type TurnstileWidgetHandle,
+} from "@/components/TurnstileWidget";
 
 function RegistrarseForm() {
   const router = useRouter();
@@ -61,6 +66,12 @@ function RegistrarseForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // ── Verificación humana OBLIGATORIA (Cloudflare Turnstile) ──
+  // El widget vive encima del botón «Crear mi cuenta»; el token (de un solo
+  // uso) viaja al servidor, que lo valida contra siteverify (fail-closed).
+  const [captchaToken, setCaptchaToken] = useState("");
+  const captchaRef = useRef<TurnstileWidgetHandle | null>(null);
+
   // ── Verificación de correo (tras Crear mi cuenta) ──
   // La cuenta se crea NO VERIFICADA y se envía el enlace «Confirmar mi
   // cuenta»: la pantalla muestra «revisa tu correo» + Reenviar enlace.
@@ -74,6 +85,10 @@ function RegistrarseForm() {
   const [resendMsg, setResendMsg] = useState("");
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  // Turnstile del reenvío: el token anterior se consume con cada envío, así
+  // que el widget se reinicia tras cada intento para generar uno fresco.
+  const [resendCaptchaToken, setResendCaptchaToken] = useState("");
+  const resendCaptchaRef = useRef<TurnstileWidgetHandle | null>(null);
 
   // Cuenta atrás del botón «Reenviar enlace» (60 s entre envíos)
   useEffect(() => {
@@ -132,6 +147,14 @@ function RegistrarseForm() {
       setError("Las contraseñas no coinciden");
       return;
     }
+    // Verificación humana obligatoria: sin token (expiró, falló o aún no se
+    // resolvió el reto) el envío no sale del navegador.
+    if (TURNSTILE_ENABLED_CLIENT && !captchaToken.trim()) {
+      setError(
+        "Completa la verificación humana («No soy un robot») para crear tu cuenta."
+      );
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/auth/registrarse", {
@@ -144,11 +167,15 @@ function RegistrarseForm() {
           cedula,
           email,
           password,
+          captchaToken,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data?.error || "No pudimos crear tu cuenta");
+        // El token pudo consumirse al validar (tokens de un solo uso): el
+        // widget se reinicia para que el próximo intento traiga uno fresco.
+        captchaRef.current?.reset();
         setLoading(false);
         return;
       }
@@ -173,13 +200,22 @@ function RegistrarseForm() {
   /** Reenviar el enlace «Confirmar mi cuenta» (60 s de espera entre envíos). */
   const handleResend = async () => {
     if (resendCooldown > 0 || resendLoading) return;
+    if (TURNSTILE_ENABLED_CLIENT && !resendCaptchaToken.trim()) {
+      setResendMsg(
+        "Completa la verificación humana («No soy un robot») y vuelve a pulsar Reenviar enlace."
+      );
+      return;
+    }
     setResendLoading(true);
     setResendMsg("");
     try {
       const res = await fetch("/api/auth/verificar-correo/reenviar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: registeredEmail }),
+        body: JSON.stringify({
+          email: registeredEmail,
+          captchaToken: resendCaptchaToken,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -196,6 +232,9 @@ function RegistrarseForm() {
     } catch {
       setResendMsg("Error de conexión. Intenta de nuevo.");
     } finally {
+      // Token consumido en cada intento (aceptado o rechazado): token fresco
+      // para la próxima espera de 60 s.
+      resendCaptchaRef.current?.reset();
       setResendLoading(false);
     }
   };
@@ -268,11 +307,19 @@ function RegistrarseForm() {
               </div>
             )}
 
+            {/* Verificación humana del reenvío (mismo estándar que el registro) */}
+            <TurnstileWidget
+              ref={resendCaptchaRef}
+              onToken={setResendCaptchaToken}
+              action="reenvio-verificacion"
+              className="mt-4"
+            />
+
             <Button
               type="button"
               onClick={handleResend}
               disabled={resendLoading || resendCooldown > 0}
-              className="w-full mt-6 bg-white/10 hover:bg-white/15 text-white border border-white/15 h-11"
+              className="w-full mt-2 bg-white/10 hover:bg-white/15 text-white border border-white/15 h-11"
             >
               {resendLoading ? (
                 <VbrLoader className="size-4" />
@@ -490,6 +537,14 @@ function RegistrarseForm() {
                 />
               </div>
             </div>
+
+            {/* Verificación humana OBLIGATORIA (Cloudflare Turnstile):
+                el servidor rechaza cualquier registro sin token válido */}
+            <TurnstileWidget
+              ref={captchaRef}
+              onToken={setCaptchaToken}
+              action="registrarse"
+            />
 
             <Button
               type="submit"

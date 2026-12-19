@@ -81,6 +81,11 @@ import {
 } from "@/lib/discapacidad";
 import { User, MapPin, Users, Shirt, CreditCard, ChevronLeft, ChevronRight, Check, AlertCircle, DollarSign, Info, ArrowLeft, Pencil, Lock, Smartphone, Wallet, Banknote, Hash, Building2, ShieldCheck, Route, Heart, PartyPopper, Accessibility, Calendar, Trophy, Phone, Mail, Printer, UserCheck, KeyRound, Landmark, Coins, type LucideIcon } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
+import {
+  TurnstileWidget,
+  TURNSTILE_ENABLED_CLIENT,
+  type TurnstileWidgetHandle,
+} from "@/components/TurnstileWidget";
 
 // ============================================================
 // Types
@@ -625,6 +630,13 @@ export function RegistrationWizard({
 }: RegistrationWizardProps) {
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  // ── Verificación humana OBLIGATORIA (Cloudflare Turnstile) ──
+  // El widget se muestra en el Paso 3 (junto a «Finalizar Inscripción»); el
+  // token viaja con el payload y el servidor lo valida con siteverify
+  // (fail-closed) en /register y /register-dupla. Token de UN solo uso: se
+  // reinicia tras cada rechazo del servidor para pedir uno fresco.
+  const [captchaToken, setCaptchaToken] = useState("");
+  const captchaRef = useRef<TurnstileWidgetHandle | null>(null);
   const [waiverAccepted, setWaiverAccepted] = useState<boolean>(false);
   const [errors, setErrors] = useState<Partial<Record<keyof RegFormData | "waiverAccepted", string>>>({});
   const [successData, setSuccessData] = useState<ReceiptData | null>(null);
@@ -1667,6 +1679,25 @@ export function RegistrationWizard({
       return;
     }
 
+    // Verificación humana obligatoria: sin token (expiró, falló o aún no se
+    // resolvió el reto) el envío no sale del navegador. Se lleva el foco al
+    // bloque del captcha para que nadie se pierda el paso.
+    if (TURNSTILE_ENABLED_CLIENT && !captchaToken.trim()) {
+      toast({
+        title: "Verificación humana pendiente",
+        description:
+          "Completa el captcha «No soy un robot» (justo encima de los botones) y vuelve a pulsar Finalizar Inscripción.",
+        variant: "destructive",
+      });
+      if (typeof document !== "undefined") {
+        const block = document.getElementById("turnstile-block");
+        if (block) {
+          block.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
+      return;
+    }
+
     setSubmitting(true);
     try {
       const dobDate = parseAnyDate(formData.fechaNacimiento);
@@ -1742,6 +1773,7 @@ export function RegistrationWizard({
             paymentBank: formData.paymentBank.trim(),
             paymentProof: formData.paymentProof || "",
             waiverAccepted,
+            captchaToken,
           }
         : {
             eventId: event.id,
@@ -1779,6 +1811,7 @@ export function RegistrationWizard({
             paymentBank: formData.paymentBank.trim(),
             paymentProof: formData.paymentProof || "",
             waiverAccepted,
+            captchaToken,
             totalAmount: totalUSD,
             bcvRate: bcvRate ?? undefined,
             totalBs: totalBs ?? undefined,
@@ -1799,6 +1832,9 @@ export function RegistrationWizard({
 
       const result = await res.json().catch(() => ({}));
       if (!res.ok) {
+        // El token pudo consumirse al validar (tokens de un solo uso): el
+        // widget se reinicia para que el próximo intento traiga uno fresco.
+        captchaRef.current?.reset();
         toast({
           title: "Error de inscripción",
           description:
@@ -2429,6 +2465,20 @@ export function RegistrationWizard({
                   </motion.div>
                 </AnimatePresence>
               </div>
+
+              {/* Verificación humana OBLIGATORIA (Cloudflare Turnstile) —
+                  visible solo en el Paso 3, encima de «Finalizar Inscripción».
+                  Tema claro para el fondo gris del wizard. */}
+              {currentStep === TOTAL_STEPS && (
+                <div id="turnstile-block" className="px-6 pt-2">
+                  <TurnstileWidget
+                    ref={captchaRef}
+                    onToken={setCaptchaToken}
+                    action="inscripcion-evento"
+                    theme="light"
+                  />
+                </div>
+              )}
 
               {/* Navigation */}
               <div className="flex flex-col-reverse gap-3 border-t border-gray-100 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">

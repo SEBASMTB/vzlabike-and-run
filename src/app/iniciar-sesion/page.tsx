@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, Suspense, useEffect } from "react";
+import { useState, Suspense, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,11 @@ import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { LogIn, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
+import {
+  TurnstileWidget,
+  TURNSTILE_ENABLED_CLIENT,
+  type TurnstileWidgetHandle,
+} from "@/components/TurnstileWidget";
 
 function IniciarSesionForm() {
   const router = useRouter();
@@ -41,6 +46,12 @@ function IniciarSesionForm() {
   const [resendMsg, setResendMsg] = useState("");
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  // Verificación humana del REENVÍO (Cloudflare Turnstile): el endpoint
+  // rechaza todo lo que llegue sin token válido. El widget se muestra junto
+  // al botón «Reenviar enlace» y se reinicia tras cada intento (el token es
+  // de un solo uso).
+  const [resendCaptchaToken, setResendCaptchaToken] = useState("");
+  const resendCaptchaRef = useRef<TurnstileWidgetHandle | null>(null);
 
   // Cuenta atrás del botón «Reenviar enlace» (60 s entre envíos)
   useEffect(() => {
@@ -105,13 +116,22 @@ function IniciarSesionForm() {
       );
       return;
     }
+    if (TURNSTILE_ENABLED_CLIENT && !resendCaptchaToken.trim()) {
+      setResendMsg(
+        "Completa la verificación humana («No soy un robot») y vuelve a pulsar Reenviar enlace."
+      );
+      return;
+    }
     setResendLoading(true);
     setResendMsg("");
     try {
       const res = await fetch("/api/auth/verificar-correo/reenviar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: correo }),
+        body: JSON.stringify({
+          email: correo,
+          captchaToken: resendCaptchaToken,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -128,6 +148,9 @@ function IniciarSesionForm() {
     } catch {
       setResendMsg("Error de conexión. Intenta de nuevo.");
     } finally {
+      // Token consumido en cada intento (aceptado o rechazado): token fresco
+      // para la siguiente espera.
+      resendCaptchaRef.current?.reset();
       setResendLoading(false);
     }
   };
@@ -171,11 +194,20 @@ function IniciarSesionForm() {
                   <span>{resendMsg}</span>
                 </div>
               )}
+
+              {/* Verificación humana obligatoria del reenvío */}
+              <TurnstileWidget
+                ref={resendCaptchaRef}
+                onToken={setResendCaptchaToken}
+                action="reenvio-verificacion"
+                className="mt-3"
+              />
+
               <Button
                 type="button"
                 onClick={handleResend}
                 disabled={resendLoading || resendCooldown > 0}
-                className="w-full mt-3 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 h-10"
+                className="w-full mt-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 h-10"
               >
                 {resendLoading ? (
                   <VbrLoader className="size-4" />

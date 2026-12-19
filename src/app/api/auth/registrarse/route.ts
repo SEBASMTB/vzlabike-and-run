@@ -40,6 +40,7 @@ import {
   inferDocumentType,
 } from "@/lib/cedula";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
 import {
   generateVerificationToken,
   hashVerificationToken,
@@ -65,6 +66,14 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => null);
     if (!body) {
       return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
+    }
+
+    // ── Verificación humana OBLIGATORIA (Cloudflare Turnstile) ──
+    // Primero que cualquier consulta de BD: gate anti-spam para el alta de
+    // cuentas y para los mensajes de «correo/documento ya registrado».
+    const turnstile = await verifyTurnstile(request, body.captchaToken);
+    if (!turnstile.ok) {
+      return turnstileErrorResponse(turnstile);
     }
 
     const nombre = String(body.nombre || "").trim();

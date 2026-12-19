@@ -4,6 +4,7 @@ import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
 import {
   normalizePaymentRef,
   parsePaymentMethodsEnabled,
@@ -78,6 +79,16 @@ export async function POST(
 
     const { slug } = await params;
     const body = await request.json();
+
+    // ── Verificación humana OBLIGATORIA (Cloudflare Turnstile) ──
+    // El wizard entrega el token (widget del Paso 3); el servidor lo valida
+    // contra siteverify antes de tocar la BD. Fail-closed: sin token válido
+    // la inscripción se rechaza con 400.
+    const turnstile = await verifyTurnstile(request, body?.captchaToken);
+    if (!turnstile.ok) {
+      return turnstileErrorResponse(turnstile);
+    }
+
     const {
       firstName,
       lastName,

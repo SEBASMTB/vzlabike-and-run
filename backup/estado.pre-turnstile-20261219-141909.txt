@@ -1,0 +1,1 @@
+origin/main=18fd082 HEAD=61bf25e (antes de Turnstile, 2026-12-19T14:19:09Z)

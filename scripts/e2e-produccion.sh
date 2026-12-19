@@ -1,5 +1,12 @@
 #!/bin/bash
 # E2E producción — VzlaBike and Run (evento real, datos de prueba eliminados al final)
+#
+# ⚠️ DESDE TURNSTILE (verificación humana obligatoria en producción):
+# el paso "POST /register" de producción DEBE ejecutarse con un captchaToken
+# real del widget (Cloudflare lo valida con siteverify). Sin token → 400
+# «Falta la verificación humana…», lo cual es el COMPORTAMIENTO ESPERADO y
+# sirve como comprobación de que el guard anti-bot está activo. Para probar
+# el flujo positivo completo hay que obtener el token desde un navegador.
 set -e
 B=https://vzlabike-and-run.vercel.app
 curlr() {  # curl con reintentos (cold starts de Vercel)

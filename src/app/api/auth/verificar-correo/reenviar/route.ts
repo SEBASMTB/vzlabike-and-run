@@ -15,6 +15,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, getDb } from "@/lib/db";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
 import {
   generateVerificationToken,
   hashVerificationToken,
@@ -49,6 +50,15 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => null);
     if (!body) {
       return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
+    }
+
+    // ── Verificación humana OBLIGATORIA (Cloudflare Turnstile) ──
+    // El rechazo por captcha NO revela si el correo tiene cuenta (el
+    // mensaje es el mismo para todos): la respuesta genérica anti-enumeración
+    // se mantiene intacta para solicitudes con captcha válido.
+    const turnstile = await verifyTurnstile(request, body.captchaToken);
+    if (!turnstile.ok) {
+      return turnstileErrorResponse(turnstile);
     }
 
     const email = String(body.email || "").trim().toLowerCase();

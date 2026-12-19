@@ -4,6 +4,7 @@ import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
 import { parsePaymentMethodsEnabled } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
 import { computeTakenByDistance } from "@/lib/distances";
@@ -47,6 +48,15 @@ export async function POST(
 
     const { slug } = await params;
     const body = await request.json();
+
+    // ── Verificación humana OBLIGATORIA (Cloudflare Turnstile) ──
+    // Endpoint sin uso en la UI actual pero público: también exige token
+    // válido (fail-closed) para cerrar el vector de spam por lote.
+    const turnstile = await verifyTurnstile(request, body?.captchaToken);
+    if (!turnstile.ok) {
+      return turnstileErrorResponse(turnstile);
+    }
+
     const {
       participants,
       email,
