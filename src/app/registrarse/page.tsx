@@ -22,6 +22,7 @@ import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { UserPlus, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck, BadgeCheck, IdCard, Info, KeyRound } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
+import { ContinueWithBlock } from "@/components/ContinueWithBlock";
 import {
   TurnstileWidget,
   TURNSTILE_ENABLED_CLIENT,
@@ -639,6 +640,9 @@ function RegistrarseForm() {
               )}
             </Button>
           </form>
+
+          {/* O CONTINÚA CON: acceso sin contraseña + Google + Términos/Privacidad */}
+          <ContinueWithBlock redirect={redirect} />
 
           <div className="mt-6 text-center text-sm">
             <p className="text-white/60">

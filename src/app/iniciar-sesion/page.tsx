@@ -11,6 +11,7 @@ import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { LogIn, Mail, MailCheck, Send, Lock, AlertCircle, ShieldCheck, KeyRound } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
+import { ContinueWithBlock } from "@/components/ContinueWithBlock";
 import {
   TurnstileWidget,
   TURNSTILE_ENABLED_CLIENT,
@@ -33,6 +34,12 @@ function IniciarSesionForm() {
     return "/";
   };
   const redirect = safeRedirect(searchParams.get("redirect"));
+
+  // Avisos de retorno de los accesos alternativos: el enlace «sin
+  // contraseña» (?magic=) y Google (?google=) aterrizan aquí con el
+  // resultado en la URL — se muestran como aviso en el panel principal.
+  const magicStatus = searchParams.get("magic");
+  const googleStatus = searchParams.get("google");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -77,6 +84,32 @@ function IniciarSesionForm() {
         if (data?.user) router.replace(redirect);
       })
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Aviso del resultado del enlace «sin contraseña» o de Google
+  useEffect(() => {
+    if (magicStatus === "expirado") {
+      setError(
+        "El enlace de acceso expiró o ya no es válido: pide uno nuevo con «Iniciar sesión sin contraseña» (duran 15 minutos)."
+      );
+    } else if (magicStatus === "bloqueada") {
+      setError(
+        "Tu cuenta está temporalmente restringida por el organizador y no puede iniciar sesión. Si crees que es un error, contáctanos por WhatsApp o con el equipo del evento para revisarla y desbloquearla."
+      );
+    } else if (googleStatus === "expirado") {
+      setError(
+        "La sesión de Google tardó demasiado o ya se usó: vuelve a pulsar «Continuar con Google»."
+      );
+    } else if (googleStatus === "bloqueada") {
+      setError(
+        "Tu cuenta está temporalmente restringida por el organizador y no puede iniciar sesión. Si crees que es un error, contáctanos por WhatsApp o con el equipo del evento para revisarla y desbloquearla."
+      );
+    } else if (googleStatus === "error") {
+      setError(
+        "No pudimos completar el acceso con Google. Intenta de nuevo o entra con tu correo y contraseña."
+      );
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -358,6 +391,9 @@ function IniciarSesionForm() {
               )}
             </Button>
           </form>
+
+          {/* O CONTINÚA CON: acceso sin contraseña + Google + Términos/Privacidad */}
+          <ContinueWithBlock redirect={redirect} defaultEmail={email} />
 
           <div className="mt-6 text-center text-sm space-y-2">
             <p>
