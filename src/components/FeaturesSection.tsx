@@ -118,7 +118,7 @@ export function FeaturesSection() {
         className="absolute -top-40 left-1/2 -translate-x-1/2 w-[720px] h-[380px] bg-red-600/10 blur-[120px] rounded-full"
       />
 
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="relative z-10 max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
         {/* Cabecera tipo ficha de ingeniería */}
         <div className="flex items-center justify-center gap-2 mb-4">
           <span className="size-2 rounded-full bg-red-500 animate-pulse" />

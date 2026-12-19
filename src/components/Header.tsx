@@ -138,9 +138,14 @@ export function Header() {
   return (
     <>
       <header className="fixed top-0 left-0 right-0 z-50 bg-black">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 md:h-20">
-            {/* Logo */}
+            {/* Logo — NUNCA colapsa: el ancla es shrink-0 desde sm (el min-width
+                de 120px es el piso de emergencia en móviles muy angostos, donde
+                la imagen sí puede encogerse con gracia vía max-w-full) y el img
+                usa sm:max-w-none para anular el max-width:100% del preflight de
+                Tailwind, que era la causa del ciclo de dimensionado que llevaba
+                el logo a 0px cuando la fila se quedaba sin espacio. */}
             <a
               href="/"
               onClick={(e) => {
@@ -152,17 +157,18 @@ export function Header() {
                   router.push("/");
                 }
               }}
-              className="flex items-center"
+              className="flex items-center min-w-[120px] sm:shrink-0"
             >
               <img
                 src="/LOGOVBR.png"
                 alt="VzlaBike and Run"
-                className="h-10 md:h-12 w-auto object-contain"
+                className="h-10 md:h-12 w-auto object-contain max-w-full sm:max-w-none"
               />
             </a>
 
-            {/* Desktop Nav */}
-            <nav className="hidden lg:flex items-center gap-1">
+            {/* Desktop Nav — gap y padding compactados (px-2) para que el logo
+                NUNCA pierda espacio en laptops; en 2xl+ recuperan el aire (px-3). */}
+            <nav className="hidden lg:flex items-center gap-0.5 2xl:gap-1">
               {navLinks.map((link) => {
                 const active = isActive(link);
                 return (
@@ -174,7 +180,7 @@ export function Header() {
                       handleNavClick(link.href, link.anchor);
                     }}
                     className={cn(
-                      "px-3 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer",
+                      "px-2 2xl:px-3 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer",
                       active
                         ? "text-red-400"
                         : "text-white/80 hover:text-white hover:bg-white/10"
@@ -186,12 +192,14 @@ export function Header() {
               })}
             </nav>
 
-            {/* Right side */}
-            <div className="flex items-center gap-2 md:gap-3">
+            {/* Right side — gap uniforme 8px: en móvil 6px para que el logo a
+                tamaño completo + botones + burger quepan incluso en 360px. */}
+            <div className="flex items-center gap-1.5 sm:gap-2">
               {/* Teléfono: siempre en UNA sola línea horizontal. El número solo se
                   muestra cuando hay espacio real (xl+) para que nunca se parta en
                   vertical ni se monte sobre el menú; en pantallas menores el
-                  número queda visible en la barra superior (TopBar). */}
+                  número queda visible en el pie (Contacto) y el logo NUNCA cede
+                  espacio: la compactación la absorben nav/presupuesto/botones. */}
               <a
                 href="tel:+584120162685"
                 aria-label="Llamar al +58 412-016-2685"
@@ -210,7 +218,7 @@ export function Header() {
                 onClick={toggle}
                 title={t("nav.toggleIdioma")}
                 aria-label={t("nav.toggleIdioma")}
-                className="group inline-flex items-center gap-1.5 rounded-md border border-white/25 bg-white/5 px-2.5 h-9 text-xs font-bold hover:bg-white/10 transition-colors shrink-0"
+                className="group hidden sm:inline-flex items-center gap-1.5 rounded-md border border-white/25 bg-white/5 px-2.5 h-9 text-xs font-bold hover:bg-white/10 transition-colors shrink-0"
               >
                 <Languages className="size-4 text-white/80 group-hover:text-white transition-colors" />
                 <span
@@ -253,7 +261,10 @@ export function Header() {
                       >
                         {iniciales}
                       </span>
-                      <span className="hidden lg:inline max-w-[110px] truncate">
+                      {/* Nombre solo desde 2xl (donde hay espacio de sobra): en
+                          laptops el chip queda en modo avatar y NUNCA compite con
+                          el logo; el nombre completo vive en el dropdown. */}
+                      <span className="hidden 2xl:inline max-w-[110px] truncate">
                         {session.nombre}
                       </span>
                       <span className="lg:hidden">{t("nav.miPerfil")}</span>
@@ -304,26 +315,34 @@ export function Header() {
                   <Button
                     size="sm"
                     variant="outline"
+                    title={t("nav.iniciarSesion")}
                     className="border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white"
                     onClick={() => router.push(loginHref)}
                   >
                     <LogIn className="size-4" />
-                    <span className="hidden sm:inline">{t("nav.iniciarSesion")}</span>
+                    {/* Texto solo desde xl: en laptops (lg) los botones quedan en
+                        modo ícono para que el logo conserve su tamaño completo;
+                        el title y el menú móvil mantienen la acción clara. */}
+                    <span className="hidden xl:inline">{t("nav.iniciarSesion")}</span>
                   </Button>
                   <Button
                     size="sm"
+                    title={t("nav.registrarse")}
                     className="gradient-primary text-white border-0 hover:opacity-90"
                     onClick={() => router.push(registerHref)}
                   >
                     <UserIcon className="size-4" />
-                    <span className="hidden sm:inline">{t("nav.registrarse")}</span>
+                    <span className="hidden xl:inline">{t("nav.registrarse")}</span>
                   </Button>
                 </div>
               )}
 
+              {/* Solicitar Presupuesto — visible solo en 2xl+ donde hay espacio
+                  real; en laptops cede su sitio al logo (NUNCA al revés) y en
+                  tablet/móvil queda accesible en el menú hamburguesa. */}
               <Button
                 size="sm"
-                className="hidden md:inline-flex gradient-primary text-white border-0 hover:opacity-90"
+                className="hidden 2xl:inline-flex gradient-primary text-white border-0 hover:opacity-90"
                 onClick={() => {
                   if (isHomePage) {
                     const el = document.querySelector("#contacto");
@@ -414,6 +433,26 @@ export function Header() {
                       English
                     </span>
                   </button>
+                  {/* Solicitar Presupuesto en el menú: cubre tablet y laptops
+                      pequeños (<2xl) donde el botón de la barra se oculta para
+                      proteger el logo. Misma acción que el botón de escritorio
+                      (scroll a #contacto en home, navegación a /#contacto fuera). */}
+                  <Button
+                    variant="outline"
+                    className="w-full border-gray-300 bg-white text-gray-900 hover:bg-gray-50 hover:text-gray-900"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      if (isHomePage) {
+                        const el = document.querySelector("#contacto");
+                        if (el) el.scrollIntoView({ behavior: "smooth" });
+                      } else {
+                        router.push("/#contacto");
+                      }
+                    }}
+                  >
+                    {t("nav.solicitarPresupuesto")}
+                    <ChevronRight className="size-4" />
+                  </Button>
                   {session ? (
                     <>
                       {/* Mi Perfil y Mis Inscripciones SIEMPRE alcanzables desde

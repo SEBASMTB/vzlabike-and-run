@@ -97,7 +97,7 @@ export function ServicesSection() {
   const { t } = useLanguage();
   return (
     <section id="servicios" className="py-20 md:py-28 bg-background">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
         {/* Timing & Technology */}
         <SectionHeading
           title={t("servicios.titulo")}

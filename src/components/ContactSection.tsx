@@ -197,7 +197,7 @@ export function ContactSection() {
 
   return (
     <section id="contacto" className="py-20 md:py-28 bg-gray-50/80">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           title={t("contacto.titulo")}
           subtitle={t("contacto.subtitulo")}

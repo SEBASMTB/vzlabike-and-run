@@ -163,7 +163,7 @@ export function ListaInscritosClient({ slug }: { slug: string }) {
       <main className="flex-1 pt-16 md:pt-20">
         {/* Hero rojo corporativo */}
         <div className="bg-gradient-to-br from-red-700 via-red-600 to-red-800 text-white">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14">
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14">
             <Link
               href={`/eventos/${event.slug}`}
               className="inline-flex items-center gap-1 text-white/80 hover:text-white text-sm font-medium mb-4"
@@ -225,7 +225,7 @@ export function ListaInscritosClient({ slug }: { slug: string }) {
         </div>
 
         {/* Tabla */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
           {/* Buscador */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
             <div className="relative flex-1">

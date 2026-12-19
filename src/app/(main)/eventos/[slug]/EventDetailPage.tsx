@@ -760,7 +760,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
 
         {/* Content over banner */}
         <div className="absolute bottom-0 left-0 right-0">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-8">
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pb-8">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }}
@@ -809,7 +809,7 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
 
       {/* Main Content */}
       <main className="flex-1">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:[@media(max-height:820px)]:pt-6">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-10 md:[@media(max-height:820px)]:pt-6">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Left Column - Event Info */}
             <div className="lg:col-span-2 space-y-8">

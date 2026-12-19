@@ -65,7 +65,7 @@ export function ChristmasGreeting() {
       </svg>
 
       <div
-        className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-center gap-3 text-center animate-in fade-in slide-in-from-top-1 duration-500 motion-reduce:animate-none"
+        className="relative max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-center gap-3 text-center animate-in fade-in slide-in-from-top-1 duration-500 motion-reduce:animate-none"
       >
         <span aria-hidden="true" className="text-amber-300 text-sm">&#10052;</span>
         <p className="text-sm sm:text-base font-semibold text-white/95">

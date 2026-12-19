@@ -2337,7 +2337,7 @@ export function RegistrationWizard({
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
       <header className="gradient-primary text-white">
-        <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
           <Link
             href={`/eventos/${event.slug}`}
             className="mb-3 inline-flex items-center gap-1 text-sm text-white/80 transition-colors hover:text-white"
@@ -2365,7 +2365,7 @@ export function RegistrationWizard({
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
         {/* Step indicator */}
         <StepIndicator currentStep={currentStep} />
 

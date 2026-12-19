@@ -382,7 +382,7 @@ export default function EventosPage() {
             {/* Acento rojo de marca */}
             <div className="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-red-600 via-red-500 to-transparent" />
           </div>
-          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="relative max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
             <Link
               href="/"
               className="inline-flex items-center gap-2 text-sm text-white/60 hover:text-white transition-colors mb-6"
@@ -445,7 +445,7 @@ export default function EventosPage() {
 
         {/* Filters & Search */}
         <div className="bg-white border-b sticky top-16 md:top-20 z-30">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
             <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
               {/* Sport Type Filters */}
               <div className="flex flex-wrap gap-2">
@@ -484,7 +484,7 @@ export default function EventosPage() {
         </div>
 
         {/* Events Grid */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-10">
           {/* Upcoming Events */}
           {upcomingEvents.length > 0 && (
             <div className="mb-12">

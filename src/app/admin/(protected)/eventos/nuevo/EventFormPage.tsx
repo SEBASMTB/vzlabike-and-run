@@ -2603,10 +2603,10 @@ export default function EventFormPage({
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
+    <div className="max-w-[1600px] mx-auto space-y-6">
       {/* Contenedor AMPLIO: la tabla de categorías vive en una sección con 12
           columnas — con el ancho anterior (max-w-4xl = 896px) el nombre se
-          recortaba ("15-") y las edades se cortaban. max-w-7xl deja respirar
+          recortaba ("15-") y las edades se cortaban. max-w-[1600px] deja respirar
           a la tabla (el navegador reparte el sobrante a la columna más ancha:
           Nombre) y elimina el scroll horizontal interno en pantallas normales. */}
       {/* Header */}
