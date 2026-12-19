@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { parseAndValidateFile } from "@/lib/import-parse";
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
 import {
   calcularEdad,
   resolverCategoria,
@@ -191,7 +192,10 @@ export async function POST(request: NextRequest) {
     const warningCount = outcome.results.filter((r) => r.status === "warning").length;
 
     // Conteo de categorías del evento para el aviso del panel
-    const categoriasPorEdad = categories.filter((c) => !c.isDiscapacidad).length;
+    // (tolerante: «15 - 99 SILLA» legacy NO cuenta como por-edad)
+    const categoriasPorEdad = categories.filter(
+      (c) => !isDiscapacidadCategory(c)
+    ).length;
 
     // Siguiente dorsal libre (para prellenar el número inicial del importador)
     const maxBib = Math.max(0, ...Array.from(takenBibs));

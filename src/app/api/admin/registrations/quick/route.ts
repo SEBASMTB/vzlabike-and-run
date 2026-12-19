@@ -4,6 +4,7 @@ import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration } from "@/lib/bib-assignment";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
 import { sendApprovalEmail } from "@/lib/email";
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
 import { reglamentoPdfUrlFor } from "@/lib/reglamento";
 import { siteOriginFromRequest } from "@/lib/site-url";
@@ -86,7 +87,9 @@ export async function POST(request: NextRequest) {
       if (cat && cat.eventId === event.id) {
         resolvedCategoryId = cat.id;
         categorySnapshot = cat.name;
-        discapacidad = cat.isDiscapacidad === true;
+        // Tolerante: el marcador O el nombre («15 - 99 SILLA» legacy) — la
+        // inscripción rápida queda marcada Discapacidad como en el flujo público
+        discapacidad = isDiscapacidadCategory(cat);
       }
     }
 

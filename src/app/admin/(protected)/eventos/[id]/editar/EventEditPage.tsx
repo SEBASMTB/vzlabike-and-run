@@ -2,6 +2,7 @@
 
 import EventFormPage from "../../nuevo/EventFormPage";
 import { utcToCaracasDatetimeLocal } from "@/lib/registration-window";
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
 
 interface EventEditPageProps {
   eventData: Record<string, unknown>;
@@ -170,8 +171,10 @@ export default function EventEditPage({
     // se resuelve por el corte Desde–Hasta de cada caja al aprobar
     // La pestaña de la categoría es su distanceId real ("" = general)
     distanceKey: cat.distanceId ? String(cat.distanceId) : "",
-    // Categoría Discapacidad de su pestaña (Task B)
-    isDiscapacidad: cat.isDiscapacidad === true,
+    // Categoría Discapacidad de su pestaña (Task B) — TOLERANTE: el marcador
+    // O el nombre («15 - 99 SILLA» legacy): el generador pinta el badge morado
+    // y al guardar el panel persiste el marcador (self-heal sin tocar la BD)
+    isDiscapacidad: isDiscapacidadCategory(cat),
     // Modalidad editable en la tabla (individual/dupla)
     modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
   }));

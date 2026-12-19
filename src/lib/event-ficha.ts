@@ -24,6 +24,7 @@ import {
   formatCaracasDateTime,
   CARACAS_TZ_LABEL,
 } from "@/lib/registration-window";
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
 
 // ── Estructura de la ficha ───────────────────────────────────────
 
@@ -142,7 +143,8 @@ export async function loadEventFicha(eventId: string): Promise<EventFicha> {
       minAge: c.minAge,
       maxAge: c.maxAge,
       modality: c.modality,
-      isDiscapacidad: c.isDiscapacidad,
+      // Tolerante: el marcador O el nombre («15 - 99 SILLA» legacy)
+      isDiscapacidad: isDiscapacidadCategory(c),
     }));
   } catch {}
 

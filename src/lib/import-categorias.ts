@@ -15,6 +15,8 @@
  * por edad. También puede ajustarse a mano después desde el panel.
  */
 
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
+
 // ── Normalización de texto (sin acentos, minúsculas) ─────────────────────────
 
 export function normTexto(s: string): string {
@@ -153,7 +155,12 @@ export function resolverCategoria(args: ResolveArgs): CategoriaResuelta {
     };
   }
 
-  const candidatos = categories.filter(
+  // Pool NORMAL: sin las filas Discapacidad (marcadas O por nombre
+  // «SILLA» legacy — misma regla que wizard y register). Si el evento SOLO
+  // tiene filas Discapacidad, esas son los candidatos.
+  const normales = categories.filter((c) => !isDiscapacidadCategory(c));
+  const poolEdad = normales.length > 0 ? normales : categories;
+  const candidatos = poolEdad.filter(
     (c) => age >= c.minAge && age <= c.maxAge && genderMatch(c.gender, gender)
   );
   if (candidatos.length === 0) {

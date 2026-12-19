@@ -10,6 +10,7 @@ import {
   RESERVA_PRESENCIAL,
 } from "@/lib/bib-lots";
 import { calculateAge } from "@/lib/categories";
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
 
 /**
  * Asignación atómica de dorsales (tramos correlativos por categoría):
@@ -211,8 +212,10 @@ export function resolveMissingCategory(
     //      fila Discapacidad de la pestaña ES su categoría (caso Silla).
     //    - Fuera de SU pestaña (generales) el aislamiento se mantiene: con
     //      casilla solo filas Discapacidad, sin casilla solo normales.
-    const discRows = pool.filter((c) => c.isDiscapacidad === true);
-    const normRows = pool.filter((c) => c.isDiscapacidad !== true);
+    // Tolerante: filas Discapacidad por marcador O por nombre («15 - 99
+    // SILLA» legacy de Divina Pastora ≡ «SILLA DE RUEDAS M/F» de San Sebastián)
+    const discRows = pool.filter((c) => isDiscapacidadCategory(c));
+    const normRows = pool.filter((c) => !isDiscapacidadCategory(c));
     const eligible = ownTab
       ? reg.discapacidad && discRows.length > 0
         ? discRows
@@ -238,7 +241,7 @@ export function resolveMissingCategory(
     const byNameGlobal = eventCategories.find(
       (c) =>
         norm(c.name) === norm(reg.category) &&
-        (c.isDiscapacidad === true) === reg.discapacidad
+        isDiscapacidadCategory(c) === reg.discapacidad
     );
     if (byNameGlobal) return byNameGlobal;
   }
@@ -269,7 +272,7 @@ export function resolveMissingCategory(
     ]),
   ];
   const isolatedRows = eventCategories.filter(
-    (c) => (c.isDiscapacidad === true) === reg.discapacidad
+    (c) => isDiscapacidadCategory(c) === reg.discapacidad
   );
   const basePool = isolatedRows.length > 0 ? isolatedRows : eventCategories;
   const bridgedRows =

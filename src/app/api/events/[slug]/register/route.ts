@@ -18,6 +18,7 @@ import { computeRegistrationAmounts } from "@/lib/bcv";
 import {
   DISCAPACIDAD_CATEGORY_NAME,
   discapacidadRejectionMessage,
+  isDiscapacidadCategory,
   pickDiscapacidadCategory,
 } from "@/lib/discapacidad";
 
@@ -500,13 +501,28 @@ export async function POST(
       // eliminó la fila, la inscripción NO se bloquea: queda marcada como
       // Discapacidad (categoryId null) para que el admin la reasigne.
       try {
-        const own = await db.category.findMany({
-          where: { eventId: event.id, distanceId: chosenDistance.id, isDiscapacidad: true },
+        // Tolerante: filas legacy sin el marcador (ej. «15 - 99 SILLA» de
+        // Divina Pastora) cuentan por su nombre — la consulta trae TODAS las
+        // filas de la pestaña y el filtro central decide cuáles son Discapacidad
+        const ownAll = await db.category.findMany({
+          where: { eventId: event.id, distanceId: chosenDistance.id },
         });
+        const own = ownAll.filter((c) => isDiscapacidadCategory(c));
+        // 1. La fila EXACTA del wizard (categoryId): dos variantes con el
+        //    mismo nombre recortado («15 - 99 SILLA» M y «15 - 99 SILLA » F)
+        //    colisionan por nombre — el ID del hint manda si es Discapacidad.
+        // 2. Por nombre (clientes antiguos). 3. Por género del corredor.
+        const hintRow =
+          typeof categoryIdHint === "string" && categoryIdHint
+            ? own.find((c) => c.id === categoryIdHint)
+            : undefined;
         const byName = categoryName
           ? own.find((c) => c.name.trim().toUpperCase() === categoryName.trim().toUpperCase())
           : undefined;
-        const picked = byName ?? pickDiscapacidadCategory(own, String(gender || ""));
+        const picked =
+          (hintRow && isDiscapacidadCategory(hintRow) ? hintRow : undefined) ??
+          byName ??
+          pickDiscapacidadCategory(own, String(gender || ""));
         if (picked) {
           categoryId = picked.id;
           categoryName = picked.name;
@@ -578,7 +594,7 @@ export async function POST(
             });
             const picked =
               sortCategoriesByLotPriority(
-                own.filter((c) => !c.isDiscapacidad)
+                own.filter((c) => !isDiscapacidadCategory(c))
               )[0] ||
               sortCategoriesByLotPriority(own)[0] ||
               null;
@@ -599,7 +615,7 @@ export async function POST(
                 const eventRows = await db.category.findMany({
                   where: { eventId: event.id },
                 });
-                const isolated = eventRows.filter((c) => !c.isDiscapacidad);
+                const isolated = eventRows.filter((c) => !isDiscapacidadCategory(c));
                 const tokens = modalityTokens(categoryName);
                 const bridged =
                   tokens.length > 0
@@ -676,7 +692,15 @@ export async function POST(
           const ageFits = (c: { minAge: number; maxAge: number }) =>
             competitionAge >= c.minAge &&
             (c.maxAge === 0 || c.maxAge >= 100 || competitionAge <= c.maxAge);
-          const fitting = poolRows.filter(ageFits);
+          // Pool NORMAL: sin las filas Discapacidad (marcadas O por nombre,
+          // ej. «15 - 99 SILLA») — nadie sin la casilla cae en ellas. Si la
+          // pestaña SOLO tiene filas Discapacidad (modalidad especial tipo
+          // «10K Silla de Ruedas»), esas filas SON las elegibles, igual que
+          // en la resolución por pestaña de arriba.
+          const normales = poolRows.filter((c) => !isDiscapacidadCategory(c));
+          const fitting = (normales.length > 0 ? normales : poolRows).filter(
+            ageFits
+          );
           if (fitting.length === 0) {
             const minA = Math.min(...poolRows.map((c) => c.minAge));
             const maxA = Math.max(
@@ -701,7 +725,17 @@ export async function POST(
           const resolved = categoryId
             ? poolRows.find((c) => c.id === categoryId)
             : undefined;
-          if ((resolved && !ageFits(resolved)) || !categoryId) {
+          // La fila resuelta no le corresponde por edad, ES Discapacidad
+          // (tolerante: marcador o nombre «SILLA» — nadie cae ahí sin la
+          // casilla marcada) o no hubo fila → mejor fila normal que SÍ
+          // encaje: género compatible primero, rango más estrecho después.
+          // Si la pestaña SOLO tiene filas Discapacidad (modalidad especial),
+          // `fitting` ya contempla esa excepción arriba y la fila se mantiene.
+          if (
+            (resolved &&
+              (!ageFits(resolved) || isDiscapacidadCategory(resolved))) ||
+            !categoryId
+          ) {
             // La fila resuelta no le corresponde por edad (o no hubo fila:
             // nombre sintético, vacío o no matcheado) → mejor fila que SÍ
             // encaje: género compatible primero, rango más estrecho después

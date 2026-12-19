@@ -10,6 +10,7 @@ import { requireUser } from "@/lib/user-auth";
 import { computeTakenByDistance } from "@/lib/distances";
 import { isManualSoldOut, quotaWhere, QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
 import { computeRegistrationAmounts } from "@/lib/bcv";
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
 
 interface GroupParticipant {
   firstName: string;
@@ -449,7 +450,13 @@ export async function POST(
             const ageFits = (c: { minAge: number; maxAge: number }) =>
               pAge >= c.minAge &&
               (c.maxAge === 0 || c.maxAge >= 100 || pAge <= c.maxAge);
-            const fitting = rows.filter(ageFits);
+            // Pool NORMAL: sin las filas Discapacidad (marcadas O por nombre
+            // «SILLA» legacy); si la pestaña SOLO tiene Discapacidad, esas
+            // filas son las elegibles (misma regla que /register y el wizard)
+            const normales = rows.filter((c) => !isDiscapacidadCategory(c));
+            const fitting = (normales.length > 0 ? normales : rows).filter(
+              ageFits
+            );
             if (fitting.length === 0) {
               const minA = Math.min(...rows.map((c) => c.minAge));
               return NextResponse.json(
@@ -485,8 +492,9 @@ export async function POST(
               pCategoryPrice = pick.price;
               pHasCategoryPrice = true;
               // Discapacidad (Task B): si la categoría asignada es la
-              // Discapacidad de la pestaña, la inscripción queda marcada.
-              pDiscapacidad = pick.isDiscapacidad === true;
+              // Discapacidad de la pestaña, la inscripción queda marcada
+              // (tolerante: marcador O nombre «SILLA» legacy)
+              pDiscapacidad = isDiscapacidadCategory(pick);
             }
           }
         } catch {
@@ -502,13 +510,13 @@ export async function POST(
               name: p.category,
               ...(pDist ? { distanceId: pDist.id } : {}),
             },
-            select: { id: true, price: true, isDiscapacidad: true },
+            select: { id: true, name: true, price: true, isDiscapacidad: true },
           });
           if (catMatch) {
             pCategoryId = catMatch.id;
             pCategoryPrice = catMatch.price;
             pHasCategoryPrice = true;
-            pDiscapacidad = catMatch.isDiscapacidad === true;
+            pDiscapacidad = isDiscapacidadCategory(catMatch);
           }
         } catch {
           pCategoryId = null;

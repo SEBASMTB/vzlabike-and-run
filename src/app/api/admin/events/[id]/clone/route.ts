@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { invalidateEventsCache } from "@/lib/events-cache";
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
 
 /**
  * CLONACIÓN DE EVENTOS — POST /api/admin/events/[id]/clone
@@ -206,7 +207,8 @@ export async function POST(
             gender: c.gender,
             distanceKm: c.distanceKm,
             modality: c.modality,
-            isDiscapacidad: c.isDiscapacidad,
+            // Tolerante: filas legacy «SILLA» se clonan YA marcadas
+            isDiscapacidad: isDiscapacidadCategory(c),
             price: c.price,
             bibStart: c.bibStart,
             bibEnd: c.bibEnd,

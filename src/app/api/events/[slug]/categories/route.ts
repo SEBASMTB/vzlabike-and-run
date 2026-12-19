@@ -4,6 +4,7 @@ import { getCategoriesForSport } from "@/lib/categories";
 import { computeTakenByDistance, computeDistanceSlots } from "@/lib/distances";
 import { QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
 import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
 
 // Nunca cachear: el organizador reordena/agrega categorías en el admin y el
 // wizard debe mostrar el nuevo orden al instante.
@@ -98,14 +99,16 @@ export async function GET(
     // anteriores en pestañas sin la categoría. Una categoría Discapacidad
     // GENERAL del evento (sin pestaña) aplica a todas; y en eventos legacy
     // sin categorías en BD (fallback de defaults) el toggle manda solo, como
-    // siempre.
+    // siempre. La detección es TOLERANTE: filas históricas creadas a mano
+    // sin el marcador (ej. «15 - 99 SILLA») cuentan por su nombre igual que
+    // las marcadas — es la misma regla que aplican el wizard y el servidor.
     const tabsConCatDiscapacidad = new Set(
       dbCategories
-        .filter((c) => c.isDiscapacidad === true && c.distanceId)
+        .filter((c) => isDiscapacidadCategory(c) && c.distanceId)
         .map((c) => c.distanceId as string)
     );
     const hayCatDiscapacidadGeneral = dbCategories.some(
-      (c) => c.isDiscapacidad === true && !c.distanceId
+      (c) => isDiscapacidadCategory(c) && !c.distanceId
     );
     const discapacidadVisiblePorTab = (tabId: string): boolean =>
       dbCategories.length === 0 ||
@@ -167,7 +170,9 @@ export async function GET(
         price: c.price,
         // Pestaña de distancia a la que pertenece (null = general del evento)
         distanceId: c.distanceId ?? null,
-        isDiscapacidad: c.isDiscapacidad === true,
+        // Tolerante: el marcador O el nombre («15 - 99 SILLA» legacy) — el
+        // wizard y el generador del panel reciben el mismo criterio
+        isDiscapacidad: isDiscapacidadCategory(c),
         // Modalidad editable por el organizador (individual/dupla)
         modality: (c as { modality?: string }).modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
       }));

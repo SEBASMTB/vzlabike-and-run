@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import EventEditPage from "./EventEditPage";
 import { computeTakenByDistance } from "@/lib/distances";
 import { ensureLegacyDistanceTabs } from "@/lib/legacy-distances";
+import { isDiscapacidadCategory } from "@/lib/discapacidad";
 
 /**
  * Serializa fechas de forma tolerante para el cliente. Si el dato llega
@@ -103,8 +104,9 @@ export default async function EditarEventoPage({
         modality: cat.modality === "DUPLA" ? "DUPLA" : "INDIVIDUAL",
         // Pestaña de distancia a la que pertenece (null = general)
         distanceId: cat.distanceId,
-        // Categoría Discapacidad de su pestaña (Task B)
-        isDiscapacidad: cat.isDiscapacidad === true,
+        // Categoría Discapacidad de su pestaña (Task B) — tolerante:
+        // marcador O nombre («15 - 99 SILLA» legacy)
+        isDiscapacidad: isDiscapacidadCategory(cat),
       }))}
       distances={(event.distances ?? []).map((d) => ({
         id: d.id,

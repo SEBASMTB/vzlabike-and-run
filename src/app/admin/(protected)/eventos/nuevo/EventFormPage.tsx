@@ -66,6 +66,8 @@ import {
 import {
   defaultDiscapacidadRow,
   DISCAPACIDAD_LABEL,
+  isDiscapacidadCategory,
+  isDiscapacidadCategoryName,
 } from "@/lib/discapacidad";
 
 // ============================================================
@@ -442,7 +444,8 @@ export function withGuaranteedDiscapacidadRows(
     (d) =>
       d.discapacidad === true &&
       !rows.some(
-        (r) => (r.distanceKey || "") === d.key && r.isDiscapacidad === true
+        (r) =>
+          (r.distanceKey || "") === d.key && isDiscapacidadCategory(r)
       )
   );
   if (missing.length === 0) return rows;
@@ -2561,8 +2564,10 @@ export default function EventFormPage({
                 // Pestaña de distancia ya resuelta a ID real ("" → null =
                 // categoría general del evento, modo clásico)
                 distanceId: distKeyToId.get(cat.distanceKey || "") || null,
-                // Categoría Discapacidad de su pestaña (Task B)
-                isDiscapacidad: cat.isDiscapacidad === true,
+                // Categoría Discapacidad de su pestaña (Task B) — tolerante:
+                // marcador O nombre; guardar PERSISTE el marcador en las filas
+                // legacy («15 - 99 SILLA») sin cambiarles id, lote ni precio
+                isDiscapacidad: isDiscapacidadCategory(cat),
               })),
             }),
           }

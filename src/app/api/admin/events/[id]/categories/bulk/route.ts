@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { isDiscapacidadCategory, isDiscapacidadCategoryName } from "@/lib/discapacidad";
 
 /**
  * POST /api/admin/events/[id]/categories/bulk
@@ -142,13 +143,18 @@ export async function POST(
               : matchById?.modality === "DUPLA" || match?.modality === "DUPLA"
                 ? "DUPLA"
                 : "INDIVIDUAL",
-          // Discapacidad: solo true si viene explícitamente. Si el campo NO
-          // viene (cliente antiguo con JS en caché) se conserva el valor de la
-          // fila existente — un guardado no debe apagar la categoría por error.
+          // Discapacidad: TOLERANTE — una fila cuyo NOMBRE es Discapacidad/
+          // Silla («15 - 99 SILLA» legacy) se persiste SIEMPRE marcada aunque
+          // el cliente llegue sin el flag (conserva ID, lote y precio). Si el
+          // campo NO viene (cliente antiguo con JS en caché) se conserva el
+          // valor de la fila existente — un guardado no debe apagar la
+          // categoría por error.
           isDiscapacidad:
-            cat.isDiscapacidad === undefined
-              ? match?.isDiscapacidad === true
-              : cat.isDiscapacidad === true,
+            isDiscapacidadCategoryName(cat.name) ||
+            cat.isDiscapacidad === true ||
+            (cat.isDiscapacidad === undefined
+              ? isDiscapacidadCategory(match)
+              : false),
           // Orden manual del organizador (drag & drop / ↑↓ en el panel).
           // Índice seguro: si no viene, se mantiene al final del listado.
           sortOrder:

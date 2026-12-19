@@ -37,9 +37,35 @@ export interface DiscapacidadCategoryLike {
   distanceId?: string | null;
 }
 
-/** ¿La categoría está marcada como Discapacidad? (tolerante a datos antiguos) */
-export function isDiscapacidadCategory(c: { isDiscapacidad?: boolean | null } | null | undefined): boolean {
-  return c?.isDiscapacidad === true;
+/**
+ * ¿El NOMBRE de la fila corresponde a Discapacidad / Silla de ruedas?
+ *
+ * Tolerancia con filas históricas o creadas a mano que llegaron SIN el
+ * marcador isDiscapacidad (caso real: «15 - 99 SILLA» M/F de Divina Pastora
+ * frente a «SILLA DE RUEDAS M/F» de San Sebastián que sí lo traen). Sin esto
+ * la fila entra al pool NORMAL: el formulario no muestra la casilla, el
+ * generador no pinta el badge morado y un corredor de 74 años puede caer en
+ * la categoría SILLA en vez de su categoría por edad. El nombre normalizado
+ * (minúsculas, sin acentos) manda igual que el marcador.
+ */
+export function isDiscapacidadCategoryName(name: unknown): boolean {
+  const n = String(name ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!n) return false;
+  if (n.includes("discapacidad")) return true;
+  // «silla» como palabra completa: «15 - 99 SILLA», «SILLA DE RUEDAS M»,
+  // «10K Silla de Ruedas»… pero NO «sillita», ni «Caminata» (no contiene)
+  return /(^|[^a-z])silla([^a-z]|$)/.test(n);
+}
+
+/** ¿La categoría es Discapacidad? (marcador explícito O nombre SILLA/Discapacidad) */
+export function isDiscapacidadCategory(
+  c: { isDiscapacidad?: boolean | null; name?: unknown } | null | undefined
+): boolean {
+  if (c?.isDiscapacidad === true) return true;
+  return isDiscapacidadCategoryName(c?.name);
 }
 
 /**
