@@ -312,9 +312,12 @@ export function generateReglamentoDocument(
   ).toUpperCase();
   // Entidad/aliado: cuando el organizador configurado NO es Venezuela Bike
   // and Run (ej. Active Evolution), el documento declara la alianza de forma
-  // explícita; si no hay organizador propio, la entidad es VBR.
+  // explícita; si no hay organizador propio, la entidad es VBR. La
+  // comparación ignora espacios/casing para que variantes escritas por el
+  // organizador («VenezuelaBikeandRun», «venezuela bike and run») no
+  // dupliquen la marca en la línea.
   const orgLine =
-    org && org !== "VENEZUELA BIKE AND RUN"
+    org && org.replace(/\s+/g, "") !== "VENEZUELABIKEANDRUN"
       ? `${en ? "Organizer" : "Organizador"}: ${org} · ${en ? "In partnership with" : "En alianza con"} Venezuela Bike and Run`
       : `${en ? "Organizer" : "Organizador"}: ${org}`;
   const lugar = event.location
