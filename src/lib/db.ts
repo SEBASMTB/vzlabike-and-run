@@ -799,6 +799,14 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     notificationSentAt: 'DATETIME',
     notificationError: 'TEXT',
     updatedAt: 'DATETIME',
+    // ── Reglamento General de Competencia aceptado (AUDITORÍA) ──
+    // Versión (sha256-16) del documento de reglamento generado para el
+    // evento en el instante de la inscripción + texto íntegro de esa
+    // versión. Nullable/DEFAULT '' para que ALTER TABLE ADD COLUMN pueda
+    // añadir ambas a bases de datos antiguas (SQLite exige DEFAULT en
+    // NOT NULL) y para que las inscripciones previas sigan siendo válidas.
+    reglamentoVersion: "TEXT NOT NULL DEFAULT ''",
+    reglamentoSnapshot: 'TEXT',
   },
   Runner: {
     id: 'TEXT NOT NULL PRIMARY KEY',

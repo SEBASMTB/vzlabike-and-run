@@ -516,6 +516,9 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     mtbProfile: "TEXT NOT NULL DEFAULT ''",
     // Lote de importación masiva (Excel/CSV) que creó esta inscripción
     importBatchId: 'TEXT',
+    // Reglamento General aceptado (auditoría): versión + snapshot del texto
+    reglamentoVersion: "TEXT NOT NULL DEFAULT ''",
+    reglamentoSnapshot: 'TEXT',
   },
   // Pop-ups del sitio (panel admin → Pop-ups)
   Popup: {
