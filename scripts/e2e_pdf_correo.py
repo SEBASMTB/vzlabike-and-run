@@ -107,10 +107,14 @@ for needle in [
     "21K - Carrera · 21 km · Cupo: 200",
     "Caminata 5K - Recreativa / caminata · Cupo: 100",
     "CATEGORÍAS POR EDAD",
-    "Elite Masculino (Masculino, 18 a 39 años)",
-    "Master F 40-49 (Femenino, 40 a 49 años)",
-    "Dupla Mixta (Mixto, 18 a 99 años, Dupla)",
-    "Discapacidad Visual (Mixto, todas las edades, Discapacidad)",
+    "MASCULINO",
+    "FEMENINO",
+    "Elite (18-39)",
+    "Master 40-49",
+    "Mixto: Dupla (18+)",
+    "CATEGORÍAS ESPECIALES",
+    "Discapacidad Visual",
+    "Mixto · todas las edades · Discapacidad",
     "CRONOGRAMA OFICIAL DEL EVENTO",
     "06:00 AM - Entrega de kits · Punto de partida",
     "07:00 AM - Salida 21K",
@@ -122,6 +126,13 @@ for needle in [
     "REGLAMENTO GENERAL DE COMPETENCIA - RUNNING",
     "ARTÍCULO 1",
     "ARTÍCULO 12",
+    "MONITOR LIVE",
+    "20 (veinte) minutos",
+    "POR ESCRITO",
+    "DEPÓSITO DE 50 $",
+    "DISPOSICIÓN FINAL Y ACEPTACIÓN OFICIAL",
+    "Organización y Cronometraje Oficial",
+    "vzlabikeandrun.com",
     "E2E MEDIA MARATON DE PRUEBA",
     "CLÁUSULAS PROPIAS DEL ORGANIZADOR",
     "Articulo 1: cada corredor firma",
@@ -129,6 +140,7 @@ for needle in [
 ]:
     check(f"contiene «{needle[:48]}»", needle in txt)
 check("fecha del evento presente", "FECHA:" in txt.upper())
+check("marcador de categorías JAMÁS visible en el PDF", "@@CATEGORIAS_PDF@@" not in txt)
 
 # ── 3. LIBERACIÓN PDF: plantilla + pre-rellenada (firma HMAC) ──
 print("\n[2] Liberación PDF — plantilla y pre-rellenada del evento de prueba")
@@ -170,7 +182,8 @@ check("status 200", st == 200)
 txt3 = pdf_text(body)
 check("ficha técnica presente", "FICHA TÉCNICA DEL EVENTO" in txt3)
 check("distancia principal", "21K - Carrera" in txt3)
-check("categorías reales", "Elite Masculino (Masculino, 18 a 39 años)" in txt3)
+check("cuadrícula de categorías (clásico)", "CATEGORÍAS DEL EVENTO" in txt3)
+check("chips compactos de categorías", "Elite (18-39)" in txt3 and "Master 60+" in txt3)
 check("sin cronograma (BD vacía) → sección omitida", "CRONOGRAMA OFICIAL" not in txt3)
 check("sin ventana (BD vacía) → sección omitida", "VENTANA DE INSCRIPCIONES" not in txt3)
 check("normativa World Athletics", "World Athletics" in txt3)

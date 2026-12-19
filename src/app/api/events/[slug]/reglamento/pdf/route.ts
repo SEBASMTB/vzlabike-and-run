@@ -16,7 +16,11 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { composeReglamentoEvento } from "@/lib/reglamento-documento";
-import { buildDocumentPdf, type PdfHeaderImages } from "@/lib/pdf";
+import {
+  buildDocumentPdf,
+  type PdfHeaderImages,
+  type PdfCierreOficial,
+} from "@/lib/pdf";
 import { loadVbrLogo, loadEventThumb } from "@/lib/pdf-images";
 import { siteOriginFromRequest } from "@/lib/site-url";
 
@@ -38,7 +42,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // snapshot de auditoría de las inscripciones: página, PDF y snapshot
     // muestran SIEMPRE el mismo documento. Degradación elegante garantizada:
     // si la ficha falla, el documento base se genera igual.
-    const { texto: documentText } = await composeReglamentoEvento({
+    const { textoPdf: documentText, categoriasPdf } = await composeReglamentoEvento({
       id: event.id,
       title: event.title,
       date: event.date,
@@ -60,10 +64,28 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       if (logo || thumb) headerImages = { logo, thumb };
     } catch {}
 
+    // CIERRE FORMAL: recuadro de Disposición Final y Aceptación Oficial +
+    // firma institucional de Venezuela Bike and Run (vzlabikeandrun.com)
+    // al final del documento — última hoja o hoja nueva si no cabe.
+    const cierreOficial: PdfCierreOficial = {
+      titulo: "DISPOSICIÓN FINAL Y ACEPTACIÓN OFICIAL",
+      parrafos: [
+        "La inscripción y la participación en este evento implican la aceptación ÍNTEGRA del presente REGLAMENTO GENERAL DE COMPETENCIA, de su ficha técnica oficial y de las cláusulas propias del organizador. Los casos no previstos serán resueltos de manera DEFINITIVA por la Organización.",
+        "La versión vigente de este reglamento y los documentos oficiales del evento están disponibles en vzlabikeandrun.com.",
+      ],
+      firma: {
+        nombre: "Venezuela Bike and Run",
+        rol: "Organización y Cronometraje Oficial",
+        web: "vzlabikeandrun.com",
+      },
+    };
+
     const pdfBytes = await buildDocumentPdf({
       docTitle: `Reglamento Oficial — ${event.title}`,
       text: documentText,
       headerImages,
+      categorias: categoriasPdf,
+      cierre: cierreOficial,
     });
 
     const pdfBuffer = Buffer.from(pdfBytes);

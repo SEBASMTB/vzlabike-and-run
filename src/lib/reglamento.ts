@@ -23,7 +23,9 @@
  *  9  Cero tolerancia, informe a la federación y carácter definitivo
  *  10 Reingreso por meta para buscar a otro corredor
  *  11 Doble retiro de medalla, refrigerio o insumos
- *  12 Premiaciones, resultados y facultades de la Organización
+ *  12 Premiaciones, resultados, Monitor Live/pantalla LED (preliminares,
+ *     reclamos por escrito 20 min · atleta afectado · depósito $50) y
+ *     facultades de la Organización
  *
  * Base normativa:
  * - Running: World Athletics, Federación Venezolana de Atletismo
@@ -259,14 +261,20 @@ export function reglamentoSections(
       heading: articulo(
         12,
         en
-          ? "AWARDS, RESULTS AND ORGANIZATION POWERS"
-          : "PREMIACIONES, RESULTADOS Y FACULTADES DE LA ORGANIZACIÓN",
+          ? "AWARDS, RESULTS, LIVE MONITOR / LED SCREEN AND ORGANIZATION POWERS"
+          : "PREMIACIONES, RESULTADOS, MONITOR LIVE / PANTALLA LED Y FACULTADES DE LA ORGANIZACIÓN",
         en
       ),
       paragraphs: [
         en
-          ? `Awards (premiaciones) are presented according to the official categories defined in the event sheet, after the provisional results are published; the awards ceremony takes place at the time indicated in the official event schedule. Official times are those recorded by the electronic timing system; any claim about results must be filed with the Organizer within the deadline it establishes. The Organization keeps the power to modify the course, the schedules or any operational aspect of the event for safety or force majeure reasons, announcing it through its official channels; such modifications do not generate refunds (Article 5 — NO REFUNDS). Cases not covered by these regulations will be resolved in a FINAL manner by the Organization.`
-          : `Las premiaciones se realizan según las categorías oficiales definidas en la ficha técnica del evento, previa publicación de los resultados provisionales; la ceremonia de premiación se celebra a la hora indicada en el cronograma oficial del evento. Los tiempos oficiales son los registrados por el sistema electrónico de cronometraje; cualquier reclamo sobre resultados debe presentarse ante el Organizador dentro del plazo que este establezca. La Organización conserva la facultad de modificar el recorrido, los horarios o cualquier aspecto operativo del evento por razones de seguridad o fuerza mayor, informándolo por sus canales oficiales; dichas modificaciones no generan reembolso (Artículo 5 — NO REEMBOLSO). Los casos no previstos en este reglamento serán resueltos de manera DEFINITIVA por la Organización.`,
+          ? `Awards (premiaciones) are presented according to the official categories defined in the event sheet, after the provisional results are published; the awards ceremony takes place at the time indicated in the official event schedule.`
+          : `Las premiaciones se realizan según las categorías oficiales definidas en la ficha técnica del evento, previa publicación de los resultados provisionales; la ceremonia de premiación se celebra a la hora indicada en el cronograma oficial del evento.`,
+        en
+          ? `Results published on the event's LED screen / Live Monitor (Monitor Live) are PRELIMINARY: they allow a window of 20 (twenty) minutes counted from their on-screen publication to file claims IN WRITING with the Organization's official desk. Only the affected athlete may file the claim, in person, and it must be accompanied by a $50 (USD) DEPOSIT: the deposit is refunded ONLY if the claim proceeds; if it does NOT proceed, the deposit remains with the Organization. Once the 20-minute window closes without a written claim, the results published on screen are deemed accepted by all participants.`
+          : `Los resultados publicados en la pantalla LED / Monitor Live del evento son PRELIMINARES: cuentan con un plazo de 20 (veinte) minutos contados desde su publicación en pantalla para presentar reclamos POR ESCRITO ante la mesa oficial de la Organización. El reclamo únicamente puede presentarlo el atleta afectado, en persona, y debe acompañarse de un DEPÓSITO DE 50 $ (dólares): el depósito se reembolsa SOLO si el reclamo procede; si NO procede, el depósito queda en poder de la Organización. Vencido el plazo de 20 minutos sin reclamo por escrito, los resultados publicados en pantalla se entienden aceptados por todos los participantes.`,
+        en
+          ? `Official times are those recorded by the electronic timing system; once the Live Monitor claim window closes, results are considered final for award purposes. The Organization keeps the power to modify the course, the schedules or any operational aspect of the event for safety or force majeure reasons, announcing it through its official channels; such modifications do not generate refunds (Article 5 — NO REFUNDS). Cases not covered by these regulations will be resolved in a FINAL manner by the Organization.`
+          : `Los tiempos oficiales son los registrados por el sistema electrónico de cronometraje; vencido el plazo de reclamos del Monitor Live, los resultados se consideran definitivos para efectos de premiación. La Organización conserva la facultad de modificar el recorrido, los horarios o cualquier aspecto operativo del evento por razones de seguridad o fuerza mayor, informándolo por sus canales oficiales; dichas modificaciones no generan reembolso (Artículo 5 — NO REEMBOLSO). Los casos no previstos en este reglamento serán resueltos de manera DEFINITIVA por la Organización.`,
       ],
     },
   ];

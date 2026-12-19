@@ -108,6 +108,9 @@ BASE_REG = {
     "estado": "Lara",
     "ciudad": "Barquisimeto",
     "waiverAccepted": True,
+    # Check obligatorio del Paso 3 (servidor lo EXIGE desde su introducción);
+    # este test valida categorías/dorsales, no la aceptación → se envía en True.
+    "reglamentoAccepted": True,
     "distanceId": d10.get("id"),
 }
 

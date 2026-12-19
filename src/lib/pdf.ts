@@ -37,6 +37,8 @@ const INK = rgb(0.06, 0.06, 0.06); // negro texto
 const RED = rgb(0.725, 0.11, 0.11); // rojo subtítulos
 const GRAY = rgb(0.45, 0.45, 0.45); // pie de página
 const RULE = rgb(0.82, 0.82, 0.82); // línea fina del membrete
+const WHITE = rgb(1, 1, 1); // texto sobre barras oscuras
+const SOFT = rgb(0.28, 0.28, 0.28); // detalle secundario (especiales)
 
 /** Tipografía exótica → equivalente WinAnsi; luego se descarta lo no imprimible */
 export function sanitizeWinAnsi(input: string): string {
@@ -61,6 +63,44 @@ interface Line {
   size: number;
   before: number; // espacio vertical previo
   hanging: number; // sangría francesa para cláusulas "N."
+}
+
+// ── CUADRÍCULA DE CATEGORÍAS (bloques compactos por distancia) ──────
+// El texto del documento lleva un marcador único (@@CATEGORIAS_PDF@@)
+// donde iría el listado vertical de categorías; el PDF lo consume y
+// dibuja en su lugar tarjetas/cuadrículas reales (columna Masculino /
+// columna Femenino con rangos compactos) + el bloque de categorías
+// especiales. Los datos ESTRUCTURADOS llegan por el parámetro
+// `categorias` de buildDocumentPdf (los compone event-ficha.ts).
+
+/** Marcador en el texto que el PDF reemplaza por las cuadrículas */
+export const CATEGORIAS_PDF_MARKER = "@@CATEGORIAS_PDF@@";
+
+/** Tarjeta de una distancia: rangos compactos por género */
+export interface PdfCategoriaCard {
+  titulo: string;
+  masculino: string[];
+  femenino: string[];
+  mixto: string[];
+}
+
+/** Fila del bloque de categorías especiales (Silla/Discapacidad, Caminata…) */
+export interface PdfCategoriaEspecial {
+  nombre: string;
+  detalle: string;
+}
+
+/** Bloque completo de categorías del evento para el PDF */
+export interface PdfCategoriasDocumento {
+  cards: PdfCategoriaCard[];
+  especiales: PdfCategoriaEspecial[];
+}
+
+/** Recuadro de cierre formal: Disposición Final + firma institucional */
+export interface PdfCierreOficial {
+  titulo: string;
+  parrafos: string[];
+  firma: { nombre: string; rol: string; web: string };
 }
 
 const CLAUSE_RE = /^(\d{1,2}\.)\s+/;
@@ -265,6 +305,8 @@ interface BuildArgs {
   scale: number;
   docTitle: string;
   compact: boolean;
+  categorias?: PdfCategoriasDocumento | null;
+  cierre?: PdfCierreOficial | null;
 }
 
 /** Un intento completo de construcción del PDF con la escala dada */
@@ -289,10 +331,12 @@ async function buildOnce(args: BuildArgs): Promise<{ pdf: PDFDocument }> {
   let y = pageH - margin;
   const pageCount = () => pdf.getPages().length;
 
-  // ── Membrete (solo primera hoja): logo izquierda + miniatura derecha ──
+  // ── Membrete (solo primera hoja): banda horizontal limpia ─────────
+  // Logo VBR a la izquierda + banner del evento a la derecha, AMBOS en
+  // caja fija con proporción REAL preservada (fit-in-box: nunca se
+  // deforman) y centrados verticalmente en la banda — sin huecos raros
+  // ni imágenes aplastadas.
   if (headerImages && (headerImages.logo || headerImages.thumb)) {
-    const drawn: PDFImage[] = [];
-    let headerH = 0;
     let logoImg: PDFImage | null = null;
     let thumbImg: PDFImage | null = null;
     try {
@@ -311,29 +355,48 @@ async function buildOnce(args: BuildArgs): Promise<{ pdf: PDFDocument }> {
             : await pdf.embedPng(headerImages.thumb.bytes);
       }
     } catch {}
-    if (logoImg) {
-      // Logo horizontal VBR: ancho fijo, alto por proporción real
-      const w = 168;
-      const h = Math.min((w * logoImg.height) / logoImg.width, 44);
-      page.drawImage(logoImg, { x: margin, y: y - h, width: w, height: h });
-      drawn.push(logoImg);
-      headerH = Math.max(headerH, h);
-    }
-    if (thumbImg) {
-      // Miniatura del evento: alineada a la derecha, alto tope del membrete
-      const h = 58;
-      const w = Math.min((h * thumbImg.width) / thumbImg.height, 92);
-      page.drawImage(thumbImg, {
-        x: pageW - margin - w,
-        y: y - h,
-        width: w,
-        height: h,
+
+    const contentW = pageW - margin * 2;
+    const logoBoxH = compact ? 26 : 40; // altura del logo
+    const logoBoxW = 200;
+    const bannerBoxH = compact ? 32 : 50; // banner protagonista del evento
+    const gap = 18;
+
+    // Logo horizontal VBR: cabe en su caja conservando proporción
+    const logoW = logoImg
+      ? Math.min((logoBoxH * logoImg.width) / logoImg.height, logoBoxW)
+      : 0;
+    const logoH = logoImg
+      ? Math.min((logoW * logoImg.height) / logoImg.width, logoBoxH)
+      : 0;
+    // Banner: ocupa el ancho restante hasta el margen derecho
+    const bannerMaxW = Math.max(60, contentW - logoW - (logoImg ? gap : 0));
+    const bannerW = thumbImg
+      ? Math.min((bannerBoxH * thumbImg.width) / thumbImg.height, bannerMaxW)
+      : 0;
+    const bannerH = thumbImg
+      ? Math.min((bannerW * thumbImg.height) / thumbImg.width, bannerBoxH)
+      : 0;
+
+    const bandH = Math.max(logoH, bannerH);
+    if (logoImg && logoW > 0) {
+      page.drawImage(logoImg, {
+        x: margin,
+        y: y - bandH + (bandH - logoH) / 2, // centrado en la banda
+        width: logoW,
+        height: logoH,
       });
-      drawn.push(thumbImg);
-      headerH = Math.max(headerH, h);
     }
-    if (drawn.length > 0) {
-      headerH += compact ? 8 : 10;
+    if (thumbImg && bannerW > 0) {
+      page.drawImage(thumbImg, {
+        x: pageW - margin - bannerW,
+        y: y - bandH + (bandH - bannerH) / 2,
+        width: bannerW,
+        height: bannerH,
+      });
+    }
+    if ((logoImg && logoW > 0) || (thumbImg && bannerW > 0)) {
+      const headerH = bandH + (compact ? 6 : 10);
       page.drawLine({
         start: { x: margin, y: y - headerH },
         end: { x: pageW - margin, y: y - headerH },
@@ -349,8 +412,320 @@ async function buildOnce(args: BuildArgs): Promise<{ pdf: PDFDocument }> {
     y = pageH - margin;
   };
 
+  // ── CUADRÍCULAS DE CATEGORÍAS + BLOQUE ESPECIAL + CIERRE ───────────
+  // Dibujos de bloque que el texto plano NO puede expresar: tarjetas por
+  // distancia con columnas Masculino/Femenino, el recuadro de categorías
+  // especiales y el cierre formal con firma institucional. Todos con
+  // salto de página seguro (segmentos que se cierran antes de romper).
+  const padX = 10;
+  const drawCategoriaBar = (titulo: string, fill: typeof INK) => {
+    const barH = compact ? 15 : 18;
+    const barSize = compact ? 8.5 : 9.5;
+    page.drawRectangle({
+      x: margin,
+      y: y - barH,
+      width: maxWidth,
+      height: barH,
+      color: fill,
+    });
+    const t = sanitizeWinAnsi(titulo);
+    const tw = bold.widthOfTextAtSize(t, barSize);
+    page.drawText(t, {
+      x: margin + Math.max(padX, (maxWidth - tw) / 2),
+      y: y - barH + (barH - barSize) / 2 + barSize * 0.24,
+      size: barSize,
+      font: bold,
+      color: WHITE,
+    });
+    y -= barH;
+  };
+
+  const drawCategoriasDocumento = (doc: PdfCategoriasDocumento) => {
+    const barSize = compact ? 8.5 : 9.5;
+    const colHeaderH = compact ? 11 : 14;
+    const colHeaderSize = compact ? 7.4 : 8.2;
+    const rowH = compact ? 10.5 : 12.6;
+    const rowSize = compact ? 7.6 : 8.8;
+    const padBottom = compact ? 6 : 9;
+    const colGap = 14;
+    const colW = (maxWidth - 2 * padX - colGap) / 2;
+    const col1X = margin + padX;
+    const col2X = col1X + colW + colGap;
+    const guard = margin + opts.bottomGuard;
+
+    const espacioPara = (necesita: number) => {
+      if (y - necesita < guard) newPage();
+    };
+    const closeSegment = (segTop: number) => {
+      page.drawRectangle({
+        x: margin,
+        y: y,
+        width: maxWidth,
+        height: Math.max(4, segTop - y),
+        borderColor: RULE,
+        borderWidth: 0.9,
+      });
+    };
+    const drawColumnHeaders = () => {
+      page.drawText("MASCULINO", {
+        x: col1X,
+        y: y - colHeaderSize - 2,
+        size: colHeaderSize,
+        font: bold,
+        color: RED,
+      });
+      page.drawText("FEMENINO", {
+        x: col2X,
+        y: y - colHeaderSize - 2,
+        size: colHeaderSize,
+        font: bold,
+        color: RED,
+      });
+      y -= colHeaderH;
+    };
+    const drawHeading = (t: string) => {
+      const size = opts.upperSize;
+      const leading = size * opts.leadingFactor;
+      y -= opts.upperBefore;
+      if (y - leading < guard) newPage();
+      page.drawText(sanitizeWinAnsi(t), {
+        x: margin,
+        y: y - size,
+        size,
+        font: bold,
+        color: RED,
+      });
+      y -= leading + 2;
+    };
+
+    const drawCard = (card: PdfCategoriaCard) => {
+      const rows = Math.max(card.masculino.length, card.femenino.length);
+      const mixtoTexto = card.mixto.length
+        ? `Mixto: ${card.mixto.join(" · ")}`
+        : "";
+      const mixtoSize = compact ? 7.8 : 8.4;
+      const mixtoLines = mixtoTexto
+        ? wrapText(sanitizeWinAnsi(mixtoTexto), regular, mixtoSize, maxWidth - 2 * padX, 0, 0)
+        : [];
+      if (rows === 0 && mixtoLines.length === 0) return;
+
+      espacioPara(barSize + 4 + colHeaderH + padBottom + rowH * Math.min(Math.max(rows, 1), 4));
+      let segTop = y;
+      drawCategoriaBar(card.titulo, INK);
+      drawColumnHeaders();
+      for (let i = 0; i < rows; i++) {
+        if (y - rowH < guard) {
+          closeSegment(segTop);
+          newPage();
+          segTop = y;
+          drawCategoriaBar(`${card.titulo} (continuación)`, INK);
+          drawColumnHeaders();
+        }
+        const m = card.masculino[i] ?? "";
+        const f = card.femenino[i] ?? "";
+        if (m)
+          page.drawText(sanitizeWinAnsi(m), {
+            x: col1X,
+            y: y - rowSize,
+            size: rowSize,
+            font: regular,
+            color: INK,
+          });
+        if (f)
+          page.drawText(sanitizeWinAnsi(f), {
+            x: col2X,
+            y: y - rowSize,
+            size: rowSize,
+            font: regular,
+            color: INK,
+          });
+        y -= rowH;
+      }
+      for (const ml of mixtoLines) {
+        if (y - rowH < guard) {
+          closeSegment(segTop);
+          newPage();
+          segTop = y;
+          drawCategoriaBar(`${card.titulo} (continuación)`, INK);
+          drawColumnHeaders();
+        }
+        page.drawText(ml, {
+          x: col1X,
+          y: y - mixtoSize - 1,
+          size: mixtoSize,
+          font: regular,
+          color: SOFT,
+        });
+        y -= rowH * 0.92;
+      }
+      y -= padBottom;
+      closeSegment(segTop);
+      y -= compact ? 8 : 11; // aire entre tarjetas
+    };
+
+    const drawEspeciales = (esps: PdfCategoriaEspecial[]) => {
+      const nameSize = compact ? 7.8 : 8.8;
+      const detSize = compact ? 7.4 : 8.2;
+      const nameLead = nameSize * 1.4;
+      const detLead = detSize * 1.32;
+      const guard = margin + opts.bottomGuard;
+      const rowsPre = esps.map((e) => ({
+        nombre: sanitizeWinAnsi(e.nombre),
+        detLines: e.detalle
+          ? wrapText(sanitizeWinAnsi(e.detalle), regular, detSize, maxWidth - 2 * padX - 8, 0, 0)
+          : [],
+      }));
+      const estHeight =
+        18 +
+        rowsPre.reduce(
+          (a, r) => a + nameLead + r.detLines.length * detLead + 4,
+          0
+        ) +
+        9;
+      if (y - Math.min(estHeight, pageH - margin * 2) < guard) newPage();
+      let segTop = y;
+      drawCategoriaBar("CATEGORÍAS ESPECIALES", RED);
+      for (const r of rowsPre) {
+        if (y - nameLead - 2 < guard) {
+          closeSegment(segTop);
+          newPage();
+          segTop = y;
+          drawCategoriaBar("CATEGORÍAS ESPECIALES (continuación)", RED);
+        }
+        page.drawText(r.nombre, {
+          x: margin + padX,
+          y: y - nameSize,
+          size: nameSize,
+          font: bold,
+          color: INK,
+        });
+        y -= nameLead;
+        for (const dl of r.detLines) {
+          if (y - detLead < guard) {
+            closeSegment(segTop);
+            newPage();
+            segTop = y;
+            drawCategoriaBar("CATEGORÍAS ESPECIALES (continuación)", RED);
+          }
+          page.drawText(`   ${dl}`, {
+            x: margin + padX,
+            y: y - detSize,
+            size: detSize,
+            font: regular,
+            color: SOFT,
+          });
+          y -= detLead;
+        }
+        y -= 3;
+      }
+      y -= 9;
+      closeSegment(segTop);
+      y -= compact ? 8 : 11;
+    };
+
+    if (doc.cards.length > 0) {
+      drawHeading("CATEGORÍAS POR EDAD");
+      for (const card of doc.cards) drawCard(card);
+    }
+    if (doc.especiales.length > 0) drawEspeciales(doc.especiales);
+  };
+
+  // ── Cierre formal: recuadro de Disposición Final + firma ──────────
+  const drawCierre = (c: PdfCierreOficial) => {
+    const guard = margin + opts.bottomGuard;
+    const barH = compact ? 15 : 19;
+    const barSize = compact ? 8.5 : 9.6;
+    const bodySize = compact ? 7.6 : 8.8;
+    const lead = bodySize * 1.45;
+    const innerW = maxWidth - 24;
+    const paras = c.parrafos.map((p) =>
+      wrapText(sanitizeWinAnsi(p), regular, bodySize, innerW, 0, 0)
+    );
+    const bodyLineCount = paras.reduce((a, ls) => a + ls.length, 0);
+    const sigNameSize = compact ? 8.8 : 10;
+    const sigSmallSize = compact ? 7.4 : 8.4;
+    const sigLineH = compact ? 10.5 : 12.5;
+    const totalH =
+      barH + 10 + bodyLineCount * lead + 14 + sigLineH * 4 + 12;
+    // El cierre es UN bloque indivisible: si no cabe completo, hoja nueva
+    if (y - totalH < guard) newPage();
+    const boxTop = y;
+    const boxBottom = y - totalH;
+    page.drawRectangle({
+      x: margin,
+      y: boxBottom,
+      width: maxWidth,
+      height: totalH,
+      borderColor: INK,
+      borderWidth: 1.1,
+      color: WHITE,
+    });
+    page.drawRectangle({
+      x: margin,
+      y: boxTop - barH,
+      width: maxWidth,
+      height: barH,
+      color: INK,
+    });
+    const t = sanitizeWinAnsi(c.titulo);
+    const tw = bold.widthOfTextAtSize(t, barSize);
+    page.drawText(t, {
+      x: margin + (maxWidth - tw) / 2,
+      y: boxTop - barH + (barH - barSize) / 2 + barSize * 0.24,
+      size: barSize,
+      font: bold,
+      color: WHITE,
+    });
+    let cy = boxTop - barH - 10;
+    for (const ls of paras) {
+      for (const l of ls) {
+        page.drawText(l, {
+          x: margin + 12,
+          y: cy - bodySize,
+          size: bodySize,
+          font: regular,
+          color: INK,
+        });
+        cy -= lead;
+      }
+    }
+    cy -= 12;
+    const center = (
+      s: string,
+      size: number,
+      font: PDFFont,
+      color: typeof INK
+    ) => {
+      const w = font.widthOfTextAtSize(s, size);
+      page.drawText(s, {
+        x: margin + (maxWidth - w) / 2,
+        y: cy - size,
+        size,
+        font,
+        color,
+      });
+      cy -= sigLineH;
+    };
+    center("________________________________", sigNameSize, regular, INK);
+    center(sanitizeWinAnsi(c.firma.nombre), sigNameSize, bold, INK);
+    center(sanitizeWinAnsi(c.firma.rol), sigSmallSize, regular, SOFT);
+    center(sanitizeWinAnsi(c.firma.web), sigSmallSize, regular, SOFT);
+    y = boxBottom - 16;
+  };
+
   const lines = styledLines(text, opts);
   for (const line of lines) {
+    // Marcador de categorías → cuadrículas compactas (el marcador jamás
+    // se dibuja como texto; sin datos estructurados se omite en silencio)
+    if (line.text.trim() === CATEGORIAS_PDF_MARKER) {
+      if (
+        args.categorias &&
+        (args.categorias.cards.length > 0 || args.categorias.especiales.length > 0)
+      ) {
+        drawCategoriasDocumento(args.categorias);
+      }
+      continue;
+    }
     if (line.text === "") {
       y -= line.before;
       continue;
@@ -383,6 +758,9 @@ async function buildOnce(args: BuildArgs): Promise<{ pdf: PDFDocument }> {
       y -= leading;
     }
   }
+
+  // Cierre formal al final del documento (última hoja o hoja nueva)
+  if (args.cierre) drawCierre(args.cierre);
   void pageCount;
 
   // ── Pie de página en todas las hojas ──
@@ -402,7 +780,11 @@ async function buildOnce(args: BuildArgs): Promise<{ pdf: PDFDocument }> {
  * Devuelve los bytes listos para servir con Content-Disposition: attachment.
  *
  * - Sin params extra: EXACTAMENTE el mismo PDF de siempre.
- * - headerImages: membrete con logo VBR + miniatura del evento (1.ª hoja).
+ * - headerImages: membrete horizontal con logo VBR + banner del evento (1.ª hoja).
+ * - categorias: cuadrículas compactas por distancia (consumen el marcador
+ *   CATEGORIAS_PDF_MARKER del texto — listado vertical convertido en bloques).
+ * - cierre: recuadro de Disposición Final y Aceptación Oficial + firma
+ *   institucional al final del documento.
  * - compact + maxPages: modo UNA HOJA con auto-ajuste de escala (Liberación).
  */
 export async function buildDocumentPdf(params: {
@@ -410,6 +792,8 @@ export async function buildDocumentPdf(params: {
   text: string; // documento completo (waiver / reglamento)
   orgName?: string; // pie de página
   headerImages?: PdfHeaderImages | null; // membrete opcional
+  categorias?: PdfCategoriasDocumento | null; // cuadrículas de categorías
+  cierre?: PdfCierreOficial | null; // cierre formal opcional
   compact?: boolean; // modo una hoja (auto-ajuste)
   maxPages?: number; // objetivo de hojas del auto-ajuste (default 1)
 }): Promise<Uint8Array> {
@@ -432,6 +816,8 @@ export async function buildDocumentPdf(params: {
       scale,
       docTitle: params.docTitle,
       compact,
+      categorias: params.categorias,
+      cierre: params.cierre,
     });
     last = { pdf };
     if (pdf.getPages().length <= maxPages) break; // cabe → listo

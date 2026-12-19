@@ -21,11 +21,23 @@
 
 import { createHash } from "crypto";
 import { generateReglamentoDocument } from "@/lib/reglamento";
-import { buildEventFichaText, loadEventFicha } from "@/lib/event-ficha";
+import {
+  buildEventFichaText,
+  buildEventFichaTextPdf,
+  buildFichaCategoriasPdf,
+  loadEventFicha,
+} from "@/lib/event-ficha";
+import type { PdfCategoriasDocumento } from "@/lib/pdf";
 
 export interface ReglamentoDocumento {
   /** Documento íntegro en español (automático + ficha + cláusulas propias) */
   texto: string;
+  /** Variante para el PDF: idéntica al texto pero la sección de categorías
+   *  va como marcador único que el generador reemplaza por las cuadrículas
+   *  compactas (tarjetas Masculino/Femenino + categorías especiales). */
+  textoPdf: string;
+  /** Bloque estructurado de categorías para el PDF (null = sin categorías) */
+  categoriasPdf: PdfCategoriasDocumento | null;
   /** Huella sha256 (16 hex) del texto final — versión aceptada */
   version: string;
   /** true si la ficha técnica (distancias/categorías/cronograma) pudo cargarse */
@@ -50,30 +62,46 @@ export async function composeReglamentoEvento(
   event: EventoReglamentoInput
 ): Promise<ReglamentoDocumento> {
   let fichaText = "";
+  let fichaTextPdf = "";
+  let categoriasPdf: PdfCategoriasDocumento | null = null;
   try {
-    fichaText = buildEventFichaText(await loadEventFicha(event.id));
+    const ficha = await loadEventFicha(event.id);
+    fichaText = buildEventFichaText(ficha);
+    fichaTextPdf = buildEventFichaTextPdf(ficha);
+    categoriasPdf = buildFichaCategoriasPdf(ficha);
   } catch {
     // Sin ficha (BD lenta/campo corrupto): el reglamento base sigue íntegro.
   }
 
+  const baseInput = {
+    title: event.title,
+    date: event.date,
+    location: event.location,
+    organizer: event.organizer,
+    sportType: event.sportType,
+  };
   const autoText = generateReglamentoDocument(
-    {
-      title: event.title,
-      date: event.date,
-      location: event.location,
-      organizer: event.organizer,
-      sportType: event.sportType,
-    },
+    baseInput,
     "es", // el documento oficial SIEMPRE en español (igual que el PDF)
     fichaText || undefined
+  );
+  // Variante para el PDF: mismo documento pero con el marcador de
+  // categorías que el generador convierte en cuadrículas compactas.
+  const autoTextPdf = generateReglamentoDocument(
+    baseInput,
+    "es",
+    fichaTextPdf || undefined
   );
 
   const customRules = (event.rules || "").trim();
   const texto = customRules
     ? `${autoText}\n\n${"CLÁUSULAS PROPIAS DEL ORGANIZADOR (complementarias)"}\n${customRules}`
     : autoText;
+  const textoPdf = customRules
+    ? `${autoTextPdf}\n\n${"CLÁUSULAS PROPIAS DEL ORGANIZADOR (complementarias)"}\n${customRules}`
+    : autoTextPdf;
 
   const version = createHash("sha256").update(texto).digest("hex").slice(0, 16);
 
-  return { texto, version, fichaIncluida: Boolean(fichaText) };
+  return { texto, textoPdf, categoriasPdf, version, fichaIncluida: Boolean(fichaText) };
 }

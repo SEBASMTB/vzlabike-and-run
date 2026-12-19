@@ -1,0 +1,279 @@
+diff --git a/backup/estado.pre-turnstile-20261219-141909.txt b/backup/estado.pre-turnstile-20261219-141909.txt
+old mode 100644
+new mode 100755
+diff --git a/backup/git-status-20261219-004000.txt b/backup/git-status-20261219-004000.txt
+old mode 100644
+new mode 100755
+diff --git a/backup/git-status.pre-turnstile-20261219-141909.txt b/backup/git-status.pre-turnstile-20261219-141909.txt
+old mode 100644
+new mode 100755
+diff --git a/backup/worktree-20261219-004000.patch b/backup/worktree-20261219-004000.patch
+old mode 100644
+new mode 100755
+diff --git a/backup/worktree.pre-turnstile-20261219-141909.patch b/backup/worktree.pre-turnstile-20261219-141909.patch
+old mode 100644
+new mode 100755
+diff --git a/db/custom.db b/db/custom.db
+index 5d71272..bace8e1 100755
+Binary files a/db/custom.db and b/db/custom.db differ
+diff --git a/download/liberacion-ejemplo-carta.pdf b/download/liberacion-ejemplo-carta.pdf
+old mode 100644
+new mode 100755
+diff --git a/download/liberacion-ejemplo-dupla.pdf b/download/liberacion-ejemplo-dupla.pdf
+old mode 100644
+new mode 100755
+diff --git a/download/liberacion-ejemplo-plantilla.pdf b/download/liberacion-ejemplo-plantilla.pdf
+old mode 100644
+new mode 100755
+diff --git a/download/turnstile-evidencia/1-prod-registrarse-movil.png b/download/turnstile-evidencia/1-prod-registrarse-movil.png
+old mode 100644
+new mode 100755
+diff --git a/download/turnstile-evidencia/2-reenvio-widget-success.png b/download/turnstile-evidencia/2-reenvio-widget-success.png
+old mode 100644
+new mode 100755
+diff --git a/download/turnstile-evidencia/3-registro-ui-exitoso-local.png b/download/turnstile-evidencia/3-registro-ui-exitoso-local.png
+old mode 100644
+new mode 100755
+diff --git a/download/turnstile-evidencia/4-login-bloqueado-widget-local.png b/download/turnstile-evidencia/4-login-bloqueado-widget-local.png
+old mode 100644
+new mode 100755
+diff --git a/public/cupos-agotados-default.svg b/public/cupos-agotados-default.svg
+old mode 100644
+new mode 100755
+diff --git a/scripts/audit-reglamentos.ts b/scripts/audit-reglamentos.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/cleanup-cupos-lote.ts b/scripts/cleanup-cupos-lote.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/cleanup-doc-extranjero.ts b/scripts/cleanup-doc-extranjero.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/cleanup-importador-masivo.ts b/scripts/cleanup-importador-masivo.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/cleanup-orden-movil.ts b/scripts/cleanup-orden-movil.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/cleanup-reglamentos.ts b/scripts/cleanup-reglamentos.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/cleanup-verificacion-correo.ts b/scripts/cleanup-verificacion-correo.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_api_perfil_usuarios.sh b/scripts/e2e_api_perfil_usuarios.sh
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_bcv_moneda.py b/scripts/e2e_bcv_moneda.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_cupos_lote.py b/scripts/e2e_cupos_lote.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_discapacidad_legacy.py b/scripts/e2e_discapacidad_legacy.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_documento_extranjero.py b/scripts/e2e_documento_extranjero.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_edad_competencia.py b/scripts/e2e_edad_competencia.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_eliminacion_lotes.py b/scripts/e2e_eliminacion_lotes.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_importador_masivo.py b/scripts/e2e_importador_masivo.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_metodos_pago.py b/scripts/e2e_metodos_pago.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_oauth_mock.mjs b/scripts/e2e_oauth_mock.mjs
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_popups_importaciones.py b/scripts/e2e_popups_importaciones.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_reglamento_aceptacion.ts b/scripts/e2e_reglamento_aceptacion.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_seed_oauth.mjs b/scripts/e2e_seed_oauth.mjs
+old mode 100644
+new mode 100755
+diff --git a/scripts/e2e_verificacion_correo.py b/scripts/e2e_verificacion_correo.py
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-cupos-lote.ts b/scripts/seed-cupos-lote.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-discapacidad-legacy.ts b/scripts/seed-discapacidad-legacy.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-doc-extranjero.ts b/scripts/seed-doc-extranjero.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-edad-competencia.ts b/scripts/seed-edad-competencia.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-importador-masivo.ts b/scripts/seed-importador-masivo.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-metodos-pago.ts b/scripts/seed-metodos-pago.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-orden-movil.ts b/scripts/seed-orden-movil.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-perfil-usuarios.ts b/scripts/seed-perfil-usuarios.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-reglamentos.ts b/scripts/seed-reglamentos.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed-verificacion-correo.ts b/scripts/seed-verificacion-correo.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/seed_clubes_silla.ts b/scripts/seed_clubes_silla.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/test-discapacidad-legacy-dorsales.ts b/scripts/test-discapacidad-legacy-dorsales.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/test-waiver-pdf.ts b/scripts/test-waiver-pdf.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/test_clubes_silla.ts b/scripts/test_clubes_silla.ts
+old mode 100644
+new mode 100755
+diff --git a/scripts/test_currency_display.ts b/scripts/test_currency_display.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/admin/(protected)/importaciones/page.tsx b/src/app/admin/(protected)/importaciones/page.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/app/admin/(protected)/popups/page.tsx b/src/app/admin/(protected)/popups/page.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/export/usuarios/route.ts b/src/app/api/admin/export/usuarios/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/importaciones/apply/route.ts b/src/app/api/admin/importaciones/apply/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/importaciones/preview/route.ts b/src/app/api/admin/importaciones/preview/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/importaciones/revert/route.ts b/src/app/api/admin/importaciones/revert/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/importaciones/route.ts b/src/app/api/admin/importaciones/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/popups/[id]/route.ts b/src/app/api/admin/popups/[id]/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/popups/route.ts b/src/app/api/admin/popups/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/registrations/notificar/route.ts b/src/app/api/admin/registrations/notificar/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/users/bulk/route.ts b/src/app/api/admin/users/bulk/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/admin/users/importar/route.ts b/src/app/api/admin/users/importar/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/auth/acceso-sin-contrasena/confirmar/route.ts b/src/app/api/auth/acceso-sin-contrasena/confirmar/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/auth/acceso-sin-contrasena/route.ts b/src/app/api/auth/acceso-sin-contrasena/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/auth/google/callback/route.ts b/src/app/api/auth/google/callback/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/auth/google/inicio/route.ts b/src/app/api/auth/google/inicio/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/auth/verificar-correo/reenviar/route.ts b/src/app/api/auth/verificar-correo/reenviar/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/auth/verificar-correo/route.ts b/src/app/api/auth/verificar-correo/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/events/[slug]/media/route.ts b/src/app/api/events/[slug]/media/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/events/[slug]/reglamento/route.ts b/src/app/api/events/[slug]/reglamento/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/api/popups/active/route.ts b/src/app/api/popups/active/route.ts
+old mode 100644
+new mode 100755
+diff --git a/src/app/verificar-correo/page.tsx b/src/app/verificar-correo/page.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/components/ChristmasGreeting.tsx b/src/components/ChristmasGreeting.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/components/ContinueWithBlock.tsx b/src/components/ContinueWithBlock.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/components/ReglamentoEventoSection.tsx b/src/components/ReglamentoEventoSection.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/components/SitePopup.tsx b/src/components/SitePopup.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/components/TurnstileWidget.tsx b/src/components/TurnstileWidget.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/components/VbrLoader.tsx b/src/components/VbrLoader.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/components/admin/EventWebPreview.tsx b/src/components/admin/EventWebPreview.tsx
+old mode 100644
+new mode 100755
+diff --git a/src/lib/currency-display.ts b/src/lib/currency-display.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/email-verification.ts b/src/lib/email-verification.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/google-auth.ts b/src/lib/google-auth.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/image-src.ts b/src/lib/image-src.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/import-categorias.ts b/src/lib/import-categorias.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/import-parse.ts b/src/lib/import-parse.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/magic-link.ts b/src/lib/magic-link.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/notificaciones-cliente.ts b/src/lib/notificaciones-cliente.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/ortografia.ts b/src/lib/ortografia.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/popup-bg.ts b/src/lib/popup-bg.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/quotas.ts b/src/lib/quotas.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/reglamento-documento.ts b/src/lib/reglamento-documento.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/seasonal.ts b/src/lib/seasonal.ts
+old mode 100644
+new mode 100755
+diff --git a/src/lib/turnstile.ts b/src/lib/turnstile.ts
+old mode 100644
+new mode 100755
