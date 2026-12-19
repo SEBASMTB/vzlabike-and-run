@@ -166,9 +166,12 @@ export function Header() {
               />
             </a>
 
-            {/* Desktop Nav — gap y padding compactados (px-2) para que el logo
-                NUNCA pierda espacio en laptops; en 2xl+ recuperan el aire (px-3). */}
-            <nav className="hidden lg:flex items-center gap-0.5 2xl:gap-1">
+            {/* Desktop Nav — gap y padding compactados (px-2, gap-0.5) en TODOS los
+                anchos de escritorio. Recuperar px-3 en 2xl+ inflaba la fila a
+                ~1580-1620px y recortaba «Solicitar Presupuesto» justo en ventanas
+                de 1536-1610px (Firefox del usuario); el aire extra lo aporta
+                justify-between, no el padding de los enlaces. */}
+            <nav className="hidden lg:flex items-center gap-0.5">
               {navLinks.map((link) => {
                 const active = isActive(link);
                 return (
@@ -180,7 +183,7 @@ export function Header() {
                       handleNavClick(link.href, link.anchor);
                     }}
                     className={cn(
-                      "px-2 2xl:px-3 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer",
+                      "px-2 py-2 text-sm font-medium rounded-md transition-colors cursor-pointer",
                       active
                         ? "text-red-400"
                         : "text-white/80 hover:text-white hover:bg-white/10"
@@ -192,18 +195,19 @@ export function Header() {
               })}
             </nav>
 
-            {/* Right side — gap uniforme 8px: en móvil 6px para que el logo a
-                tamaño completo + botones + burger quepan incluso en 360px. */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              {/* Teléfono: siempre en UNA sola línea horizontal. El número solo se
-                  muestra cuando hay espacio real (xl+) para que nunca se parta en
-                  vertical ni se monte sobre el menú; en pantallas menores el
-                  número queda visible en el pie (Contacto) y el logo NUNCA cede
-                  espacio: la compactación la absorben nav/presupuesto/botones. */}
+            {/* Right side — gap 6px hasta 1599px (filas más ajustadas) y 8px desde
+                1600px, donde vuelve el teléfono y hay espacio de sobra. */}
+            <div className="flex items-center gap-1.5 min-[1600px]:gap-2">
+              {/* Teléfono: siempre en UNA sola línea horizontal. Es el PRIMERO en
+                  ceder (solo ≥1600px, donde la fila completa mide ~1460px y sobra
+                  espacio): en laptops 1280-1599px su sitio lo toma «Solicitar
+                  Presupuesto», que es el CTA que nunca debe faltar ni recortarse;
+                  el número queda visible en el pie (Contacto) y el logo NUNCA
+                  cede espacio. */}
               <a
                 href="tel:+584120162685"
                 aria-label="Llamar al +58 412-016-2685"
-                className="hidden xl:flex items-center gap-1.5 whitespace-nowrap shrink-0 text-sm font-medium text-white/70 hover:text-white transition-colors"
+                className="hidden min-[1600px]:flex items-center gap-1.5 whitespace-nowrap shrink-0 text-sm font-medium text-white/70 hover:text-white transition-colors"
               >
                 <Phone className="size-4 shrink-0" />
                 <span className="whitespace-nowrap">+58 412-016-2685</span>
@@ -261,10 +265,10 @@ export function Header() {
                       >
                         {iniciales}
                       </span>
-                      {/* Nombre solo desde 2xl (donde hay espacio de sobra): en
+                      {/* Nombre solo desde 1600px (donde hay espacio de sobra): en
                           laptops el chip queda en modo avatar y NUNCA compite con
                           el logo; el nombre completo vive en el dropdown. */}
-                      <span className="hidden 2xl:inline max-w-[110px] truncate">
+                      <span className="hidden min-[1600px]:inline max-w-[110px] truncate">
                         {session.nombre}
                       </span>
                       <span className="lg:hidden">{t("nav.miPerfil")}</span>
@@ -320,10 +324,11 @@ export function Header() {
                     onClick={() => router.push(loginHref)}
                   >
                     <LogIn className="size-4" />
-                    {/* Texto solo desde xl: en laptops (lg) los botones quedan en
-                        modo ícono para que el logo conserve su tamaño completo;
-                        el title y el menú móvil mantienen la acción clara. */}
-                    <span className="hidden xl:inline">{t("nav.iniciarSesion")}</span>
+                    {/* Texto solo desde 1600px: en laptops (1280-1599px) los botones
+                        quedan en modo ícono para que «Solicitar Presupuesto» —el
+                        CTA prioritario— entre completo sin recortes; el title y el
+                        menú móvil mantienen la acción clara. */}
+                    <span className="hidden min-[1600px]:inline">{t("nav.iniciarSesion")}</span>
                   </Button>
                   <Button
                     size="sm"
@@ -332,17 +337,21 @@ export function Header() {
                     onClick={() => router.push(registerHref)}
                   >
                     <UserIcon className="size-4" />
-                    <span className="hidden xl:inline">{t("nav.registrarse")}</span>
+                    <span className="hidden min-[1600px]:inline">{t("nav.registrarse")}</span>
                   </Button>
                 </div>
               )}
 
-              {/* Solicitar Presupuesto — visible solo en 2xl+ donde hay espacio
-                  real; en laptops cede su sitio al logo (NUNCA al revés) y en
-                  tablet/móvil queda accesible en el menú hamburguesa. */}
+              {/* Solicitar Presupuesto — visible desde xl (1280px): con el nav
+                  compacto (px-2) y el teléfono + textos de sesión cediendo primero
+                  (≥1600px), la fila mide ~1140px y el botón cabe COMPLETO en
+                  laptops 1280-1599px con margen >70px — adiós al recorte de
+                  1536-1610px. En 1024-1279px cede su sitio al menú de navegación
+                  (el logo NUNCA compite) y en tablet/móvil queda en el menú
+                  hamburguesa. */}
               <Button
                 size="sm"
-                className="hidden 2xl:inline-flex gradient-primary text-white border-0 hover:opacity-90"
+                className="hidden xl:inline-flex gradient-primary text-white border-0 hover:opacity-90"
                 onClick={() => {
                   if (isHomePage) {
                     const el = document.querySelector("#contacto");
