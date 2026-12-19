@@ -16,12 +16,16 @@ function IniciarSesionForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  /** Anti open-redirect: solo rutas internas (empiezan con "/" y no "//") */
+  /** Anti open-redirect: solo rutas internas (empiezan con "/" y no "//").
+   *  Sin destino explícito el usuario aterriza en el PORTAL PRINCIPAL (la
+   *  home con el encabezado de 25 años): desde la cabecera siempre tiene
+   *  a la mano Mi Perfil y Mis Inscripciones. Si venía de un evento u otra
+   *  página (?redirect=), el retorno exacto se respeta igual que antes. */
   const safeRedirect = (raw: string | null): string => {
     if (raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("://")) {
       return raw;
     }
-    return "/mi-perfil";
+    return "/";
   };
   const redirect = safeRedirect(searchParams.get("redirect"));
 

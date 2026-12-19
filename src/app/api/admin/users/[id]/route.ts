@@ -566,3 +566,169 @@ export async function PATCH(
     );
   }
 }
+
+/**
+ * DELETE — Eliminación COMPLETA de una cuenta (borrado definitivo en la base
+ * de datos — Turso en producción). Solo admin, con confirmación de texto.
+ *
+ * Qué se elimina SIEMPRE:
+ *  - La fila User (acceso, correo, nombre visible, vinculación con Runner).
+ *  - Sus tokens de BD: PasswordResetToken y EmailVerificationToken
+ *    (limpieza explícita, sin depender del cascade).
+ *  - Su ficha deportiva (Runner) cuando la tuviera.
+ *
+ * Sesiones: NO hay tabla de sesiones — la cookie vbr_user_token es un token
+ * firmado que se valida contra la BD en cada petición (getSessionUser).
+ * Al desaparecer el usuario, el token deja de resolver y la sesión muere
+ * sola: la persona queda fuera del sistema de inmediato.
+ *
+ * Inscripciones históricas — el admin DECIDE con eliminarInscripciones:
+ *  - true (por defecto en el panel): se BORRAN sus inscripciones (por
+ *    runnerId) y se limpian sus documentos guardados como texto dentro de
+ *    inscripciones de terceros ("Para otra persona": recipientCedula /
+ *    idNumber). Los Pagos sin Ficha que apuntaban a esas inscripciones
+ *    quedan sin vínculo (matchedRegistrationId = null) conservando el
+ *    registro bancario de la organización.
+ *  - false: se CONSERVAN las inscripciones (datos de organización) y solo se
+ *    desvinculan del Runner borrado (runnerId = null) — las filas siguen
+ *    legibles con sus snapshots.
+ *
+ * Protegido: no se puede eliminar una cuenta con role="admin" desde aquí.
+ */
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const authError = requireAuth(request);
+    if (authError) return authError;
+
+    await getDb();
+
+    const { id } = await params;
+    const body = await request.json().catch(() => ({}));
+
+    // Confirmación de texto: sin "ELIMINAR" exacto no se borra nada
+    const confirmar = String(body?.confirmar || "").trim().toUpperCase();
+    if (confirmar !== "ELIMINAR") {
+      return NextResponse.json(
+        {
+          error:
+            "Confirmación requerida: escribe ELIMINAR para borrar la cuenta.",
+        },
+        { status: 400 }
+      );
+    }
+    // ¿Se borran también las inscripciones históricas? (default: sí)
+    const eliminarInscripciones = body?.eliminarInscripciones !== false;
+
+    const user = await db.user.findUnique({
+      where: { id },
+      include: {
+        runner: {
+          select: { id: true, cedula: true, nombres: true, apellidos: true },
+        },
+      },
+    });
+    if (!user) {
+      return NextResponse.json(
+        { error: "El usuario no existe (quizá ya fue eliminado)." },
+        { status: 404 }
+      );
+    }
+    if (user.role === "admin") {
+      return NextResponse.json(
+        {
+          error:
+            "No se puede eliminar una cuenta de administrador desde este panel.",
+        },
+        { status: 403 }
+      );
+    }
+
+    let inscripcionesBorradas = 0;
+    let fichaEliminada = false;
+
+    // 1) Tokens de BD del usuario (recuperación de contraseña y verificación
+    //    de correo) — limpieza explícita en los dos modelos
+    await db.passwordResetToken.deleteMany({ where: { userId: id } });
+    await db.emailVerificationToken.deleteMany({ where: { userId: id } });
+
+    // 2) Ficha deportiva e inscripciones según la decisión del admin
+    if (user.runner) {
+      if (eliminarInscripciones) {
+        // a) Pago sin Ficha: corta el vínculo con las inscripciones que se
+        //    van a borrar (el registro bancario se conserva sin referencia)
+        const regs = await db.registration.findMany({
+          where: { runnerId: user.runner.id },
+          select: { id: true },
+        });
+        inscripcionesBorradas = regs.length;
+        if (regs.length > 0) {
+          await db.paymentRecord.updateMany({
+            where: {
+              matchedRegistrationId: { in: regs.map((r) => r.id) },
+            },
+            data: { matchedRegistrationId: null },
+          });
+        }
+        // b) Las inscripciones del atleta
+        await db.registration.deleteMany({
+          where: { runnerId: user.runner.id },
+        });
+        // c) Documentos guardados como texto dentro de inscripciones de
+        //    TERCEROS ("Inscripción para otra persona") — la persona queda
+        //    sin rastro personal, la inscripción del pagador sigue válida
+        const variants = user.runner.cedula
+          ? cedulaVariants(user.runner.cedula)
+          : [];
+        if (variants.length > 0) {
+          await db.registration.updateMany({
+            where: { recipientCedula: { in: variants } },
+            data: { recipientCedula: "" },
+          });
+          await db.registration.updateMany({
+            where: { idNumber: { in: variants } },
+            data: { idNumber: "" },
+          });
+        }
+      } else {
+        // Conservar inscripciones: solo se desvinculan del Runner borrado
+        await db.registration.updateMany({
+          where: { runnerId: user.runner.id },
+          data: { runnerId: null },
+        });
+      }
+      // d) La ficha deportiva
+      await db.runner.delete({ where: { id: user.runner.id } });
+      fichaEliminada = true;
+    }
+
+    // 3) La cuenta. Sesiones: cookie firmada sin tabla — al no existir el
+    //    usuario, getSessionUser devuelve null y la sesión queda muerta.
+    await db.user.delete({ where: { id } });
+
+    console.log(
+      `[API admin users] ELIMINACIÓN COMPLETA por admin — user ${id} (${user.email}), ficha=${fichaEliminada}, inscripcionesBorradas=${inscripcionesBorradas}`
+    );
+
+    return NextResponse.json({
+      ok: true,
+      message: `Cuenta ${user.email} eliminada por completo del sistema.`,
+      detalles: {
+        cuentaEliminada: true,
+        fichaDeportivaEliminada: fichaEliminada,
+        inscripcionesBorradas,
+        inscripcionesConservadas: user.runner ? !eliminarInscripciones : false,
+        tokensEliminados: true,
+        sesionesInvalidadas: true,
+      },
+    });
+  } catch (err) {
+    console.error("[API admin users] DELETE error:", err);
+    return NextResponse.json(
+      { error: "Error al eliminar el usuario. Intenta de nuevo." },
+      { status: 500 }
+    );
+  }
+}

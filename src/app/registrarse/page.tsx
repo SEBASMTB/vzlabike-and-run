@@ -27,12 +27,15 @@ function RegistrarseForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  /** Anti open-redirect: solo rutas internas (empiezan con "/" y no "//") */
+  /** Anti open-redirect: solo rutas internas (empiezan con "/" y no "//").
+   *  Mismo criterio del login: sin destino explícito, el portal principal
+   *  (home de 25 años) es la llegada; la cabecera mantiene Mi Perfil y Mis
+   *  Inscripciones siempre visibles. ?redirect= de un evento se respeta. */
   const safeRedirect = (raw: string | null): string => {
     if (raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("://")) {
       return raw;
     }
-    return "/mi-perfil";
+    return "/";
   };
   const redirect = safeRedirect(searchParams.get("redirect"));
 

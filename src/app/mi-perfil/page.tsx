@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useCallback, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,7 +42,7 @@ import {
   placeholderDocumento,
 } from "@/lib/venezuela-data";
 import { finalizeDocument, inferDocumentType } from "@/lib/cedula";
-import { User, HeartPulse, Phone, CalendarDays, LogOut, BadgeCheck, AlertCircle, CheckCircle2, Clock, Ban, Save, Link2, Hash, MapPin, LayoutDashboard, ChevronsLeft, Shirt, Dumbbell, Ticket, UserCog } from "lucide-react";
+import { User, HeartPulse, Phone, CalendarDays, LogOut, BadgeCheck, AlertCircle, CheckCircle2, Clock, Ban, Save, Link2, Hash, MapPin, LayoutDashboard, ChevronsLeft, Shirt, Dumbbell, Ticket, UserCog, Pencil, ArrowLeft } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 
 // ============================================================
@@ -135,16 +135,54 @@ function fechaDisplay(fecha: string | null): string {
 }
 
 // ============================================================
-// Página Mi Perfil
+// Página Mi Perfil — envuelta en Suspense porque lee searchParams
+// (?seccion= abre una sección directamente — p. ej. «Mis Inscripciones»
+// desde la cabecera — y ?volver=/eventos/<slug> muestra el enlace claro
+// de regreso al evento desde el que el usuario entró a editar).
 // ============================================================
 
 export default function MiPerfilPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex flex-col bg-zinc-950">
+          <Header />
+          <main className="flex-1 flex items-center justify-center pt-24">
+            <VbrLoader className="size-8 text-red-500" />
+          </main>
+          <Footer />
+        </div>
+      }
+    >
+      <MiPerfilContenido />
+    </Suspense>
+  );
+}
+
+function MiPerfilContenido() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [runner, setRunner] = useState<RunnerProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [section, setSection] = useState<SectionId>("personal");
+
+  // ?seccion= — abre directamente una sección del menú (solo ids válidos)
+  const seccionParam = searchParams.get("seccion");
+  const seccionInicial = SECTIONS.some((s) => s.id === seccionParam)
+    ? (seccionParam as SectionId)
+    : "personal";
+  const [section, setSection] = useState<SectionId>(seccionInicial);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // ?volver= — ruta de la ficha del evento desde el que el usuario entró a
+  // editar su perfil. Solo rutas internas de eventos (anti open-redirect).
+  const volverRaw = searchParams.get("volver") || "";
+  const volver =
+    volverRaw.startsWith("/eventos/") &&
+    !volverRaw.startsWith("//") &&
+    !volverRaw.includes("://")
+      ? volverRaw
+      : "";
 
   const loadSession = useCallback(async () => {
     try {
@@ -262,6 +300,18 @@ export default function MiPerfilPage() {
       <Header />
       <main className="flex-1 pt-24 pb-16 px-4">
         <div className="max-w-6xl mx-auto">
+          {/* Enlace claro de regreso al evento desde el que se entró a editar
+              (banner visible en TODAS las secciones, arriba del título) */}
+          {volver && (
+            <Link
+              href={volver}
+              className="mb-4 inline-flex items-center gap-2 rounded-xl border border-white/15 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white/80 hover:text-white hover:border-red-400/50 hover:bg-red-500/10 transition-colors"
+            >
+              <ArrowLeft className="size-4 text-red-400" />
+              Volver al evento
+            </Link>
+          )}
+
           {/* Encabezado */}
           <div className="mb-6 flex items-start justify-between gap-4">
             <div>
@@ -490,11 +540,81 @@ function PersonalSection({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
 
-  // El correo de la sesión llega del padre (GET /api/auth/me): se refleja en
-  // el campo editable la primera vez que aparece
+  // ── Modo lectura por defecto ──
+  // La ficha se muestra SIEMPRE en modo lectura al entrar; el botón Editar
+  // habilita los campos y Guardar cambios solo se activa cuando hay
+  // ediciones reales respecto a lo guardado en el servidor.
+  const [editMode, setEditMode] = useState(false);
+  const [inicial, setInicial] = useState<string>("");
+
+  // Snapshot de los valores GUARDADOS (verdad del servidor). Sincroniza los
+  // campos al entrar en modo lectura: tras guardar, al cancelar la edición
+  // o cuando el padre recarga la ficha (onSaved → GET /api/auth/me).
   useEffect(() => {
-    setEmailCuenta((prev) => prev || user?.email || "");
-  }, [user?.email]);
+    if (editMode) return;
+    const t = runner?.documentType || "";
+    const dt =
+      t === "CEDULA" || t === "EXTRANJERO" || t === "PASAPORTE" || t === "OTRO"
+        ? t
+        : inferDocumentType(runner?.cedula || "");
+    setNombres(runner?.nombres || "");
+    setApellidos(runner?.apellidos || "");
+    setFechaNacimiento(fechaToInput(runner?.fechaNacimiento || null));
+    setGenero(runner?.genero || "");
+    setDocType(dt);
+    setDocumento(runner?.cedula || "");
+    setEmailCuenta(user?.email || "");
+    setPais(runner?.pais || "Venezuela");
+    setPhoneCode(
+      splitTelefono(runner?.telefono || "", "").codigo ||
+        codigoParaPais(runner?.pais || "Venezuela")
+    );
+    setTelefono(runner?.telefono || "");
+    setEstado(runner?.estado || "");
+    setCiudad(runner?.ciudad || "");
+    setTeam(runner?.team || "");
+    setTallaFranela(runner?.tallaFranela || "");
+    setInicial(
+      JSON.stringify({
+        nombres: runner?.nombres || "",
+        apellidos: runner?.apellidos || "",
+        fechaNacimiento: fechaToInput(runner?.fechaNacimiento || null),
+        genero: runner?.genero || "",
+        docType: dt,
+        documento: runner?.cedula || "",
+        emailCuenta: user?.email || "",
+        pais: runner?.pais || "Venezuela",
+        phoneCode:
+          splitTelefono(runner?.telefono || "", "").codigo ||
+          codigoParaPais(runner?.pais || "Venezuela"),
+        telefono: runner?.telefono || "",
+        estado: runner?.estado || "",
+        ciudad: runner?.ciudad || "",
+        team: runner?.team || "",
+        tallaFranela: runner?.tallaFranela || "",
+      })
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runner, user?.email, editMode]);
+
+  // ¿Hay ediciones reales respecto a lo guardado? (Guardar solo con cambios)
+  const hayCambios =
+    JSON.stringify({
+      nombres,
+      apellidos,
+      fechaNacimiento,
+      genero,
+      docType,
+      documento,
+      emailCuenta,
+      pais,
+      phoneCode,
+      telefono,
+      estado,
+      ciudad,
+      team,
+      tallaFranela,
+    }) !== inicial;
 
   const guardar = async () => {
     setError("");
@@ -531,6 +651,8 @@ function PersonalSection({
       }
       setSaved(true);
       setSaving(false);
+      // Vuelve al modo lectura con los datos recién guardados
+      setEditMode(false);
       onSaved();
     } catch {
       setError("Error de conexión");
@@ -550,8 +672,8 @@ function PersonalSection({
           <Label className="text-white/70 text-sm flex items-center gap-1.5">
             <Hash className="size-3.5" /> Tipo de documento
           </Label>
-          <Select value={docType} onValueChange={setDocType}>
-            <SelectTrigger className="bg-black/40 border-white/15 text-white">
+          <Select value={docType} onValueChange={setDocType} disabled={!editMode}>
+            <SelectTrigger className="bg-black/40 border-white/15 text-white disabled:opacity-60 disabled:cursor-not-allowed">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-zinc-900 border-white/15">
@@ -573,7 +695,8 @@ function PersonalSection({
             value={documento}
             onChange={(e) => setDocumento(e.target.value)}
             placeholder={placeholderDocumento(docType)}
-            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            disabled={!editMode}
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
           />
           <p className="text-white/35 text-[11px]">
             Se normaliza al guardar (sin puntos ni espacios). No puede coincidir
@@ -587,7 +710,8 @@ function PersonalSection({
             value={nombres}
             onChange={(e) => setNombres(e.target.value)}
             placeholder="Juan"
-            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            disabled={!editMode}
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </div>
         <div className="space-y-1.5">
@@ -596,7 +720,8 @@ function PersonalSection({
             value={apellidos}
             onChange={(e) => setApellidos(e.target.value)}
             placeholder="Pérez"
-            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            disabled={!editMode}
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </div>
         <div className="space-y-1.5">
@@ -607,13 +732,14 @@ function PersonalSection({
             type="date"
             value={fechaNacimiento}
             onChange={(e) => setFechaNacimiento(e.target.value)}
-            className="bg-black/40 border-white/15 text-white [color-scheme:dark]"
+            disabled={!editMode}
+            className="bg-black/40 border-white/15 text-white [color-scheme:dark] disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </div>
         <div className="space-y-1.5">
           <Label className="text-white/70 text-sm">Sexo</Label>
-          <Select value={genero} onValueChange={setGenero}>
-            <SelectTrigger className="bg-black/40 border-white/15 text-white">
+          <Select value={genero} onValueChange={setGenero} disabled={!editMode}>
+            <SelectTrigger className="bg-black/40 border-white/15 text-white disabled:opacity-60 disabled:cursor-not-allowed">
               <SelectValue placeholder="Selecciona" />
             </SelectTrigger>
             <SelectContent className="bg-zinc-900 border-white/15">
@@ -636,9 +762,10 @@ function PersonalSection({
                 const numero = splitTelefono(telefono, phoneCode).numero;
                 setTelefono(joinTelefono(cod, numero));
               }}
+              disabled={!editMode}
             >
               <SelectTrigger
-                className="w-[170px] shrink-0 bg-black/40 border-white/15 text-white"
+                className="w-[170px] shrink-0 bg-black/40 border-white/15 text-white disabled:opacity-60 disabled:cursor-not-allowed"
                 aria-label="Código internacional"
               >
                 <SelectValue />
@@ -661,7 +788,8 @@ function PersonalSection({
               }
               placeholder="412-1234567"
               inputMode="tel"
-              className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+              disabled={!editMode}
+              className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
           {phoneCode === "" && (
@@ -694,8 +822,9 @@ function PersonalSection({
                 joinTelefono(nuevoCodigo, splitTelefono(telefono, phoneCode).numero)
               );
             }}
+            disabled={!editMode}
           >
-            <SelectTrigger className="bg-black/40 border-white/15 text-white">
+            <SelectTrigger className="bg-black/40 border-white/15 text-white disabled:opacity-60 disabled:cursor-not-allowed">
               <SelectValue placeholder="Selecciona un país" />
             </SelectTrigger>
             <SelectContent className="bg-zinc-900 border-white/15 max-h-64">
@@ -716,8 +845,8 @@ function PersonalSection({
             <MapPin className="size-3.5" /> {labelEstado}
           </Label>
           {esVenezuela ? (
-            <Select value={estado} onValueChange={setEstado}>
-              <SelectTrigger className="bg-black/40 border-white/15 text-white">
+            <Select value={estado} onValueChange={setEstado} disabled={!editMode}>
+              <SelectTrigger className="bg-black/40 border-white/15 text-white disabled:opacity-60 disabled:cursor-not-allowed">
                 <SelectValue placeholder="Selecciona tu estado" />
               </SelectTrigger>
               <SelectContent className="bg-zinc-900 border-white/15 max-h-64">
@@ -729,8 +858,8 @@ function PersonalSection({
               </SelectContent>
             </Select>
           ) : esColombia ? (
-            <Select value={estado} onValueChange={setEstado}>
-              <SelectTrigger className="bg-black/40 border-white/15 text-white">
+            <Select value={estado} onValueChange={setEstado} disabled={!editMode}>
+              <SelectTrigger className="bg-black/40 border-white/15 text-white disabled:opacity-60 disabled:cursor-not-allowed">
                 <SelectValue placeholder="Selecciona tu departamento" />
               </SelectTrigger>
               <SelectContent className="bg-zinc-900 border-white/15 max-h-64">
@@ -746,7 +875,8 @@ function PersonalSection({
               value={estado}
               onChange={(e) => setEstado(e.target.value)}
               placeholder="Escribe tu estado, provincia o departamento"
-              className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+              disabled={!editMode}
+              className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
             />
           )}
           {!esVenezuela && (
@@ -763,7 +893,8 @@ function PersonalSection({
             value={ciudad}
             onChange={(e) => setCiudad(e.target.value)}
             placeholder="Tu ciudad"
-            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            disabled={!editMode}
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </div>
         <div className="space-y-1.5">
@@ -774,15 +905,16 @@ function PersonalSection({
             value={team}
             onChange={(e) => setTeam(e.target.value)}
             placeholder="Ej: Team VBR Cycling (o vacío si es independiente)"
-            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            disabled={!editMode}
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </div>
         <div className="space-y-1.5">
           <Label className="text-white/70 text-sm flex items-center gap-1.5">
             <Shirt className="size-3.5" /> Talla de franela
           </Label>
-          <Select value={tallaFranela} onValueChange={setTallaFranela}>
-            <SelectTrigger className="bg-black/40 border-white/15 text-white">
+          <Select value={tallaFranela} onValueChange={setTallaFranela} disabled={!editMode}>
+            <SelectTrigger className="bg-black/40 border-white/15 text-white disabled:opacity-60 disabled:cursor-not-allowed">
               <SelectValue placeholder="Selecciona tu talla" />
             </SelectTrigger>
             <SelectContent className="bg-zinc-900 border-white/15">
@@ -803,7 +935,8 @@ function PersonalSection({
             value={emailCuenta}
             onChange={(e) => setEmailCuenta(e.target.value)}
             placeholder="correo@ejemplo.com"
-            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            disabled={!editMode}
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
           />
           <p className="text-white/35 text-[11px]">
             Iniciarás sesión con este correo. No puede coincidir con el de otra
@@ -818,22 +951,62 @@ function PersonalSection({
         </p>
       )}
 
-      <div className="flex items-center gap-3 mt-6">
-        <Button
-          onClick={guardar}
-          disabled={saving}
-          className="gradient-primary text-white border-0"
-        >
-          {saving ? (
-            <VbrLoader className="size-4" />
-          ) : (
-            <>
-              <Save className="size-4 mr-1.5" />
-              Guardar cambios
-            </>
-          )}
-        </Button>
-        {saved && (
+      <div className="flex flex-wrap items-center gap-3 mt-6">
+        {editMode ? (
+          <>
+            <Button
+              onClick={guardar}
+              disabled={saving || !hayCambios}
+              className="gradient-primary text-white border-0"
+            >
+              {saving ? (
+                <VbrLoader className="size-4" />
+              ) : (
+                <>
+                  <Save className="size-4 mr-1.5" />
+                  Guardar cambios
+                </>
+              )}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                // Cancelar: el snapshot restaura los valores guardados y
+                // la ficha vuelve al modo lectura
+                setEditMode(false);
+                setError("");
+                setSaved(false);
+              }}
+              disabled={saving}
+              className="border-white/25 bg-transparent text-white/80 hover:bg-white/10 hover:text-white"
+            >
+              Cancelar
+            </Button>
+            {!hayCambios && !saving && (
+              <span className="text-white/40 text-sm">
+                Sin cambios por guardar
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <Button
+              onClick={() => {
+                setSaved(false);
+                setError("");
+                setEditMode(true);
+              }}
+              className="gradient-primary text-white border-0"
+            >
+              <Pencil className="size-4 mr-1.5" />
+              Editar
+            </Button>
+            <span className="text-white/40 text-sm">
+              Tus datos se muestran en modo lectura
+            </span>
+          </>
+        )}
+        {saved && !editMode && (
           <span className="text-emerald-400 text-sm flex items-center gap-1.5">
             <CheckCircle2 className="size-4" /> Datos guardados
           </span>
@@ -864,6 +1037,27 @@ function MedicalSection({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
 
+  // ── Modo lectura por defecto (mismo criterio de Información Personal) ──
+  const [editMode, setEditMode] = useState(false);
+  const [inicial, setInicial] = useState<string>("");
+
+  // Snapshot de los valores guardados + sincronización al entrar en lectura
+  useEffect(() => {
+    if (editMode) return;
+    setGrupoSanguineo(runner?.grupoSanguineo || "");
+    setAlergias(runner?.alergiasCondiciones || "");
+    setInicial(
+      JSON.stringify({
+        grupoSanguineo: runner?.grupoSanguineo || "",
+        alergias: runner?.alergiasCondiciones || "",
+      })
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runner, editMode]);
+
+  const hayCambios =
+    JSON.stringify({ grupoSanguineo, alergias }) !== inicial;
+
   const guardar = async () => {
     setError("");
     setSaved(false);
@@ -881,6 +1075,8 @@ function MedicalSection({
       }
       setSaved(true);
       setSaving(false);
+      // Vuelve al modo lectura con los datos recién guardados
+      setEditMode(false);
       onSaved();
     } catch {
       setError("Error de conexión");
@@ -897,8 +1093,8 @@ function MedicalSection({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <Label className="text-white/70 text-sm">Tipo de sangre</Label>
-          <Select value={grupoSanguineo} onValueChange={setGrupoSanguineo}>
-            <SelectTrigger className="bg-black/40 border-white/15 text-white">
+          <Select value={grupoSanguineo} onValueChange={setGrupoSanguineo} disabled={!editMode}>
+            <SelectTrigger className="bg-black/40 border-white/15 text-white disabled:opacity-60 disabled:cursor-not-allowed">
               <SelectValue placeholder="Selecciona tu tipo" />
             </SelectTrigger>
             <SelectContent className="bg-zinc-900 border-white/15">
@@ -921,7 +1117,8 @@ function MedicalSection({
             onChange={(e) => setAlergias(e.target.value)}
             placeholder="Ej: Penicilina, asma, hipertensión… (vacío si no tienes)"
             rows={4}
-            className="w-full rounded-md bg-black/40 border border-white/15 text-white placeholder:text-white/30 text-sm px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40"
+            disabled={!editMode}
+            className="w-full rounded-md bg-black/40 border border-white/15 text-white placeholder:text-white/30 text-sm px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40 disabled:opacity-60 disabled:cursor-not-allowed"
           />
           <p className="text-white/35 text-xs">
             Esta información solo la ve el equipo médico/organizador ante una
@@ -936,22 +1133,60 @@ function MedicalSection({
         </p>
       )}
 
-      <div className="flex items-center gap-3 mt-6">
-        <Button
-          onClick={guardar}
-          disabled={saving}
-          className="gradient-primary text-white border-0"
-        >
-          {saving ? (
-            <VbrLoader className="size-4" />
-          ) : (
-            <>
-              <Save className="size-4 mr-1.5" />
-              Guardar cambios
-            </>
-          )}
-        </Button>
-        {saved && (
+      <div className="flex flex-wrap items-center gap-3 mt-6">
+        {editMode ? (
+          <>
+            <Button
+              onClick={guardar}
+              disabled={saving || !hayCambios}
+              className="gradient-primary text-white border-0"
+            >
+              {saving ? (
+                <VbrLoader className="size-4" />
+              ) : (
+                <>
+                  <Save className="size-4 mr-1.5" />
+                  Guardar cambios
+                </>
+              )}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setEditMode(false);
+                setError("");
+                setSaved(false);
+              }}
+              disabled={saving}
+              className="border-white/25 bg-transparent text-white/80 hover:bg-white/10 hover:text-white"
+            >
+              Cancelar
+            </Button>
+            {!hayCambios && !saving && (
+              <span className="text-white/40 text-sm">
+                Sin cambios por guardar
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <Button
+              onClick={() => {
+                setSaved(false);
+                setError("");
+                setEditMode(true);
+              }}
+              className="gradient-primary text-white border-0"
+            >
+              <Pencil className="size-4 mr-1.5" />
+              Editar
+            </Button>
+            <span className="text-white/40 text-sm">
+              Tus datos se muestran en modo lectura
+            </span>
+          </>
+        )}
+        {saved && !editMode && (
           <span className="text-emerald-400 text-sm flex items-center gap-1.5">
             <CheckCircle2 className="size-4" /> Datos guardados
           </span>
@@ -985,6 +1220,29 @@ function EmergencySection({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
 
+  // ── Modo lectura por defecto (mismo criterio de Información Personal) ──
+  const [editMode, setEditMode] = useState(false);
+  const [inicial, setInicial] = useState<string>("");
+
+  // Snapshot de los valores guardados + sincronización al entrar en lectura
+  useEffect(() => {
+    if (editMode) return;
+    setNombre(runner?.contactoEmergenciaNombre || "");
+    setTelefono(runner?.contactoEmergenciaTelefono || "");
+    setParentesco(runner?.contactoEmergenciaParentesco || "");
+    setInicial(
+      JSON.stringify({
+        nombre: runner?.contactoEmergenciaNombre || "",
+        telefono: runner?.contactoEmergenciaTelefono || "",
+        parentesco: runner?.contactoEmergenciaParentesco || "",
+      })
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runner, editMode]);
+
+  const hayCambios =
+    JSON.stringify({ nombre, telefono, parentesco }) !== inicial;
+
   const guardar = async () => {
     setError("");
     setSaved(false);
@@ -1006,6 +1264,8 @@ function EmergencySection({
       }
       setSaved(true);
       setSaving(false);
+      // Vuelve al modo lectura con los datos recién guardados
+      setEditMode(false);
       onSaved();
     } catch {
       setError("Error de conexión");
@@ -1026,7 +1286,8 @@ function EmergencySection({
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
             placeholder="Ej: María Pérez"
-            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            disabled={!editMode}
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </div>
         <div className="space-y-1.5">
@@ -1036,13 +1297,14 @@ function EmergencySection({
             onChange={(e) => setTelefono(e.target.value)}
             placeholder="0414-7654321"
             inputMode="tel"
-            className="bg-black/40 border-white/15 text-white placeholder:text-white/30"
+            disabled={!editMode}
+            className="bg-black/40 border-white/15 text-white placeholder:text-white/30 disabled:opacity-60 disabled:cursor-not-allowed"
           />
         </div>
         <div className="space-y-1.5 sm:col-span-2">
           <Label className="text-white/70 text-sm">Parentesco</Label>
-          <Select value={parentesco} onValueChange={setParentesco}>
-            <SelectTrigger className="bg-black/40 border-white/15 text-white">
+          <Select value={parentesco} onValueChange={setParentesco} disabled={!editMode}>
+            <SelectTrigger className="bg-black/40 border-white/15 text-white disabled:opacity-60 disabled:cursor-not-allowed">
               <SelectValue placeholder="Selecciona el parentesco" />
             </SelectTrigger>
             <SelectContent className="bg-zinc-900 border-white/15 max-h-64">
@@ -1062,22 +1324,60 @@ function EmergencySection({
         </p>
       )}
 
-      <div className="flex items-center gap-3 mt-6">
-        <Button
-          onClick={guardar}
-          disabled={saving}
-          className="gradient-primary text-white border-0"
-        >
-          {saving ? (
-            <VbrLoader className="size-4" />
-          ) : (
-            <>
-              <Save className="size-4 mr-1.5" />
-              Guardar cambios
-            </>
-          )}
-        </Button>
-        {saved && (
+      <div className="flex flex-wrap items-center gap-3 mt-6">
+        {editMode ? (
+          <>
+            <Button
+              onClick={guardar}
+              disabled={saving || !hayCambios}
+              className="gradient-primary text-white border-0"
+            >
+              {saving ? (
+                <VbrLoader className="size-4" />
+              ) : (
+                <>
+                  <Save className="size-4 mr-1.5" />
+                  Guardar cambios
+                </>
+              )}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setEditMode(false);
+                setError("");
+                setSaved(false);
+              }}
+              disabled={saving}
+              className="border-white/25 bg-transparent text-white/80 hover:bg-white/10 hover:text-white"
+            >
+              Cancelar
+            </Button>
+            {!hayCambios && !saving && (
+              <span className="text-white/40 text-sm">
+                Sin cambios por guardar
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <Button
+              onClick={() => {
+                setSaved(false);
+                setError("");
+                setEditMode(true);
+              }}
+              className="gradient-primary text-white border-0"
+            >
+              <Pencil className="size-4 mr-1.5" />
+              Editar
+            </Button>
+            <span className="text-white/40 text-sm">
+              Tus datos se muestran en modo lectura
+            </span>
+          </>
+        )}
+        {saved && !editMode && (
           <span className="text-emerald-400 text-sm flex items-center gap-1.5">
             <CheckCircle2 className="size-4" /> Datos guardados
           </span>

@@ -37,6 +37,7 @@ export const STR: Record<string, Entry> = {
   "nav.iniciarSesion": { es: "Iniciar Sesión", en: "Sign In" },
   "nav.registrarse": { es: "Registrarse", en: "Sign Up" },
   "nav.miPerfil": { es: "Mi Perfil", en: "My Profile" },
+  "nav.misInscripciones": { es: "Mis Inscripciones", en: "My Registrations" },
   "nav.cerrarSesion": { es: "Cerrar sesión", en: "Sign Out" },
   "nav.solicitarPresupuesto": { es: "Solicitar Presupuesto", en: "Request a Quote" },
   "nav.toggleIdioma": { es: "Cambiar a inglés", en: "Cambiar a español" },

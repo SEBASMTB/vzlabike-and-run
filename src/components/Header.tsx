@@ -2,11 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { Menu, X, Phone, ChevronRight, User as UserIcon, LogIn, LogOut, UserCircle, Languages } from "lucide-react";
+import { Menu, X, Phone, ChevronRight, ChevronDown, User as UserIcon, LogIn, LogOut, UserCircle, Ticket, Languages } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLanguage } from "@/lib/i18n";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 
 const navLinks = [
   { label: "nav.inicio", href: "/", anchor: "#inicio" },
@@ -25,18 +33,43 @@ export function Header() {
   const { lang, toggle, t } = useLanguage();
 
   // ── Sesión de la comunidad ────────────────────────────────
-  const [session, setSession] = useState<{ nombre: string } | null>(null);
+  const [session, setSession] = useState<{ nombre: string; email: string } | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/me")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.user) {
-          setSession({ nombre: data.user.nombre || data.user.email });
+          setSession({
+            nombre: data.user.nombre || data.user.email,
+            email: data.user.email,
+          });
         }
       })
       .catch(() => {});
   }, []);
+
+  /** Iniciales del usuario para el avatar de la cabecera (máx. 2 letras).
+   *  Sin nombre usable, cae a la primera letra del correo. */
+  const iniciales = (
+    session?.nombre || session?.email || "?"
+  )
+    .split(" ")
+    .map((p) => p[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  /** El usuario está navegando una ficha de evento: los accesos de la
+   *  cabecera llevan ?volver=<ruta del evento> para que Mi Perfil muestre
+   *  el enlace claro de regreso a ese evento. */
+  const enEvento = Boolean(pathname && pathname.startsWith("/eventos/"));
+  const volverQS = enEvento ? `volver=${encodeURIComponent(pathname)}` : "";
+  const perfilHref = volverQS ? `/mi-perfil?${volverQS}` : "/mi-perfil";
+  const inscripcionesHref = volverQS
+    ? `/mi-perfil?seccion=inscripciones&${volverQS}`
+    : "/mi-perfil?seccion=inscripciones";
 
   /** redirect para volver a la página actual tras iniciar sesión */
   const loginHref = `/iniciar-sesion${
@@ -203,30 +236,68 @@ export function Header() {
 
               {/* ── Acceso de la comunidad ── */}
               {session ? (
-                // Con sesión: Mi Perfil + Cerrar sesión
-                <div className="flex items-center gap-2">
-                  {/* Mi Perfil: chip BLANCO sólido — alto contraste garantizado
-                      sobre el header negro, en móvil y escritorio */}
-                  <Button
-                    size="sm"
-                    className="bg-white text-gray-900 shadow-sm hover:bg-gray-100 hover:text-gray-900"
-                    onClick={() => router.push("/mi-perfil")}
+                // Con sesión: avatar con INICIALES + nombre; al pulsarlo abre
+                // el menú con Mi Perfil, Mis Inscripciones y Cerrar sesión.
+                // El chip BLANCO sólido mantiene el alto contraste sobre el
+                // header negro en móvil y escritorio.
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="sm"
+                      title="Mi cuenta"
+                      className="bg-white text-gray-900 shadow-sm hover:bg-gray-100 hover:text-gray-900 gap-2"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-6 rounded-full gradient-primary flex items-center justify-center text-[10px] font-bold text-white shrink-0"
+                      >
+                        {iniciales}
+                      </span>
+                      <span className="hidden lg:inline max-w-[110px] truncate">
+                        {session.nombre}
+                      </span>
+                      <span className="lg:hidden">{t("nav.miPerfil")}</span>
+                      <ChevronDown className="size-3.5 opacity-60" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={8}
+                    className="bg-zinc-900 border-white/10 text-white min-w-[230px]"
                   >
-                    <UserCircle className="size-4" />
-                    <span className="hidden lg:inline max-w-[110px] truncate">
-                      {session.nombre}
-                    </span>
-                    <span className="lg:hidden">{t("nav.miPerfil")}</span>
-                  </Button>
-                  <button
-                    onClick={cerrarSesion}
-                    title="Cerrar sesión"
-                    aria-label="Cerrar sesión"
-                    className="hidden md:inline-flex items-center justify-center size-9 rounded-md text-white/60 hover:text-red-400 hover:bg-red-500/10 transition-colors"
-                  >
-                    <LogOut className="size-4" />
-                  </button>
-                </div>
+                    <DropdownMenuLabel className="px-3 py-2">
+                      <span className="block text-white font-semibold text-sm truncate">
+                        {session.nombre}
+                      </span>
+                      <span className="block text-white/50 text-xs font-normal truncate">
+                        {session.email}
+                      </span>
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator className="bg-white/10" />
+                    <DropdownMenuItem
+                      onClick={() => router.push(perfilHref)}
+                      className="gap-2 cursor-pointer focus:bg-white/10 focus:text-white data-[highlighted]:bg-white/10 data-[highlighted]:text-white"
+                    >
+                      <UserCircle className="size-4" />
+                      {t("nav.miPerfil")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => router.push(inscripcionesHref)}
+                      className="gap-2 cursor-pointer focus:bg-white/10 focus:text-white data-[highlighted]:bg-white/10 data-[highlighted]:text-white"
+                    >
+                      <Ticket className="size-4" />
+                      {t("nav.misInscripciones")}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator className="bg-white/10" />
+                    <DropdownMenuItem
+                      onClick={cerrarSesion}
+                      className="gap-2 cursor-pointer text-red-400 focus:text-red-300 focus:bg-red-500/10 data-[highlighted]:text-red-300 data-[highlighted]:bg-red-500/10"
+                    >
+                      <LogOut className="size-4" />
+                      {t("nav.cerrarSesion")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : (
                 // Sin sesión: Iniciar Sesión + Registrarse
                 <div className="flex items-center gap-2">
@@ -345,15 +416,29 @@ export function Header() {
                   </button>
                   {session ? (
                     <>
+                      {/* Mi Perfil y Mis Inscripciones SIEMPRE alcanzables desde
+                          el menú móvil; si el usuario está dentro de un evento,
+                          ambos llevan ?volver para regresar a la ficha. */}
                       <Button
                         className="w-full gradient-primary text-white border-0"
                         onClick={() => {
                           setMobileOpen(false);
-                          router.push("/mi-perfil");
+                          router.push(perfilHref);
                         }}
                       >
                         <UserCircle className="size-4" />
                         {t("nav.miPerfil")}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="w-full border-gray-300 bg-white text-gray-900 hover:bg-gray-50 hover:text-gray-900"
+                        onClick={() => {
+                          setMobileOpen(false);
+                          router.push(inscripcionesHref);
+                        }}
+                      >
+                        <Ticket className="size-4" />
+                        {t("nav.misInscripciones")}
                       </Button>
                       <Button
                         variant="outline"

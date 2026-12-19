@@ -1,7 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Users, Search, KeyRound, Copy, Check, AlertTriangle, RefreshCw, Pencil } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Users,
+  Search,
+  KeyRound,
+  Copy,
+  Check,
+  AlertTriangle,
+  RefreshCw,
+  Pencil,
+  Download,
+  FileSpreadsheet,
+  Upload,
+  Trash2,
+  MailCheck,
+  MailX,
+  ShieldAlert,
+  Info,
+} from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { TALLAS_FRANELA, PARENTESCOS, PAISES_RESIDENCIA, CODIGOS_TELEFONO, CODIGO_DEFAULT, codigoParaPais, splitTelefono, joinTelefono, TIPOS_DOCUMENTO, placeholderDocumento } from "@/lib/venezuela-data";
 import { inferDocumentType } from "@/lib/cedula";
+import { useToast } from "@/hooks/use-toast";
 
 /**
  * Panel: Usuarios (cuentas de la comunidad)
@@ -40,8 +58,41 @@ interface UserRow {
   nombre: string;
   role: string;
   createdAt: string;
+  emailVerified: boolean;
   runnerId: string | null;
-  runner?: { cedula: string; nombres: string; apellidos: string } | null;
+  runner?: {
+    cedula: string;
+    documentType: string;
+    nombres: string;
+    apellidos: string;
+    fechaNacimiento: string;
+    genero: string;
+    email: string | null;
+    telefono: string | null;
+    pais: string | null;
+    estado: string | null;
+    ciudad: string | null;
+    team: string | null;
+    tallaFranela: string | null;
+    _count?: { registrations: number };
+  } | null;
+}
+
+interface ImportReport {
+  ok: boolean;
+  archivo: string;
+  totalFilas: number;
+  creados: number;
+  omitidos: number;
+  detalle: {
+    creados: {
+      fila: number;
+      nombre: string;
+      correo: string;
+      claveGenerada: string | null;
+    }[];
+    omitidos: { fila: number; dato: string; motivo: string }[];
+  };
 }
 
 interface EditForm {
@@ -102,11 +153,55 @@ const fecha = (iso: string) =>
     day: "numeric",
   });
 
+// Etiquetas legibles para el récord completo de la tabla
+const TIPO_DOC_LABEL: Record<string, string> = {
+  CEDULA: "Cédula",
+  EXTRANJERO: "Extranjería",
+  PASAPORTE: "Pasaporte",
+  OTRO: "Otro",
+};
+
+const GENERO_LABEL: Record<string, string> = {
+  M: "Masculino",
+  F: "Femenino",
+};
+
+// Edad exacta (años cumplidos a hoy) a partir de la fecha de nacimiento
+const edadDesde = (iso: string | null | undefined): number | "" => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const hoy = new Date();
+  let edad = hoy.getFullYear() - d.getFullYear();
+  const m = hoy.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && hoy.getDate() < d.getDate())) edad--;
+  return edad >= 0 && edad < 130 ? edad : "";
+};
+
 export default function UsuariosPage() {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [message, setMessage] = useState("");
+  const [total, setTotal] = useState(0);
+  const { toast } = useToast();
+
+  // Exportación e importación (base de datos de usuarios)
+  const [exporting, setExporting] = useState<"xlsx" | "csv" | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importReport, setImportReport] = useState<ImportReport | null>(null);
+  const [importError, setImportError] = useState("");
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  // Eliminación completa de usuario
+  const [deleteUser, setDeleteUser] = useState<UserRow | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteInscripciones, setDeleteInscripciones] = useState(true);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteResult, setDeleteResult] = useState("");
+  const [deleteError, setDeleteError] = useState("");
 
   // Modal de contraseña
   const [dialogUser, setDialogUser] = useState<UserRow | null>(null);
@@ -133,6 +228,7 @@ export default function UsuariosPage() {
       if (res.ok) {
         const data = await res.json();
         setUsers(data?.users || []);
+        setTotal(data?.total || data?.users?.length || 0);
       } else {
         setMessage("No se pudieron cargar los usuarios");
       }
@@ -148,6 +244,129 @@ export default function UsuariosPage() {
     const t = setTimeout(load, 250); // debounce del buscador
     return () => clearTimeout(t);
   }, [load]);
+
+  // ── Descarga auxiliar (blob → archivo con Content-Disposition) ──
+  const descargarBlob = (blob: Blob, nombre: string) => {
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nombre;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+  };
+
+  // ── Exportar la base de usuarios a Excel o CSV (completa o filtrada por q) ──
+  const exportarUsuarios = async (formato: "xlsx" | "csv") => {
+    setExporting(formato);
+    try {
+      const params = new URLSearchParams();
+      if (q.trim()) params.set("q", q.trim());
+      params.set("formato", formato);
+      const res = await fetch(`/api/admin/export/usuarios?${params.toString()}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.error || "Error al exportar");
+      }
+      const blob = await res.blob();
+      descargarBlob(
+        blob,
+        `usuarios-vbr-${new Date().toISOString().slice(0, 10)}.${formato}`
+      );
+      toast({
+        title: "Exportación exitosa",
+        description: `Base de usuarios descargada en ${formato.toUpperCase()}${
+          q.trim() ? " (filtrada)" : " (completa)"
+        }.`,
+      });
+    } catch (error) {
+      toast({
+        title: "Error de exportación",
+        description:
+          error instanceof Error ? error.message : "Error desconocido",
+        variant: "destructive",
+      });
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  // ── Importar usuarios desde Excel/CSV (sin duplicar por documento) ──
+  const importarUsuarios = async () => {
+    if (!importFile || importing) return;
+    setImporting(true);
+    setImportError("");
+    setImportReport(null);
+    try {
+      const fd = new FormData();
+      fd.append("archivo", importFile);
+      const res = await fetch("/api/admin/users/importar", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setImportError(data?.error || "No se pudo importar el archivo");
+        return;
+      }
+      setImportReport(data as ImportReport);
+      load(); // refresca la tabla detrás del modal
+    } catch {
+      setImportError("Error de conexión al importar");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  // Plantilla CSV de ejemplo para la carga histórica (descarga directa)
+  const descargarPlantilla = () => {
+    const contenido =
+      "\uFEFF" +
+      [
+        "Nombres,Apellidos,Tipo de Documento,Número de Documento,Fecha de Nacimiento,Sexo,Correo,Teléfono,País,Estado,Ciudad,Equipo",
+        "Juan,Pérez,CEDULA,V12345678,15/03/1990,M,juan@ejemplo.com,0412-1234567,Venezuela,Distrito Capital,Caracas,Team VBR",
+        "María,González,PASAPORTE,AB123456,22/08/1995,F,maria@ejemplo.com,+57 300 1234567,Colombia,Bogotá D.C.,Bogotá,",
+      ].join("\r\n");
+    descargarBlob(
+      new Blob([contenido], { type: "text/csv;charset=utf-8" }),
+      "plantilla-usuarios-vbr.csv"
+    );
+  };
+
+  // ── Eliminación COMPLETA del usuario (Turso: cuenta + tokens + ficha +
+  //    inscripciones según la decisión del admin) ──
+  const eliminarUsuario = async () => {
+    if (!deleteUser || deleting) return;
+    setDeleteError("");
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/admin/users/${deleteUser.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          confirmar: deleteConfirmText.trim(),
+          eliminarInscripciones: deleteInscripciones,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDeleteError(data?.error || "No se pudo eliminar el usuario");
+        return;
+      }
+      const d = data?.detalles || {};
+      setDeleteResult(
+        `${data?.message || "Cuenta eliminada."} (Ficha deportiva: ${
+          d.fichaDeportivaEliminada ? "eliminada" : "no tenía"
+        }; inscripciones borradas: ${d.inscripcionesBorradas ?? 0}.)`
+      );
+      load();
+    } catch {
+      setDeleteError("Error de conexión");
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const openDialog = (u: UserRow) => {
     setDialogUser(u);
@@ -324,25 +543,79 @@ export default function UsuariosPage() {
             <Users className="size-6 text-blue-600" />
             Usuarios
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Cuentas de la comunidad registradas. Aquí puedes asignar una clave
-            temporal cuando el envío de correos de recuperación aún no está
-            configurado (RESEND_API_KEY).
+          <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
+            Récord completo de las personas registradas en el portal: ficha del
+            atleta, contacto, domicilio, fecha de registro y estado de cuenta.
+            Exporta la base completa o filtrada a Excel/CSV, importa data
+            histórica sin duplicar por documento y elimina cuentas por completo
+            cuando corresponda.
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => { setLoading(true); load(); }}>
-          <RefreshCw className="size-3.5 mr-1" /> Actualizar
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => exportarUsuarios("xlsx")}
+            disabled={exporting !== null}
+            className="gap-1.5"
+          >
+            {exporting === "xlsx" ? (
+              <VbrLoader className="size-3.5" />
+            ) : (
+              <FileSpreadsheet className="size-3.5" />
+            )}
+            Exportar Excel
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => exportarUsuarios("csv")}
+            disabled={exporting !== null}
+            className="gap-1.5"
+          >
+            {exporting === "csv" ? (
+              <VbrLoader className="size-3.5" />
+            ) : (
+              <Download className="size-3.5" />
+            )}
+            Exportar CSV
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setImportFile(null);
+              setImportReport(null);
+              setImportError("");
+              if (importInputRef.current) importInputRef.current.value = "";
+              setImportOpen(true);
+            }}
+            className="gap-1.5"
+          >
+            <Upload className="size-3.5" />
+            Importar
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => { setLoading(true); load(); }}>
+            <RefreshCw className="size-3.5 mr-1" /> Actualizar
+          </Button>
+        </div>
       </div>
 
       <div className="relative max-w-md">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
         <Input
-          placeholder="Buscar por correo o nombre…"
+          placeholder="Buscar por correo, nombre o documento…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           className="pl-9"
         />
+        {!loading && (
+          <p className="absolute -bottom-6 left-9 text-[11px] text-muted-foreground">
+            {total} cuenta{total === 1 ? "" : "s"} registrada
+            {total === 1 ? "" : "s"}
+            {q.trim() ? " (filtro activo — la exportación respeta la búsqueda)" : ""}
+          </p>
+        )}
       </div>
 
       {message && (
@@ -367,35 +640,90 @@ export default function UsuariosPage() {
                 <thead className="bg-muted/50 border-b">
                   <tr className="text-left">
                     <th className="px-4 py-3 font-medium">Usuario</th>
-                    <th className="px-4 py-3 font-medium">Correo</th>
-                    <th className="px-4 py-3 font-medium">Vinculación</th>
+                    <th className="px-4 py-3 font-medium">Correo y estado</th>
+                    <th className="px-4 py-3 font-medium">Documento</th>
+                    <th className="px-4 py-3 font-medium">Nacimiento</th>
+                    <th className="px-4 py-3 font-medium">Sexo</th>
+                    <th className="px-4 py-3 font-medium">Contacto y domicilio</th>
                     <th className="px-4 py-3 font-medium">Registro</th>
                     <th className="px-4 py-3 font-medium text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((u) => (
-                    <tr key={u.id} className="border-b last:border-0 hover:bg-muted/30">
+                  {users.map((u) => {
+                    const edad = edadDesde(u.runner?.fechaNacimiento);
+                    return (
+                    <tr key={u.id} className="border-b last:border-0 hover:bg-muted/30 align-top">
                       <td className="px-4 py-3">
-                        <span className="font-medium text-foreground">{u.nombre || "—"}</span>
+                        <span className="font-medium text-foreground">
+                          {u.runner?.nombres || u.runner?.apellidos
+                            ? `${u.runner?.nombres || ""} ${u.runner?.apellidos || ""}`.trim()
+                            : u.nombre || "—"}
+                        </span>
                         {u.role && u.role !== "user" && (
                           <Badge variant="secondary" className="ml-2 text-[10px] uppercase">
                             {u.role}
                           </Badge>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground">{u.email}</td>
+                      <td className="px-4 py-3">
+                        <span className="text-muted-foreground break-all">{u.email}</span>
+                        {u.emailVerified ? (
+                          <Badge className="ml-1.5 text-[10px] bg-green-100 text-green-800 border border-green-200" variant="outline">
+                            <MailCheck className="size-2.5 mr-1" /> Verificada
+                          </Badge>
+                        ) : (
+                          <Badge className="ml-1.5 text-[10px] bg-amber-100 text-amber-800 border border-amber-200" variant="outline">
+                            <MailX className="size-2.5 mr-1" /> Sin confirmar
+                          </Badge>
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         {u.runner ? (
-                          <span className="text-xs">
-                            <Badge variant="outline" className="mr-1.5">{u.runner.cedula}</Badge>
-                            {u.runner.nombres} {u.runner.apellidos}
-                          </span>
+                          <>
+                            <Badge variant="outline" className="mr-1.5 text-[10px]">
+                              {TIPO_DOC_LABEL[u.runner.documentType || ""] || u.runner.documentType || "Doc."}
+                            </Badge>
+                            <span className="text-xs text-foreground">{u.runner.cedula}</span>
+                          </>
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground text-xs">{fecha(u.createdAt)}</td>
+                      <td className="px-4 py-3 text-muted-foreground text-xs">
+                        {u.runner?.fechaNacimiento
+                          ? `${isoToFecha(u.runner.fechaNacimiento)}${edad !== "" ? ` · ${edad} años` : ""}`
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground text-xs">
+                        {u.runner?.genero
+                          ? GENERO_LABEL[u.runner.genero] || u.runner.genero
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground text-xs">
+                        {u.runner?.telefono || u.runner?.pais || u.runner?.estado || u.runner?.ciudad ? (
+                          <>
+                            {u.runner?.telefono && (
+                              <span className="block">{u.runner.telefono}</span>
+                            )}
+                            <span className="block">
+                              {[u.runner?.pais, u.runner?.estado, u.runner?.ciudad]
+                                .filter(Boolean)
+                                .join(" · ") || "—"}
+                            </span>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground text-xs">
+                        {fecha(u.createdAt)}
+                        {u.runner?._count?.registrations != null && (
+                          <span className="block text-[11px]">
+                            {u.runner._count.registrations} inscrip.
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
                           <Button
@@ -414,12 +742,28 @@ export default function UsuariosPage() {
                             className="gap-1.5"
                           >
                             <KeyRound className="size-3.5" />
-                            Clave temporal
+                            Clave
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setDeleteUser(u);
+                              setDeleteConfirmText("");
+                              setDeleteInscripciones(true);
+                              setDeleteResult("");
+                              setDeleteError("");
+                            }}
+                            className="gap-1.5 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                          >
+                            <Trash2 className="size-3.5" />
+                            Eliminar
                           </Button>
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -779,6 +1123,349 @@ export default function UsuariosPage() {
                 <Button onClick={saveEdit} disabled={savingEdit} className="gap-1.5">
                   {savingEdit && <VbrLoader className="size-3.5" />}
                   Guardar cambios
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Modal: Eliminar usuario por COMPLETO ── */}
+      <Dialog
+        open={!!deleteUser}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setDeleteUser(null);
+            setDeleteConfirmText("");
+            setDeleteResult("");
+            setDeleteError("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          {deleteResult ? (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <Check className="size-4 text-green-600" />
+                  Usuario eliminado por completo
+                </DialogTitle>
+                <DialogDescription>
+                  La persona quedó fuera del sistema: su cuenta, sesión y
+                  tokens ya no existen.
+                </DialogDescription>
+              </DialogHeader>
+              <p className="text-sm rounded-md border border-green-200 bg-green-50 px-3 py-2.5 text-green-800">
+                {deleteResult}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                No hay cachés ni copias de datos personales fuera de la base de
+                datos: la cookie de sesión se valida contra la BD en cada
+                petición, así que murió con el borrado de la cuenta.
+              </p>
+              <DialogFooter>
+                <Button
+                  onClick={() => {
+                    setDeleteUser(null);
+                    setDeleteConfirmText("");
+                    setDeleteResult("");
+                  }}
+                >
+                  Listo
+                </Button>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-red-700">
+                  <ShieldAlert className="size-5" />
+                  Eliminar usuario definitivamente
+                </DialogTitle>
+                <DialogDescription>
+                  Esta acción es PERMANENTE y no se puede deshacer. Se borra de
+                  la base de datos (Turso en producción):
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="rounded-md border px-3 py-2.5 text-sm bg-muted/40">
+                <p className="font-medium text-foreground">
+                  {deleteUser?.runner?.nombres || deleteUser?.runner?.apellidos
+                    ? `${deleteUser?.runner?.nombres || ""} ${deleteUser?.runner?.apellidos || ""}`.trim()
+                    : deleteUser?.nombre || "—"}
+                </p>
+                <p className="text-xs text-muted-foreground break-all">
+                  {deleteUser?.email}
+                </p>
+                {deleteUser?.runner?.cedula && (
+                  <p className="text-xs text-muted-foreground">
+                    Documento: {deleteUser.runner.cedula}
+                  </p>
+                )}
+              </div>
+
+              <ul className="text-sm text-muted-foreground space-y-1.5">
+                <li className="flex items-start gap-2">
+                  <Trash2 className="size-3.5 mt-0.5 shrink-0 text-red-500" />
+                  La cuenta de acceso y su contraseña (borrado inmediato)
+                </li>
+                <li className="flex items-start gap-2">
+                  <Trash2 className="size-3.5 mt-0.5 shrink-0 text-red-500" />
+                  Sus tokens de sesión/recuperación/verificación — la sesión
+                  activa de esa persona muere al instante
+                </li>
+                <li className="flex items-start gap-2">
+                  <Trash2 className="size-3.5 mt-0.5 shrink-0 text-red-500" />
+                  Su ficha deportiva vinculada
+                </li>
+              </ul>
+
+              <label className="flex items-start gap-2.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={deleteInscripciones}
+                  onChange={(e) => setDeleteInscripciones(e.target.checked)}
+                  className="mt-0.5 size-4"
+                />
+                <span className="text-amber-900">
+                  <strong>
+                    Borrar también sus inscripciones históricas
+                  </strong>{" "}
+                  (recomendado para eliminar a la persona por completo del
+                  sistema). Si lo desmarcas, las inscripciones se conservan
+                  como datos de organización, desvinculadas de la ficha.
+                </span>
+              </label>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="delete-confirm">
+                  Para confirmar, escribe <strong>ELIMINAR</strong> en mayúsculas:
+                </Label>
+                <Input
+                  id="delete-confirm"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="ELIMINAR"
+                  autoComplete="off"
+                />
+              </div>
+
+              {deleteError && (
+                <p className="text-xs rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-700">
+                  {deleteError}
+                </p>
+              )}
+
+              <DialogFooter className="gap-2">
+                <Button
+                  variant="outline"
+                  disabled={deleting}
+                  onClick={() => {
+                    setDeleteUser(null);
+                    setDeleteConfirmText("");
+                    setDeleteError("");
+                  }}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  onClick={eliminarUsuario}
+                  disabled={
+                    deleting || deleteConfirmText.trim().toUpperCase() !== "ELIMINAR"
+                  }
+                  className="gap-1.5 bg-red-600 text-white hover:bg-red-500 disabled:opacity-50"
+                >
+                  {deleting && <VbrLoader className="size-3.5" />}
+                  <Trash2 className="size-3.5" />
+                  Eliminar por completo
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Modal: Importar usuarios desde Excel/CSV ── */}
+      <Dialog
+        open={importOpen}
+        onOpenChange={(open) => {
+          if (!open && !importing) {
+            setImportOpen(false);
+            setImportError("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Upload className="size-4 text-blue-600" />
+              Importar usuarios (Excel / CSV)
+            </DialogTitle>
+            <DialogDescription>
+              Carga data histórica de eventos anteriores. Las filas que ya
+              existan (por número de documento o por correo) se OMITEN
+              automáticamente — nunca se duplican atletas.
+            </DialogDescription>
+          </DialogHeader>
+
+          {!importReport ? (
+            <div className="space-y-4">
+              <div className="rounded-md border bg-muted/40 px-3 py-3 text-sm text-muted-foreground space-y-1.5">
+                <p className="flex items-start gap-2">
+                  <Info className="size-3.5 mt-0.5 shrink-0 text-blue-600" />
+                  Cabeceras reconocidas (en cualquier orden, con o sin
+                  acentos): Nombres · Apellidos · Tipo de Documento · Número de
+                  Documento · Fecha de Nacimiento · Sexo · Correo · Teléfono ·
+                  País · Estado · Ciudad · Equipo · Contraseña (opcional).
+                </p>
+                <p className="flex items-start gap-2">
+                  <AlertTriangle className="size-3.5 mt-0.5 shrink-0 text-amber-500" />
+                  Obligatorios por fila: documento, nombres y apellidos. Sin
+                  contraseña se genera una clave temporal (se muestra una vez
+                  al terminar).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={descargarPlantilla}
+                  className="gap-1.5"
+                >
+                  <Download className="size-3.5" />
+                  Descargar plantilla CSV
+                </Button>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="import-file">Archivo (.xlsx o .csv)</Label>
+                <input
+                  ref={importInputRef}
+                  id="import-file"
+                  type="file"
+                  accept=".xlsx,.csv,.txt"
+                  onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                  className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-sm file:text-primary-foreground"
+                />
+                {importFile && (
+                  <p className="text-xs text-muted-foreground">
+                    {importFile.name} —{" "}
+                    {(importFile.size / 1024).toFixed(1)} KB
+                  </p>
+                )}
+              </div>
+
+              {importError && (
+                <p className="text-xs rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-700">
+                  {importError}
+                </p>
+              )}
+
+              <DialogFooter className="gap-2">
+                <Button variant="outline" onClick={() => setImportOpen(false)} disabled={importing}>
+                  Cancelar
+                </Button>
+                <Button
+                  onClick={importarUsuarios}
+                  disabled={importing || !importFile}
+                  className="gap-1.5"
+                >
+                  {importing && <VbrLoader className="size-3.5" />}
+                  <Upload className="size-3.5" />
+                  Importar usuarios
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-md border px-2 py-3">
+                  <p className="text-xl font-bold text-foreground">
+                    {importReport.totalFilas}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">Filas leídas</p>
+                </div>
+                <div className="rounded-md border border-green-200 bg-green-50 px-2 py-3">
+                  <p className="text-xl font-bold text-green-700">
+                    {importReport.creados}
+                  </p>
+                  <p className="text-[11px] text-green-700">Creados</p>
+                </div>
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-3">
+                  <p className="text-xl font-bold text-amber-700">
+                    {importReport.omitidos}
+                  </p>
+                  <p className="text-[11px] text-amber-700">Omitidos</p>
+                </div>
+              </div>
+
+              {importReport.detalle.creados.length > 0 && (
+                <div className="space-y-1.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Cuentas creadas
+                  </h3>
+                  <div className="max-h-48 overflow-y-auto rounded-md border">
+                    {importReport.detalle.creados.map((c) => (
+                      <div
+                        key={`c-${c.fila}`}
+                        className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs last:border-0"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-foreground truncate">
+                            {c.nombre}
+                          </p>
+                          <p className="text-muted-foreground truncate">
+                            {c.correo}
+                          </p>
+                        </div>
+                        {c.claveGenerada && (
+                          <span className="font-mono text-[11px] bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 text-blue-800 select-all whitespace-nowrap">
+                            {c.claveGenerada}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-amber-700 flex items-start gap-1.5">
+                    <AlertTriangle className="size-3 mt-0.5 shrink-0" />
+                    Las claves generadas se muestran SOLO una vez — cópialas
+                    ahora para compartirlas con los atletas.
+                  </p>
+                </div>
+              )}
+
+              {importReport.detalle.omitidos.length > 0 && (
+                <div className="space-y-1.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Omitidos (sin duplicar)
+                  </h3>
+                  <div className="max-h-48 overflow-y-auto rounded-md border">
+                    {importReport.detalle.omitidos.map((o, idx) => (
+                      <div
+                        key={`o-${o.fila}-${idx}`}
+                        className="flex items-start justify-between gap-2 border-b px-3 py-2 text-xs last:border-0"
+                      >
+                        <p className="min-w-0 truncate text-muted-foreground">
+                          Fila {o.fila}: {o.dato}
+                        </p>
+                        <span className="shrink-0 text-amber-700">{o.motivo}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <DialogFooter>
+                <Button
+                  onClick={() => {
+                    setImportOpen(false);
+                    setImportReport(null);
+                    setImportFile(null);
+                    if (importInputRef.current) importInputRef.current.value = "";
+                  }}
+                >
+                  Listo
                 </Button>
               </DialogFooter>
             </div>
