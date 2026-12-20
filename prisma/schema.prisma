@@ -458,7 +458,11 @@ model Registration {
   // Banco EMISOR del Pago Móvil (desde qué banco pagó el corredor, con código
   // y nombre — ej. "0134 - Banesco"). Vacío en métodos que no lo piden.
   paymentBank     String  @default("")
-  paymentProofUrl String? // URL del comprobante de pago (imagen)
+  paymentProofUrl String? // URL del comprobante de pago (storage /comprobantes/{eventId}/)
+  // true = el archivo del comprobante fue borrado por la limpieza del panel
+  // («Eliminar comprobantes de este evento»): el registro, la referencia y
+  // el estado siguen intactos; el panel muestra «Comprobante archivado/eliminado»
+  proofArchived   Boolean @default(false)
   status          String  @default("PENDING") // PENDING, APPROVED, REJECTED (únicos)
   rejectReason    String  @default("")   // Motivo obligatorio cuando status = REJECTED
   bibBoxLabel     String  @default("")   // Caja física asignada al aprobar (ej. "Caja 1–99")

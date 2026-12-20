@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Save, ArrowLeft, Sparkles, Plus, Trash2, Info, Shirt, Image as ImageIcon, Trophy, FileText, Package, HandCoins, UploadCloud, Users, Bike, Activity, Zap, Radio, Hash, Landmark, CreditCard, GripVertical, ArrowUp, ArrowDown, Bookmark, Copy, Clock, Mail, Route as RouteIcon, MapPin, TrendingUp, RefreshCw, Calculator, Accessibility, ChevronDown } from "lucide-react";
+import { Save, ArrowLeft, Sparkles, Plus, Trash2, Info, Shirt, Image as ImageIcon, Trophy, FileText, Package, HandCoins, UploadCloud, Users, Bike, Activity, Zap, Radio, Hash, Landmark, CreditCard, GripVertical, ArrowUp, ArrowDown, Bookmark, Copy, Clock, Mail, Route as RouteIcon, MapPin, TrendingUp, RefreshCw, Calculator, Accessibility, ChevronDown, Archive, HardDrive } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import {
@@ -3746,6 +3746,20 @@ export default function EventFormPage({
         </FormSection>
       </motion.div>
 
+      {/* 3b · Comprobantes de pago (SOLO edición): storage por evento
+          /comprobantes/{eventId}/ + limpieza física + migración del base64 */}
+      {mode === "edit" && eventId && (
+        <motion.div {...fadeUp} transition={{ delay: 0.06 }}>
+          <FormSection
+            id="comprobantes-storage"
+            title="3b · Comprobantes de pago (storage y limpieza)"
+            icon={<UploadCloud className="size-5 text-red-500" />}
+          >
+            <ComprobantesStorageSection eventId={eventId} />
+          </FormSection>
+        </motion.div>
+      )}
+
       <motion.div {...fadeUp} transition={{ delay: 0.06 }}>
         <FormSection
           id="categorias"
@@ -5846,6 +5860,218 @@ export default function EventFormPage({
 // hidden), así no se pierde ningún estado interno (borradores de
 // archivos, pestañas, formularios) y la lógica de guardado es la misma.
 // ============================================================
+/** Estado de comprobantes que devuelve GET /api/admin/events/[id]/comprobantes */
+interface ComprobantesStats {
+  modo: "blob" | "memoria" | "inline";
+  prefijo: string;
+  conArchivo: number;
+  legacyBase64: number;
+  archivados: number;
+  bytesLegacy: number;
+  total: number;
+}
+
+function formatoBytes(bytes: number): string {
+  if (!bytes) return "0 KB";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * SECCIÓN «3b · Comprobantes de pago» (solo edición de un evento):
+ * - estado del storage /comprobantes/{eventId}/ (modo, archivos, legado);
+ * - «Eliminar comprobantes de este evento» — con confirmación — borra
+ *   FÍSICAMENTE los archivos del storage y libera el base64 legado de la
+ *   BD, dejando intactos registros, referencias y estados de verificación;
+ *   después, el panel de inscripciones muestra «Comprobante
+ *   archivado/eliminado» en lugar de una imagen rota;
+ * - «Migrar comprobantes antiguos» mueve el base64 legado al storage
+ *   (solo con Vercel Blob conectado).
+ */
+function ComprobantesStorageSection({ eventId }: { eventId: string }) {
+  const { toast } = useToast();
+  const [stats, setStats] = useState<ComprobantesStats | null>(null);
+  const [cargando, setCargando] = useState<boolean>(true);
+  const [limpiando, setLimpiando] = useState<boolean>(false);
+  const [migrando, setMigrando] = useState<boolean>(false);
+
+  const cargar = useCallback(async () => {
+    setCargando(true);
+    try {
+      const res = await fetch(`/api/admin/events/${eventId}/comprobantes`);
+      if (res.ok) setStats(await res.json());
+    } catch {
+      // Silencioso: la sección muestra el estado vacío con reintentar
+    }
+    setCargando(false);
+  }, [eventId]);
+
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+
+  const limpiar = async () => {
+    if (
+      !window.confirm(
+        "¿Eliminar físicamente TODOS los comprobantes de pago de este evento?\n\n" +
+          "Se borran los archivos del storage y cualquier imagen guardada en la base de datos, para liberar espacio.\n\n" +
+          "Los registros de los atletas, sus referencias de pago, montos y el estado de verificación (Aprobado/Pendiente) quedan INTACTOS. Esta acción no se puede deshacer."
+      )
+    ) {
+      return;
+    }
+    setLimpiando(true);
+    try {
+      const res = await fetch(`/api/admin/events/${eventId}/comprobantes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "limpiar" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Error");
+      toast({
+        title: "Comprobantes eliminados",
+        description: `Archivos borrados: ${data.archivosBorrados ?? 0} · Filas archivadas: ${data.filasArchivadas ?? 0}. Los registros y estados siguen intactos.`,
+      });
+      await cargar();
+    } catch (err) {
+      toast({
+        title: "No se pudieron eliminar los comprobantes",
+        description: err instanceof Error ? err.message : "Intenta de nuevo",
+        variant: "destructive",
+      });
+    }
+    setLimpiando(false);
+  };
+
+  const migrar = async () => {
+    setMigrando(true);
+    try {
+      const res = await fetch(`/api/admin/events/${eventId}/comprobantes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "migrar" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Error");
+      toast({
+        title: "Comprobantes migrados",
+        description: `Migrados: ${data.migradas ?? 0} · Espacio liberado en la BD: ${formatoBytes(data.bytesLiberados ?? 0)}.`,
+      });
+      await cargar();
+    } catch (err) {
+      toast({
+        title: "No se pudieron migrar los comprobantes",
+        description: err instanceof Error ? err.message : "Intenta de nuevo",
+        variant: "destructive",
+      });
+    }
+    setMigrando(false);
+  };
+
+  const storageConfigurado = stats ? stats.modo !== "inline" : false;
+
+  return (
+    <div className="space-y-4">
+      {cargando && !stats ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
+          <VbrLoader className="size-4" /> Consultando estado de los comprobantes…
+        </div>
+      ) : !stats ? (
+        <div className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">
+          <span className="text-muted-foreground">No se pudo cargar el estado.</span>
+          <Button type="button" variant="outline" size="sm" onClick={cargar}>
+            <RefreshCw className="size-3.5 mr-1" /> Reintentar
+          </Button>
+        </div>
+      ) : (
+        <>
+          {/* Estado del storage */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium">
+              <HardDrive className="size-3.5" />
+              Storage:{" "}
+              {stats.modo === "blob"
+                ? "Vercel Blob conectado"
+                : stats.modo === "memoria"
+                  ? "Adapter de memoria (E2E)"
+                  : "NO configurado"}
+            </span>
+            <span className="rounded-full border px-2.5 py-1">
+              Prefijo: <code className="text-[11px]">/{stats.prefijo}/</code>
+            </span>
+            <span className="rounded-full border px-2.5 py-1">
+              En storage: <b>{stats.conArchivo}</b>
+            </span>
+            <span className="rounded-full border px-2.5 py-1">
+              Archivados/eliminados: <b>{stats.archivados}</b>
+            </span>
+            <span className="rounded-full border px-2.5 py-1">
+              Base64 en BD: <b>{stats.legacyBase64}</b> ({formatoBytes(stats.bytesLegacy)})
+            </span>
+          </div>
+
+          {/* Aviso cuando el storage NO está configurado */}
+          {!storageConfigurado && (
+            <div className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300">
+              <Info className="size-4 shrink-0" />
+              <div>
+                <b>Vercel Blob no está conectado todavía.</b> Las nuevas
+                inscripciones siguen guardando el comprobante dentro de la base
+                de datos (modo histórico) para no romper el flujo. Conecta el
+                Blob store en Vercel (Dashboard → Storage → Blob → conectar a
+                este proyecto) y las inscripciones nuevas irán a{" "}
+                <code>/{stats.prefijo}/</code>; luego usa «Migrar» para mover
+                las antiguas y liberar la base de datos.
+              </div>
+            </div>
+          )}
+
+          {/* Acciones */}
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={limpiar}
+              disabled={limpiando || (stats.total === 0 && stats.conArchivo === 0)}
+            >
+              {limpiando ? <VbrLoader className="size-3.5" /> : <Trash2 className="size-3.5 mr-1" />}
+              Eliminar comprobantes de este evento
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={migrar}
+              disabled={migrando || !storageConfigurado || stats.legacyBase64 === 0}
+              title={
+                !storageConfigurado
+                  ? "Conecta Vercel Blob para habilitar la migración"
+                  : stats.legacyBase64 === 0
+                    ? "No hay comprobantes guardados en base64"
+                    : `Mueve ${stats.legacyBase64} comprobante(s) de la base de datos al storage`
+              }
+            >
+              {migrando ? <VbrLoader className="size-3.5" /> : <UploadCloud className="size-3.5 mr-1" />}
+              Migrar comprobantes antiguos al storage
+            </Button>
+          </div>
+
+          <p className="text-xs text-muted-foreground">
+            «Eliminar» borra los archivos físicos y libera la base de datos
+            (las filas quedan marcadas como archivadas — el panel muestra la
+            etiqueta «Comprobante archivado/eliminado»). Los registros de los
+            atletas, sus referencias de pago y los estados de verificación
+            NUNCA se tocan.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function FormSection({
   id,
   title,

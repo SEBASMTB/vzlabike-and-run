@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
       `SELECT r.id, r.firstName, r.lastName, r.email, r.phone, r.idNumber,
               r.gender, r.dateOfBirth, r.shirtSize, r.status, r.createdAt,
               r.paymentMethod, r.paymentRef, r.paymentBank, r.totalAmount, r.bibNumber,
-              r.bibBoxLabel, r.rejectReason, r.paymentProofUrl, r.waiverAccepted,
+              r.bibBoxLabel, r.rejectReason, r.paymentProofUrl, r.proofArchived, r.waiverAccepted,
               r.eventId, r.categoryId, r.runnerId,
               r.team, r.club, r.ciudad, r.estado, r.hasShirt,
               r.emergencyContact, r.emergencyPhone,

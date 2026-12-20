@@ -810,6 +810,10 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     categoryId: 'TEXT',
     totalAmount: 'REAL NOT NULL DEFAULT 0',
     paymentProofUrl: 'TEXT',
+    // Comprobante borrado por la limpieza del panel (archivo fuera del
+    // storage): registro/referencia/estado intactos, panel muestra la
+    // etiqueta «Comprobante archivado/eliminado» en vez de imagen rota
+    proofArchived: 'BOOLEAN NOT NULL DEFAULT 0',
     rejectReason: "TEXT NOT NULL DEFAULT ''",
     bibBoxLabel: "TEXT NOT NULL DEFAULT ''",
     // Distancia elegida (módulo de distancias, snapshot al inscribirse)

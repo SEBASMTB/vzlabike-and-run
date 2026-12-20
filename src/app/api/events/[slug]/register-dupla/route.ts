@@ -20,6 +20,7 @@ import {
 } from "@/lib/payment-accounts";
 import { requireUser, getSessionUser } from "@/lib/user-auth";
 import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
+import { guardarComprobante } from "@/lib/comprobante-storage";
 import { computeTakenByDistance } from "@/lib/distances";
 import { isManualSoldOut, quotaWhere, QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
 import { computeRegistrationAmounts } from "@/lib/bcv";
@@ -815,6 +816,14 @@ export async function POST(
       reglamentoSnapshotData = { reglamentoVersion: version, reglamentoSnapshot: texto };
     } catch {}
 
+    // COMPROBANTE DE PAGO → storage /comprobantes/{eventId}/ — UNA sola
+    // subida para la dupla (la dupla paga junta): la misma URL pública en
+    // ambas filas, nunca base64 en la BD. Sin storage configurado o con
+    // fallo, degrada a la data URL para no romper la inscripción.
+    const comprobante = paymentProof
+      ? await guardarComprobante(event.id, paymentProof)
+      : null;
+
     let registrationA;
     let registrationB;
     try {
@@ -843,7 +852,7 @@ export async function POST(
             currency: amounts1.currency,
             paymentMethod: paymentMethod || "",
             paymentRef: paymentRef || "",
-            paymentProofUrl: paymentProof || null,
+            paymentProofUrl: comprobante?.url || null,
             registrationType: "dupla",
             // Enlace cruzado de la dupla (sin migración de esquema)
             recipientName: nombre2,
@@ -881,7 +890,7 @@ export async function POST(
             currency: amounts2.currency,
             paymentMethod: paymentMethod || "",
             paymentRef: partnerRef,
-            paymentProofUrl: paymentProof || null,
+            paymentProofUrl: comprobante?.url || null,
             registrationType: "dupla",
             recipientName: nombre1,
             recipientCedula: cedula1,

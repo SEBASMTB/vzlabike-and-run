@@ -10,6 +10,7 @@ import {
   parsePaymentMethodsEnabled,
 } from "@/lib/payment-accounts";
 import { requireUser, getSessionUser } from "@/lib/user-auth";
+import { guardarComprobante } from "@/lib/comprobante-storage";
 import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
 import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { computeTakenByDistance } from "@/lib/distances";
@@ -946,6 +947,15 @@ export async function POST(
       clientRate: typeof bcvRate === "number" ? bcvRate : null,
     });
 
+    // COMPROBANTE DE PAGO → storage en la carpeta del evento
+    // (/comprobantes/{eventId}/): en la BD solo queda la URL pública junto
+    // a los datos de texto — JAMÁS la imagen en base64. Si el storage no
+    // está configurado o falla, degrada a la data URL de siempre para que
+    // la inscripción nunca se rompa (fila legada migrable desde el panel).
+    const comprobante = paymentProof
+      ? await guardarComprobante(event.id, paymentProof)
+      : null;
+
     const registration = await db.registration.create({
       data: {
         eventId: event.id,
@@ -988,7 +998,7 @@ export async function POST(
           ["movil", "zelle", "divisas"].includes(String(paymentMethod || ""))
             ? String(paymentBank || "").trim()
             : "",
-        paymentProofUrl: paymentProof || null,
+        paymentProofUrl: comprobante?.url || null,
         registrationType: registrationType === "other" ? "other" : "self",
         waiverAccepted: waiverAccepted || false,
         // SNAPSHOT DE AUDITORÍA del Reglamento General de Competencia:

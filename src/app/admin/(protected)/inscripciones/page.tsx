@@ -7,7 +7,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { Search, Filter, CheckCircle, XCircle, Eye, Download, ChevronLeft, ChevronRight, User, Mail, MailCheck, MailX, Send, Loader2, Phone, CreditCard, Hash, Calendar, MapPin, Tag, Info, FileSpreadsheet, ShieldCheck, Image as ImageIcon, X, Ban, Heart, Droplets, Trash2, Undo2, Users, Landmark, Zap, KeyRound, Pencil, ClipboardList, MessageCircle, Accessibility } from "lucide-react";
+import { Search, Filter, CheckCircle, XCircle, Eye, Download, ChevronLeft, ChevronRight, User, Mail, MailCheck, MailX, Send, Loader2, Phone, CreditCard, Hash, Calendar, MapPin, Tag, Info, FileSpreadsheet, ShieldCheck, Image as ImageIcon, X, Ban, Heart, Droplets, Trash2, Undo2, Users, Landmark, Zap, KeyRound, Pencil, ClipboardList, MessageCircle, Accessibility, Archive } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -114,6 +114,9 @@ interface Registration {
   /** Banco EMISOR del Pago Móvil (ej. "0134 - Banesco") */
   paymentBank?: string;
   paymentProofUrl: string | null;
+  /** true = el archivo fue borrado por «Eliminar comprobantes de este evento» →
+   *  el panel muestra la etiqueta «Comprobante archivado/eliminado», jamás imagen rota */
+  proofArchived?: boolean;
   status: string;
   waiverAccepted: boolean;
   createdAt: string;
@@ -3425,8 +3428,22 @@ Quien ya recibió el correo NO lo recibe de nuevo.`
                   />
                 </div>
 
-                {/* Payment Proof Preview */}
-                {selectedReg.paymentProofUrl && (
+                {/* Payment Proof Preview — o etiqueta de ARCHIVADO cuando la
+                    limpieza del evento borró el archivo (jamás imagen rota) */}
+                {selectedReg.proofArchived ? (
+                  <div className="mt-3">
+                    <p className="text-xs text-muted-foreground mb-1">
+                      Comprobante de Pago
+                    </p>
+                    <div
+                      className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300"
+                      title="El archivo fue eliminado por la limpieza de comprobantes del evento. La referencia, el monto y el estado de verificación se conservan."
+                    >
+                      <Archive className="size-4 shrink-0" />
+                      Comprobante archivado/eliminado
+                    </div>
+                  </div>
+                ) : selectedReg.paymentProofUrl && (
                   <div className="mt-3">
                     <p className="text-xs text-muted-foreground mb-1">
                       Comprobante de Pago
