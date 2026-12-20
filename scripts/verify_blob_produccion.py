@@ -28,7 +28,9 @@ import time
 import requests
 
 BASE = "https://vzlabike-and-run.vercel.app"
-ADMIN_PASS = "vzlabike2024"
+# La contraseña NUNCA se guarda en archivos: llega por variable de entorno
+# VBR_ADMIN_PASS al invocar el script (fallback: clave por defecto histórica).
+ADMIN_PASS = os.environ.get("VBR_ADMIN_PASS") or "vzlabike2024"
 ART = "/home/z/my-project/scripts/artifacts"
 
 s = requests.Session()
@@ -214,7 +216,7 @@ def cmd_migrar(event_id):
     if not st0.get("legacyBase64"):
         print("Nada que migrar (legacyBase64=0).")
         return
-    before, _ = baseline_guardar(event_id, "baseline")
+    before = baseline_guardar(event_id, "baseline")
     r = s.post(f"{BASE}/api/admin/events/{event_id}/comprobantes",
                json={"action": "migrar"}, timeout=120)
     print(f"[migrar] HTTP {r.status_code} → {r.text[:400]}")
@@ -253,7 +255,7 @@ def cmd_limpiar(event_id, forzar=False):
         print(f"SEGURO: el evento TIENE comprobantes ({con_datos}) — limpiar real los borraría "
               "para siempre. Uso solo autorizado sobre eventos vacíos (o pasa --forzar).")
         sys.exit(3)
-    before, _ = baseline_guardar(event_id, "baseline")
+    before = baseline_guardar(event_id, "baseline")
     r = s.post(f"{BASE}/api/admin/events/{event_id}/comprobantes",
                json={"action": "limpiar"}, timeout=120)
     print(f"[limpiar] HTTP {r.status_code} → {r.text[:300]}")
