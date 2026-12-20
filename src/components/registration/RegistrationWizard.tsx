@@ -79,7 +79,7 @@ import {
   DISCAPACIDAD_LABEL,
   poolForRunner,
 } from "@/lib/discapacidad";
-import { User, MapPin, Users, Shirt, CreditCard, ChevronLeft, ChevronRight, Check, AlertCircle, DollarSign, Info, ArrowLeft, Pencil, Lock, Smartphone, Wallet, Banknote, Hash, Building2, ShieldCheck, Route, Heart, PartyPopper, Accessibility, Calendar, Trophy, Phone, Mail, Printer, UserCheck, KeyRound, Landmark, Coins, BookOpen, type LucideIcon } from "lucide-react";
+import { User, MapPin, Users, Shirt, CreditCard, ChevronLeft, ChevronRight, Check, AlertCircle, DollarSign, Info, ArrowLeft, Pencil, Lock, Smartphone, Wallet, Banknote, Hash, Building2, ShieldCheck, Route, Heart, PartyPopper, Accessibility, Calendar, Trophy, Phone, Mail, Printer, UserCheck, KeyRound, Landmark, Coins, HandCoins, BookOpen, type LucideIcon } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import {
   TurnstileWidget,
@@ -275,6 +275,7 @@ const PAYMENT_ICONS: Record<string, LucideIcon> = {
   divisas: DollarSign,
   zelle: Wallet,
   binance: Coins,
+  cashea: HandCoins,
 };
 
 /** Tipos de documento de identidad aceptados (V/E/P/Otro — lib compartida) */
@@ -4715,21 +4716,29 @@ function renderStep3({
           {selectedPaymentMethod.requiereReferencia && (
             <div>
               <Label htmlFor="paymentRef" className="mb-1.5 block">
-                <Hash className="size-3.5" /> Número de referencia
+                <Hash className="size-3.5" />{" "}
+                {formData.paymentMethod === "cashea"
+                  ? "Código de la operación / referencia de la inicial"
+                  : "Número de referencia"}
                 <RequiredMark />
               </Label>
               <Input
                 id="paymentRef"
                 value={formData.paymentRef}
                 onChange={(e) => update("paymentRef", e.target.value)}
-                placeholder="Ej. 0012345"
+                placeholder={
+                  formData.paymentMethod === "cashea"
+                    ? "Ej. CH-0012345 (aparece en el comprobante de la app)"
+                    : "Ej. 0012345"
+                }
                 aria-invalid={!!errors.paymentRef}
               />
               <FieldError message={errors.paymentRef} />
               <p className="mt-1.5 flex items-start gap-1 text-[11px] text-gray-400">
                 <Info className="mt-0.5 size-3 shrink-0" />
-                Cada inscripción necesita su propia referencia de pago — no
-                reutilices una usada antes en este evento.
+                {formData.paymentMethod === "cashea"
+                  ? "Copia el código que muestra la app de Cashea al confirmar tu inicial — lo usamos para aprobar tu inscripción."
+                  : "Cada inscripción necesita su propia referencia de pago — no reutilices una usada antes en este evento."}
               </p>
             </div>
           )}
@@ -4797,7 +4806,10 @@ function renderStep3({
           {selectedPaymentMethod.requiereComprobante && (
             <div>
               <Label className="mb-1.5 block">
-                <FileCheckIcon /> Comprobante de pago
+                <FileCheckIcon />{" "}
+                {formData.paymentMethod === "cashea"
+                  ? "Comprobante de la inicial (captura de la app Cashea)"
+                  : "Comprobante de pago"}
                 <RequiredMark />
               </Label>
               <FileUpload
@@ -4805,7 +4817,11 @@ function renderStep3({
                 onChange={(b64) => update("paymentProof", b64)}
                 accept="image/*,.pdf"
                 maxSize={3}
-                label="Arrastra o haz clic para subir el comprobante"
+                label={
+                  formData.paymentMethod === "cashea"
+                    ? "Arrastra o haz clic para subir el comprobante de la operación"
+                    : "Arrastra o haz clic para subir el comprobante"
+                }
                 hint="Se comprime automáticamente en tu dispositivo (máx 3MB)"
               />
               <FieldError message={errors.paymentProof} />

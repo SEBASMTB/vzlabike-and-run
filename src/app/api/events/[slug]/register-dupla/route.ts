@@ -18,7 +18,7 @@ import {
   normalizePaymentRef,
   parsePaymentMethodsEnabled,
 } from "@/lib/payment-accounts";
-import { requireUser } from "@/lib/user-auth";
+import { requireUser, getSessionUser } from "@/lib/user-auth";
 import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
 import { computeTakenByDistance } from "@/lib/distances";
 import { isManualSoldOut, quotaWhere, QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
@@ -188,6 +188,10 @@ export async function POST(
     // SESIÓN OBLIGATORIA (server-side), igual que el flujo individual
     const authError = await requireUser(request);
     if (authError) return authError;
+    // Sesión resuelta (requireUser garantizó que existe): se usa para vincular
+    // la ficha del atleta cuando uno de los dos integrantes es el propio
+    // usuario de la sesión (correo coincidente).
+    const session = await getSessionUser(request);
 
     const contentLength = request.headers.get("content-length");
     if (contentLength && parseInt(contentLength) > 4_000_000) {
@@ -730,6 +734,43 @@ export async function POST(
       upsertRunner(member, v1.dob),
       upsertRunner(partner, v2.dob),
     ]);
+
+    // ── Vinculación cuenta ↔ ficha del atleta (User.runnerId) ──
+    // Si el integrante 1 o 2 de la dupla ES el usuario de la sesión (su
+    // correo), su cuenta se queda con la ficha vinculada — el panel de
+    // Usuarios deja de mostrar la ficha en blanco. Nunca se roba la ficha de
+    // otra cuenta y un fallo no bloquea la dupla.
+    try {
+      if (session && !session.runnerId) {
+        const candidates = [
+          { runnerId: runnerId1, email: member?.email },
+          { runnerId: runnerId2, email: partner?.email },
+        ];
+        for (const c of candidates) {
+          if (!c.runnerId) continue;
+          if (
+            String(c.email || "").trim().toLowerCase() !==
+            session.email.toLowerCase()
+          )
+            continue;
+          const owned = await db.user.findFirst({
+            where: { runnerId: c.runnerId, NOT: { id: session.id } },
+          });
+          if (!owned) {
+            await db.user.update({
+              where: { id: session.id },
+              data: { runnerId: c.runnerId },
+            });
+            break; // una cuenta = una ficha: el primero que coincide gana
+          }
+        }
+      }
+    } catch (linkErr) {
+      console.error(
+        "[API register-dupla] Vinculación user↔runner omitida:",
+        linkErr
+      );
+    }
 
     // ── Creación ATÓMICA de las 2 filas enlazadas ──
     const nombre2 = `${partner.firstName} ${partner.lastName}`.trim();

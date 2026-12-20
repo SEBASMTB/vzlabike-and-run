@@ -103,6 +103,7 @@ BASE_BODY = {
     "estado": "Carabobo",
     "ciudad": "Valencia",
     "waiverAccepted": True,
+    "reglamentoAccepted": True,
 }
 
 b = dict(BASE_BODY, paymentMethod="zelle", paymentRef="E2EZELLE01")
@@ -137,7 +138,8 @@ PARTNER = {
 }
 b = dict({"member": MEMBER, "partner": PARTNER, "category": "Libre",
           "estado": "Carabobo", "ciudad": "Valencia", "pais": "Venezuela"},
-         paymentMethod="divisas", paymentRef="E2EDUPLA01", waiverAccepted=True)
+         paymentMethod="divisas", paymentRef="E2EDUPLA01", waiverAccepted=True,
+         reglamentoAccepted=True)
 st, hd, body = req("POST", "/api/events/e2e-pago-solo/register-dupla", b, USER_COOKIE)
 try:
     err = json.loads(body).get("error", "")

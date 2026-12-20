@@ -77,9 +77,202 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const isUniqueViolation = (err: unknown) =>
   String(err).includes("P2002") || String(err).includes("Unique constraint");
 
+/** ¿La ficha ya pertenece a OTRA cuenta? (nunca se roba una ficha ajena) */
+async function runnerOwner(runnerId: string, notUserId: string) {
+  return db.user.findFirst({
+    where: { runnerId, NOT: { id: notUserId } },
+    select: { id: true, email: true },
+  });
+}
+
+/** Runner por correo EXACTO de la cuenta (tolerante a mayúsculas/minúsculas:
+ * las inscripciones guardan el correo tal como se escribió — "John@Gmail.com"
+ * — mientras las cuentas lo normalizan a minúsculas). */
+async function runnerPorEmail(email: string) {
+  if (!email) return null;
+  const objetivo = email.trim().toLowerCase();
+  if (!objetivo) return null;
+  // 1) coincidencia directa (la forma común: ficha creada desde el wizard o
+  //    desde el registro, cuyo correo ya viene en minúsculas)
+  const directa = await db.runner.findFirst({ where: { email } });
+  if (directa && directa.email && directa.email.toLowerCase() === objetivo)
+    return directa;
+  // 2) candidatos con LIKE (SQLite LIKE es insensible a mayúsculas ASCII)
+  //    y comparación EXACTA en JS — nunca una coincidencia parcial.
+  const candidatas = await db.runner.findMany({
+    where: { email: { contains: objetivo } },
+    take: 20,
+    orderBy: { updatedAt: "desc" },
+  });
+  return (
+    candidatas.find((r) => (r.email || "").trim().toLowerCase() === objetivo) ||
+    null
+  );
+}
+
+/** Inscripción más reciente con el correo de la cuenta (mismo criterio
+ * tolerante de mayúsculas que runnerPorEmail). */
+async function ultimaInscripcionPorEmail(email: string) {
+  if (!email) return null;
+  const objetivo = email.trim().toLowerCase();
+  if (!objetivo) return null;
+  const directa = await db.registration.findFirst({
+    where: { email },
+    orderBy: { createdAt: "desc" },
+  });
+  if (directa && directa.email.toLowerCase() === objetivo) return directa;
+  const candidatas = await db.registration.findMany({
+    where: { email: { contains: objetivo } },
+    take: 20,
+    orderBy: { createdAt: "desc" },
+  });
+  return (
+    candidatas.find((r) => r.email.trim().toLowerCase() === objetivo) || null
+  );
+}
+
+/** Fecha de nacimiento del snapshot de inscripción (String: "DD/MM/YYYY"
+ * o "YYYY-MM-DD") → ISO para el input date del modal. "" si es inválida. */
+function fechaSnapshotAIso(raw: string | null | undefined): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) {
+    const [, dd, mm, yyyy] = m;
+    return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}T12:00:00.000Z`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s}T12:00:00.000Z`;
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? "" : d.toISOString();
+}
+
+/** Ficha del atleta tal como la consume el modal (JSON: fechaNacimiento en
+ * ISO string — igual a lo que llega al cliente tras serializar el Date). */
+interface RunnerFichaJSON {
+  id: string;
+  cedula: string;
+  documentType: string;
+  nombres: string;
+  apellidos: string;
+  fechaNacimiento: string;
+  genero: string;
+  email: string | null;
+  telefono: string | null;
+  pais: string;
+  estado: string | null;
+  ciudad: string | null;
+  team: string | null;
+  tallaFranela: string | null;
+  contactoEmergenciaNombre: string | null;
+  contactoEmergenciaTelefono: string | null;
+  contactoEmergenciaParentesco: string | null;
+}
+
+/** Runner real de Prisma → ficha JSON para el modal (fecha en ISO). */
+function runnerAJSON(r: {
+  id: string;
+  cedula: string;
+  documentType: string;
+  nombres: string;
+  apellidos: string;
+  fechaNacimiento: Date;
+  genero: string;
+  email: string | null;
+  telefono: string | null;
+  pais: string;
+  estado: string | null;
+  ciudad: string | null;
+  team: string | null;
+  tallaFranela: string | null;
+  contactoEmergenciaNombre: string | null;
+  contactoEmergenciaTelefono: string | null;
+  contactoEmergenciaParentesco: string | null;
+}): RunnerFichaJSON {
+  return {
+    id: r.id,
+    cedula: r.cedula,
+    documentType: r.documentType,
+    nombres: r.nombres,
+    apellidos: r.apellidos,
+    fechaNacimiento: new Date(r.fechaNacimiento).toISOString(),
+    genero: r.genero,
+    email: r.email,
+    telefono: r.telefono,
+    pais: r.pais,
+    estado: r.estado,
+    ciudad: r.ciudad,
+    team: r.team,
+    tallaFranela: r.tallaFranela,
+    contactoEmergenciaNombre: r.contactoEmergenciaNombre,
+    contactoEmergenciaTelefono: r.contactoEmergenciaTelefono,
+    contactoEmergenciaParentesco: r.contactoEmergenciaParentesco,
+  };
+}
+
+/**
+ * Construye la ficha VISUAL desde el snapshot de una inscripción
+ * (firstName/lastName/idNumber/… se guardan íntegros al inscribirse).
+ * NO es un Runner real: `runnerId` queda null y `runnerFuente="inscripcion"`
+ * — al guardar desde el modal (PUT con cédula) la ficha se CREA con estos
+ * datos y queda vinculada.
+ */
+function fichaDesdeInscripcion(reg: {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  idNumber: string;
+  documentType: string;
+  gender: string;
+  dateOfBirth: string | null;
+  shirtSize: string | null;
+  estado: string;
+  ciudad: string;
+  pais: string;
+  team: string;
+  club: string;
+  emergName: string;
+  emergPhone: string;
+  emergRelation: string;
+}): RunnerFichaJSON {
+  return {
+    id: "", // snapshot — NO es id de Runner; el PUT crea la ficha real
+    cedula: reg.idNumber || "",
+    documentType: reg.documentType || "CEDULA",
+    nombres: reg.firstName || "",
+    apellidos: reg.lastName || "",
+    fechaNacimiento: fechaSnapshotAIso(reg.dateOfBirth),
+    genero: reg.gender || "",
+    email: reg.email || "",
+    telefono: reg.phone || "",
+    pais: reg.pais || "Venezuela",
+    estado: reg.estado || null,
+    ciudad: reg.ciudad || null,
+    team: reg.team || reg.club || null,
+    tallaFranela: reg.shirtSize || null,
+    contactoEmergenciaNombre: reg.emergName || null,
+    contactoEmergenciaTelefono: reg.emergPhone || null,
+    contactoEmergenciaParentesco: reg.emergRelation || null,
+  };
+}
+
 /**
  * GET — ficha completa de la cuenta + Runner vinculado para el modal
  * de edición del panel "Usuarios". Nunca incluye passwordHash.
+ *
+ * CADENA DE RESOLUCIÓN (bug: cuentas con ficha en blanco):
+ *  1. runnerId ya vinculado → como siempre.
+ *  2. Runner con email EXACTO del correo de la cuenta → se VINCULA y se
+ *     muestra (repara al vuelo cuentas que se inscribieron sin quedar
+ *     enlazadas — p. ej. altas previas a la vinculación automática).
+ *  3. Última inscripción con ese correo:
+ *     3a. con runnerId (ficha real) → se vincula y se muestra.
+ *     3b. sin runnerId → Runner por variantes de la cédula del snapshot →
+ *         se vincula y se muestra; si tampoco existe, se muestra el
+ *         snapshot (fuente="inscripcion") para que al guardar se cree y
+ *         vincule la ficha con los datos reales del atleta.
+ * La vinculación automática SOLO ocurre si la ficha no pertenece a otra
+ * cuenta (ownership check) — jamás se roba una ficha ajena.
  */
 export async function GET(
   request: NextRequest,
@@ -108,7 +301,87 @@ export async function GET(
       return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
     }
 
-    return NextResponse.json({ ok: true, user });
+    let runnerId = user.runnerId;
+    let runner: RunnerFichaJSON | null = user.runner
+      ? runnerAJSON(user.runner)
+      : null;
+    let runnerFuente: string | null = runner ? "vinculado" : null;
+    let vinculado = false; // true si ESTE GET acabó de reparar el vínculo
+
+    // ── 2. Runner por correo exacto de la cuenta ──
+    if (!runnerId) {
+      const porEmail = await runnerPorEmail(user.email);
+      if (porEmail && !(await runnerOwner(porEmail.id, id))) {
+        await db.user.update({ where: { id }, data: { runnerId: porEmail.id } });
+        runnerId = porEmail.id;
+        runner = runnerAJSON(porEmail);
+        runnerFuente = "email";
+        vinculado = true;
+        console.log(
+          `[API admin users] GET ficha: ficha ${porEmail.id} vinculada por CORREO EXACTO a user ${id} (${user.email})`
+        );
+      }
+    }
+
+    // ── 3. Inscripción más reciente del correo de la cuenta ──
+    if (!runnerId) {
+      const reg = await ultimaInscripcionPorEmail(user.email);
+      if (reg) {
+        // 3a. La inscripción apunta a una ficha real sin dueño → vincular
+        if (reg.runnerId) {
+          if (!(await runnerOwner(reg.runnerId, id))) {
+            await db.user.update({
+              where: { id },
+              data: { runnerId: reg.runnerId },
+            });
+            runnerId = reg.runnerId;
+            runner = await db.runner
+              .findUnique({ where: { id: reg.runnerId }, select: RUNNER_FICHA_SELECT })
+              .then((r) => (r ? runnerAJSON(r) : null));
+            runnerFuente = "inscripcion";
+            vinculado = true;
+            console.log(
+              `[API admin users] GET ficha: ficha ${reg.runnerId} (de la inscripción) vinculada a user ${id}`
+            );
+          }
+        } else {
+          // 3b. Runner por variantes de la cédula del snapshot
+          const cedulaSnap = reg.recipientCedula || reg.idNumber || "";
+          const variants = cedulaVariants(cedulaSnap);
+          const porCedula = variants.length
+            ? await db.runner.findFirst({
+                where: { OR: variants.map((v) => ({ cedula: v })) },
+              })
+            : null;
+          if (porCedula && !(await runnerOwner(porCedula.id, id))) {
+            await db.user.update({
+              where: { id },
+              data: { runnerId: porCedula.id },
+            });
+            runnerId = porCedula.id;
+            runner = runnerAJSON(porCedula);
+            runnerFuente = "cedula";
+            vinculado = true;
+            console.log(
+              `[API admin users] GET ficha: ficha ${porCedula.id} vinculada por CÉDULA (${cedulaSnap}) a user ${id}`
+            );
+          } else if (!porCedula) {
+            // Sin ficha por ningún camino: mostrar los datos REALES de la
+            // inscripción para que queden visibles (y al guardar se cree la
+            // ficha con ellos). Nada más de "Sin especificar" a ciegas.
+            runner = fichaDesdeInscripcion(reg);
+            runnerFuente = "inscripcion";
+          }
+        }
+      }
+    }
+
+    return NextResponse.json({
+      ok: true,
+      user: { ...user, runnerId, runner },
+      runnerFuente,
+      vinculado,
+    });
   } catch (err) {
     console.error("[API admin users] GET ficha error:", err);
     return NextResponse.json(
@@ -214,6 +487,13 @@ export async function PUT(
     }
     const cedulaChanged =
       Boolean(existingRunner) && existingRunner!.cedula !== cedula;
+    // Cuenta SIN ficha + cédula que ya existe en un Runner SIN dueño →
+    // se ADOPTA esa ficha (se vincula y se actualiza con los datos del
+    // formulario) en vez de rechazar con 409. Es la reparación de cuentas
+    // antiguas: la inscripción ya creó el Runner y este PUT solo lo enlaza
+    // a la cuenta que le corresponde. NUNCA se adopta la ficha de otra
+    // cuenta y si la cuenta YA tenía ficha, se conserva el 409 previo.
+    let adoptRunner: { id: string } | null = null;
     if (cedula && (!existingRunner || cedulaChanged)) {
       // Aviso si la cédula ya pertenece a OTRO atleta — comparación tolerante
       // por variantes de formato ("12345678" ≈ "V12345678" ≈ "V-12.345.678").
@@ -227,12 +507,26 @@ export async function PUT(
           })
         : null;
       if (taken) {
-        return NextResponse.json(
-          {
-            error: `La cédula ${cedula} ya pertenece a otro atleta: ${taken.nombres} ${taken.apellidos}.`,
-          },
-          { status: 409 }
-        );
+        if (existingRunner) {
+          // La cuenta ya tiene ficha: la cédula escrita es de OTRO atleta
+          return NextResponse.json(
+            {
+              error: `La cédula ${cedula} ya pertenece a otro atleta: ${taken.nombres} ${taken.apellidos}.`,
+            },
+            { status: 409 }
+          );
+        }
+        const owner = await db.user.findFirst({
+          where: { runnerId: taken.id, NOT: { id } },
+          select: { id: true },
+        });
+        if (owner) {
+          return NextResponse.json(
+            { error: "Esta cédula ya pertenece a otro usuario registrado." },
+            { status: 409 }
+          );
+        }
+        adoptRunner = { id: taken.id };
       }
     }
 
@@ -311,6 +605,13 @@ export async function PUT(
     // ── Persistencia ──
     let runnerId = existingRunner?.id ?? null;
     let runnerCreated = false;
+    const runnerAdopted = Boolean(adoptRunner);
+
+    // Adopción: la cuenta no tenía ficha y la cédula corresponde a un Runner
+    // existente sin dueño → se enlaza y se actualiza con los datos guardados.
+    if (!runnerId && adoptRunner) {
+      runnerId = adoptRunner.id;
+    }
 
     if (!runnerId && cedula) {
       // Atleta NUEVO: ficha creada y vinculada (mismo patrón de /api/auth/me)
@@ -474,7 +775,7 @@ export async function PUT(
     }
 
     console.log(
-      `[API admin users] ficha editada por admin — user ${id} (runner ${runnerId ?? "sin ficha"}, fichaNueva=${runnerCreated}, cedulaCambio=${cedulaChanged}, emailCambio=${accountEmail !== user.email})`
+      `[API admin users] ficha editada por admin — user ${id} (runner ${runnerId ?? "sin ficha"}, fichaNueva=${runnerCreated}, fichaAdoptada=${runnerAdopted}, cedulaCambio=${cedulaChanged}, emailCambio=${accountEmail !== user.email})`
     );
 
     const [freshUser, freshRunner] = await Promise.all([
@@ -492,6 +793,7 @@ export async function PUT(
       user: freshUser,
       runner: freshRunner,
       runnerCreated,
+      runnerAdopted,
       cedulaChanged,
       emailChanged: accountEmail !== user.email,
     });

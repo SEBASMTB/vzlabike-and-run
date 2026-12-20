@@ -221,6 +221,12 @@ export default function UsuariosPage() {
   // Modal de edición de ficha
   const [editId, setEditId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
+  // Origen de los datos mostrados en el modal (lo calcula el servidor GET):
+  // "vinculado" = ficha real ya vinculada · "email"/"cedula"/"inscripcion" =
+  // el GET encontró y vinculó la ficha por correo/cédula o toma el snapshot
+  // de la inscripción (al guardar se crea y vincula la ficha real).
+  const [runnerFuente, setRunnerFuente] = useState<string | null>(null);
+  const [vinculadoAuto, setVinculadoAuto] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState("");
@@ -507,6 +513,8 @@ export default function UsuariosPage() {
     setSavingEdit(false);
     setForm(EMPTY_EDIT_FORM);
     setNoRunner(!u.runnerId);
+    setRunnerFuente(null);
+    setVinculadoAuto(false);
     try {
       const res = await fetch(`/api/admin/users/${u.id}`, { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
@@ -521,6 +529,8 @@ export default function UsuariosPage() {
           : data?.user?.email || u.email;
       setEditTitle(titulo);
       setNoRunner(!data?.user?.runnerId);
+      setRunnerFuente(data?.runnerFuente ?? (r ? "vinculado" : null));
+      setVinculadoAuto(Boolean(data?.vinculado));
       const telSplit = splitTelefono(r?.telefono || "", "");
       const docGuardado = r?.documentType || "";
       setForm({
@@ -560,6 +570,8 @@ export default function UsuariosPage() {
     setEditError("");
     setEditSaved(false);
     setForm(EMPTY_EDIT_FORM);
+    setRunnerFuente(null);
+    setVinculadoAuto(false);
   };
 
   const saveEdit = async () => {
@@ -1048,7 +1060,24 @@ export default function UsuariosPage() {
                 </p>
               )}
 
-              {noRunner && (
+              {noRunner && runnerFuente === "inscripcion" && (
+                <p className="text-xs rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-blue-800">
+                  Esta cuenta aún no tiene ficha de atleta vinculada, pero los
+                  datos se recuperaron de su inscripción más reciente. Al
+                  guardar, la ficha se crea con estos datos y queda vinculada
+                  automáticamente.
+                </p>
+              )}
+              {!noRunner && vinculadoAuto && (
+                <p className="text-xs rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-800">
+                  Ficha vinculada automáticamente ({runnerFuente === "email"
+                    ? "por correo coincidente"
+                    : runnerFuente === "cedula"
+                      ? "por cédula coincidente"
+                      : "desde la inscripción"}) — ya no aparece en blanco.
+                </p>
+              )}
+              {noRunner && runnerFuente !== "inscripcion" && (
                 <p className="text-xs rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">
                   Esta cuenta aún no tiene ficha de atleta vinculada. Si guardas
                   una cédula válida, la ficha se crea y queda vinculada
@@ -1149,10 +1178,14 @@ export default function UsuariosPage() {
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="edit-telefono">Teléfono / WhatsApp</Label>
-                    <div className="flex gap-2">
+                    {/* Columna en móvil (nada se desborda) y fila fija en sm+:
+                        el selector de país queda a 170px con espacio para
+                        crecer y el input toma el resto — sin scroll horizontal
+                        dentro del modal en ningún ancho. */}
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <select
                         aria-label="Código internacional"
-                        className={`${SELECT_CLS} w-[170px] shrink-0`}
+                        className={`${SELECT_CLS} sm:w-[170px] sm:max-w-[45%] sm:shrink-0`}
                         value={form.phoneCode || "__otro__"}
                         onChange={(e) => {
                           const cod = e.target.value === "__otro__" ? "" : e.target.value;
@@ -1168,6 +1201,7 @@ export default function UsuariosPage() {
                       <Input
                         id="edit-telefono"
                         placeholder="412-1234567"
+                        className="min-w-0 flex-1"
                         value={splitTelefono(form.telefono, form.phoneCode).numero}
                         onChange={(e) =>
                           setField(

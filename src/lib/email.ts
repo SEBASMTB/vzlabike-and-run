@@ -53,6 +53,7 @@ function generatePreRegistrationHTML(data: EmailRegistrationData): string {
     pago_movil: "Pago Movil",
     transferencia: "Transferencia Bancaria",
     efectivo: "Efectivo",
+    cashea: "Cashea (cuotas)",
   };
 
   const paymentLabel = paymentLabels[data.paymentMethod] || data.paymentMethod;

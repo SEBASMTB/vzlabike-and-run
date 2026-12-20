@@ -396,4 +396,13 @@ export const METODOS_PAGO: MetodoPago[] = [
     requiereReferencia: true,
     requiereComprobante: false,
   },
+  {
+    id: "cashea",
+    label: "Cashea (cuotas)",
+    descripcion:
+      "Paga la inicial de tu inscripción con Cashea y sube el comprobante de la operación",
+    moneda: "Bs",
+    requiereReferencia: true,
+    requiereComprobante: true,
+  },
 ];

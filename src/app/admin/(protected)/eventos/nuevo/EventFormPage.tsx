@@ -3730,7 +3730,7 @@ export default function EventFormPage({
                 vive en la sección 4, debajo de la tabla de categorías. */}
             <div className="space-y-2">
               <Label className="flex items-center gap-1 text-sm font-semibold">
-                <HandCoins className="size-3.5" /> Cuentas para pagar (Pago Móvil, Zelle, Binance…)
+                <HandCoins className="size-3.5" /> Cuentas para pagar (Pago Móvil, Zelle, Binance, Cashea…)
               </Label>
               <p className="text-xs text-muted-foreground">
                 Estas cuentas se muestran al corredor únicamente en el Paso 3
@@ -6623,6 +6623,7 @@ const ACCOUNT_METHODS = [
   "zelle",
   "binance",
   "divisas",
+  "cashea",
   "otro",
 ] as const;
 
@@ -6658,6 +6659,19 @@ function accountFieldsFor(method: string): Array<{
       return [
         { key: "banco", label: "Banco / Entidad", placeholder: "Ej. Bank of America" },
         { key: "cuenta", label: "Número de cuenta", placeholder: "0000000000" },
+      ];
+    case "cashea":
+      return [
+        {
+          key: "comercio",
+          label: "Nombre del comercio / usuario en Cashea",
+          placeholder: "Ej. VBR C.A. o @vbrrunning",
+        },
+        {
+          key: "enlacePago",
+          label: "Enlace de pago / código o RIF afiliado",
+          placeholder: "Ej. https://app.cashea.com/… o RIF J-12345678-9",
+        },
       ];
     default:
       return [{ key: "notas", label: "Instrucciones", placeholder: "Indicaciones del pago" }];
@@ -6768,13 +6782,21 @@ function PaymentAccountsEditor({
               ))}
             </div>
 
-            {acc.method === "movil" && (
+            {(acc.method === "movil" || acc.method === "cashea") && (
               <div className="space-y-1">
-                <Label className="text-xs">Notas adicionales (opcional)</Label>
+                <Label className="text-xs">
+                  {acc.method === "cashea"
+                    ? "Instrucciones breves para el corredor"
+                    : "Notas adicionales (opcional)"}
+                </Label>
                 <Input
                   value={acc.notas || ""}
                   onChange={(e) => updateAccount(idx, { notas: e.target.value })}
-                  placeholder="Ej. Solo pagos móviles nacionales"
+                  placeholder={
+                    acc.method === "cashea"
+                      ? "Ej. Selecciona Cashea, realiza tu inicial y sube el comprobante de la operación aquí"
+                      : "Ej. Solo pagos móviles nacionales"
+                  }
                   className="h-8 text-sm"
                 />
               </div>

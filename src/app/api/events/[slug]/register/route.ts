@@ -9,7 +9,7 @@ import {
   normalizePaymentRef,
   parsePaymentMethodsEnabled,
 } from "@/lib/payment-accounts";
-import { requireUser } from "@/lib/user-auth";
+import { requireUser, getSessionUser } from "@/lib/user-auth";
 import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
 import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { computeTakenByDistance } from "@/lib/distances";
@@ -67,6 +67,10 @@ export async function POST(
     // inscribirse llamando a la API directamente.
     const authError = await requireUser(request);
     if (authError) return authError;
+    // Sesión resuelta (requireUser garantizó que existe): se usa para
+    // vincular la ficha del atleta (User.runnerId) cuando el corredor
+    // inscribe "Para mí" con el correo de su propia cuenta.
+    const session = await getSessionUser(request);
 
     // Limit request body size. El comprobante viaja como base64 dentro del
     // JSON; el cliente ya comprime imágenes (máx 1600px) y topea PDFs en 3MB.
@@ -861,6 +865,39 @@ export async function POST(
     } catch (runnerErr) {
       // El Runner es una mejora de datos: si falla, la inscripción continúa
       console.error("[API register] Runner upsert omitido:", runnerErr);
+    }
+
+    // ── Vinculación cuenta ↔ ficha del atleta (User.runnerId) ──
+    // Al inscribirse "Para mí" el corredor usa el correo de SU cuenta: si la
+    // cuenta aún no tiene ficha vinculada, se enlaza aquí al Runner recién
+    // creado/actualizado. Sin esto, el panel de Usuarios mostraba "Esta cuenta
+    // aún no tiene ficha de atleta vinculada" y TODOS los campos en blanco
+    // aunque la inscripción hubiera guardado nombres, cédula, teléfono, etc.
+    // Reglas de seguridad:
+    //  - Solo "Para mí" (registrationType ≠ "other") Y el correo de la
+    //    inscripción ES el correo de la sesión — nunca se vincula la ficha de
+    //    OTRA persona ("Para otra persona", dupla del compañero) a esta cuenta.
+    //  - Nunca se roba la ficha de otra cuenta (ownership check).
+    //  - Nunca bloquea la inscripción: la vinculación es una mejora de datos.
+    try {
+      if (
+        runnerId &&
+        String(registrationType || "self") !== "other" &&
+        String(email || "").trim().toLowerCase() ===
+          String(session?.email || "").toLowerCase()
+      ) {
+        const owned = await db.user.findFirst({
+          where: { runnerId, NOT: { id: session!.id } },
+        });
+        if (!owned) {
+          await db.user.update({
+            where: { id: session!.id },
+            data: { runnerId },
+          });
+        }
+      }
+    } catch (linkErr) {
+      console.error("[API register] Vinculación user↔runner omitida:", linkErr);
     }
 
     // ── Dorsal: NO se asigna aquí (se asigna al APROBAR, dentro del lote

@@ -7,7 +7,7 @@
  */
 
 export interface PaymentAccount {
-  method: string; // movil | transferencia | zelle | binance | divisas | otro
+  method: string; // movil | transferencia | zelle | binance | divisas | cashea | otro
   label?: string; // Nombre visible, ej. "Pago Móvil Banesco"
   banco?: string;
   telefono?: string; // Teléfono afiliado al Pago Móvil
@@ -15,6 +15,8 @@ export interface PaymentAccount {
   correo?: string; // Correo para Zelle
   wallet?: string; // Binance ID / wallet
   cuenta?: string; // Número de cuenta para transferencia
+  comercio?: string; // Cashea: nombre del comercio / usuario en la plataforma
+  enlacePago?: string; // Cashea: enlace de pago / código o RIF afiliado
   notas?: string;
 }
 
@@ -24,6 +26,7 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   zelle: "Zelle",
   binance: "Binance",
   divisas: "Divisas / Efectivo",
+  cashea: "Cashea",
   otro: "Otro",
 };
 
@@ -42,6 +45,8 @@ export function accountLines(acc: PaymentAccount): string[] {
   if (acc.cedula?.trim()) lines.push(`Cédula/RIF: ${acc.cedula.trim()}`);
   if (acc.correo?.trim()) lines.push(`Correo: ${acc.correo.trim()}`);
   if (acc.wallet?.trim()) lines.push(`Wallet/ID: ${acc.wallet.trim()}`);
+  if (acc.comercio?.trim()) lines.push(`Comercio Cashea: ${acc.comercio.trim()}`);
+  if (acc.enlacePago?.trim()) lines.push(`Enlace/código: ${acc.enlacePago.trim()}`);
   if (acc.notas?.trim()) lines.push(acc.notas.trim());
   return lines;
 }
@@ -64,6 +69,7 @@ export const ENABLED_PAYMENT_METHOD_IDS = [
   "divisas",
   "zelle",
   "binance",
+  "cashea",
 ] as const;
 
 /**
@@ -164,6 +170,8 @@ export function parsePaymentAccounts(
       correo: a.correo ? String(a.correo) : undefined,
       wallet: a.wallet ? String(a.wallet) : undefined,
       cuenta: a.cuenta ? String(a.cuenta) : undefined,
+      comercio: a.comercio ? String(a.comercio) : undefined,
+      enlacePago: a.enlacePago ? String(a.enlacePago) : undefined,
       notas: a.notas ? String(a.notas) : undefined,
     }))
     .filter((a) => accountLines(a).length > 0 || a.method);
