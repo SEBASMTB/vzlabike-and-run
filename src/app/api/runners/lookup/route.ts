@@ -6,9 +6,9 @@ import { rateLimit } from "@/lib/rate-limit";
  * GET /api/runners/lookup?cedula=V-12345678
  *
  * Búsqueda GLOBAL por cédula en toda la base de corredores (Runner + User
- * vinculado) para el auto-completado del formulario de inscripción:
- * sirve igual para el titular (sus propios datos) y para el Integrante 2
- * de una dupla inscrita con "Para otra persona".
+ * vinculada + última inscripción) para el auto-completado del formulario de
+ * inscripción: sirve igual para el titular (sus propios datos) y para el
+ * Integrante 2 de una dupla inscrita con "Para otra persona".
  *
  * - Consulta GLOBAL: filtra SOLO por la cédula escrita, NUNCA por el
  *   userId de la sesión activa (se puede inscribir a cualquier persona
@@ -16,13 +16,17 @@ import { rateLimit } from "@/lib/rate-limit";
  * - Búsqueda exacta por cédula; si no hay coincidencia intenta por el
  *   sufijo numérico (ej. "12345678" encuentra "V-12345678").
  * - Devuelve los datos guardados del corredor: nombres, apellidos,
- *   fechaNacimiento (YYYY-MM-DD), genero, email, telefono, estado, ciudad,
- *   club. Fusiona Runner + User: los campos vacíos del Runner se completan
- *   con los de su cuenta vinculada (p. ej. el email de la cuenta) para que
- *   nunca falten fecha, correo o teléfono cuando existen en la BD.
+ *   fechaNacimiento (YYYY-MM-DD), genero, email, telefono, país, estado,
+ *   ciudad, club, talla y CONTACTO DE EMERGENCIA (nombre, teléfono y
+ *   parentesco). Fusión en cascada:
+ *     1) ficha Runner (autoritaria; editable desde Mi Perfil),
+ *     2) cuenta User vinculada (email de la cuenta completa huecos),
+ *     3) snapshot de la ÚLTIMA inscripción (Registration) — cubre fichas
+ *        legadas creadas antes de que existieran las columnas país/estado/
+ *        emergencia, cuyos datos sí quedaron en el snapshot de la carrera.
  * - Rate-limited (10/min por IP) porque devuelve datos personales.
- * - Nunca ficha médica (grupo sanguíneo, alergias) ni contacto de
- *   emergencia: eso sigue en la consulta de admin (/api/runners/search).
+ * - Nunca ficha médica (grupo sanguíneo, alergias): eso sigue solo en la
+ *   consulta de admin (/api/runners/search).
  */
 export async function GET(request: NextRequest) {
   try {
@@ -81,6 +85,44 @@ export async function GET(request: NextRequest) {
       accountEmail = null;
     }
 
+    // Snapshot de la ÚLTIMA inscripción de esta persona: cubre fichas legadas
+    // sin país/estado/emergencia (columnas añadidas después) cuyos datos sí
+    // quedaron guardados en el snapshot de la carrera. Se busca por runnerId
+    // o por email de la ficha/cuenta — nunca por cédula de "para otra
+    // persona" para no mezclar datos de terceros.
+    let snapshot: {
+      pais: string;
+      estado: string;
+      ciudad: string;
+      emergName: string;
+      emergPhone: string;
+      emergRelation: string;
+    } | null = null;
+    try {
+      const emails = [runner.email, accountEmail].filter(
+        (e): e is string => Boolean(e && e.trim())
+      );
+      snapshot = await db.registration.findFirst({
+        where: {
+          OR: [
+            { runnerId: runner.id },
+            ...(emails.length ? [{ email: { in: emails } }] : []),
+          ],
+        },
+        orderBy: { createdAt: "desc" },
+        select: {
+          pais: true,
+          estado: true,
+          ciudad: true,
+          emergName: true,
+          emergPhone: true,
+          emergRelation: true,
+        },
+      });
+    } catch {
+      snapshot = null;
+    }
+
     // fechaNacimiento SIEMPRE en YYYY-MM-DD (input type=date, sin hora ni
     // corrimiento de zona horaria)
     const dobIso = runner.fechaNacimiento
@@ -89,24 +131,35 @@ export async function GET(request: NextRequest) {
     const fechaNacimiento = dobIso.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] || "";
 
     // Misma respuesta para cualquier coincidencia global (sin filtro por
-    // el userId de la sesión activa)
+    // el userId de la sesión activa). Cada campo: ficha Runner primero,
+    // snapshot de la última inscripción como respaldo.
     return NextResponse.json({
       found: true,
       runner: {
         cedula: runner.cedula,
         // Tipo de documento y país (autocompletar en el wizard)
         documentType: runner.documentType || "CEDULA",
-        pais: runner.pais || "Venezuela",
+        pais: runner.pais || snapshot?.pais || "Venezuela",
         nombres: runner.nombres,
         apellidos: runner.apellidos,
         fechaNacimiento,
         genero: runner.genero,
         email: runner.email || accountEmail || "",
         telefono: runner.telefono || "",
-        estado: runner.estado,
-        ciudad: runner.ciudad,
+        estado: runner.estado || snapshot?.estado || "",
+        ciudad: runner.ciudad || snapshot?.ciudad || "",
         team: runner.team,
         tallaFranela: runner.tallaFranela,
+        // Contacto de emergencia (lo pide el auto-completado del wizard;
+        // son datos que la propia persona guardó en su ficha/inscripción)
+        contactoEmergenciaNombre:
+          runner.contactoEmergenciaNombre || snapshot?.emergName || "",
+        contactoEmergenciaTelefono:
+          runner.contactoEmergenciaTelefono || snapshot?.emergPhone || "",
+        contactoEmergenciaParentesco:
+          runner.contactoEmergenciaParentesco ||
+          snapshot?.emergRelation ||
+          "",
       },
     });
   } catch (err) {

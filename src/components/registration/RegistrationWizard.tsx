@@ -530,6 +530,36 @@ function isoToInputDate(iso: string): string {
   return d ? toInputDate(d) : "";
 }
 
+/** Parentesco guardado → opción del catálogo PARENTESCOS del wizard.
+ *
+ *  Fichas legadas pueden guardar texto libre fuera del catálogo actual
+ *  (ej. «Esposa», «Hermano», «Abuela» en lugar de «Esposa/o», «Hermano/a»,
+ *  «Abuelo/a»). Un valor fuera de catálogo dejaría el Select en blanco y
+ *  el dato del contacto de emergencia se perdería visualmente. Cadena de
+ *  tolerancia: exacto → sin mayúsculas → raíz del catálogo antes del «/»
+ *  («Hermano» → «Hermano/a») → variante de género por prefijo
+ *  («Abuela» empieza por «Abuelo» → «Abuelo/a») → vacío (el corredor
+ *  re-selecciona; jamás se inventa una relación). */
+function mapParentescoGuardado(valor: string | null | undefined): string {
+  const v = (valor || "").trim();
+  if (!v) return "";
+  if (PARENTESCOS.some((p) => p === v)) return v;
+  const lower = v.toLowerCase();
+  const exacto = PARENTESCOS.find((p) => p.toLowerCase() === lower);
+  if (exacto) return exacto;
+  const porRaiz = PARENTESCOS.find(
+    (p) => (p.split("/")[0] || "").toLowerCase() === lower
+  );
+  if (porRaiz) return porRaiz;
+  const porPrefijo = PARENTESCOS.find(
+    (p) =>
+      lower.startsWith((p.split("/")[0] || "").toLowerCase()) &&
+      (p.split("/")[0] || "").length >= 4
+  );
+  if (porPrefijo) return porPrefijo;
+  return "";
+}
+
 /** team del Runner → valores del Select de club del wizard.
  *
  *  `clubesPermitidos`: listado YA FILTRADO por la disciplina del evento
@@ -581,11 +611,7 @@ function runnerLookupToForm(
     ciudad: runner.ciudad || "",
     emergName: runner.contactoEmergenciaNombre || "",
     emergPhone: runner.contactoEmergenciaTelefono || "",
-    emergRelation: PARENTESCOS.some(
-      (p) => p === runner.contactoEmergenciaParentesco
-    )
-      ? runner.contactoEmergenciaParentesco || ""
-      : "",
+    emergRelation: mapParentescoGuardado(runner.contactoEmergenciaParentesco),
     club: clubMap.club,
     clubOtro: clubMap.clubOtro,
     shirtSize:
