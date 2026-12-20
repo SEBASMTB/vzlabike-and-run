@@ -529,7 +529,22 @@ CREATE TABLE IF NOT EXISTS "QuoteRequest" (
     "eventType" TEXT NOT NULL DEFAULT '',
     "message" TEXT NOT NULL DEFAULT '',
     "emailStatus" TEXT NOT NULL DEFAULT 'skipped',
-    "emailError" TEXT NOT NULL DEFAULT ''
+    "emailError" TEXT NOT NULL DEFAULT '',
+    -- Selector de asunto (catálogo contacto-asuntos.ts) + campos condicionales
+    -- (comerciales: cédula, RIF, fecha, ciudad, disciplina y cantidad de
+    -- atletas - consulta de evento: slug y nombre del evento activo elegido).
+    -- ALTER TABLE añade estas columnas a las BD antiguas vía EXPECTED_COLUMNS.
+    -- Los comentarios SQL jamás llevan punto y coma (el init parte sentencias
+    -- por el carácter separador).
+    "asunto" TEXT NOT NULL DEFAULT '',
+    "cedula" TEXT NOT NULL DEFAULT '',
+    "rifEmpresa" TEXT NOT NULL DEFAULT '',
+    "fechaEstimada" TEXT NOT NULL DEFAULT '',
+    "ciudad" TEXT NOT NULL DEFAULT '',
+    "disciplina" TEXT NOT NULL DEFAULT '',
+    "cantidadAtletas" TEXT NOT NULL DEFAULT '',
+    "eventoSlug" TEXT NOT NULL DEFAULT '',
+    "eventoNombre" TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS "QuoteRequest_createdAt_idx" ON "QuoteRequest"("createdAt");
 
@@ -600,6 +615,22 @@ CREATE INDEX IF NOT EXISTS "Registration_importBatchId_idx" ON "Registration"("i
 // ── Expected schema per table (column name → SQLite type for ALTER TABLE) ──
 
 const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
+  QuoteRequest: {
+    // Selector de asunto + campos condicionales del formulario de contacto
+    // (catálogo único contacto-asuntos.ts). Solo columnas NUEVAS: las base
+    // (name/email/phone/eventType/message/emailStatus) ya existen en todas
+    // las BD; el ALTER TABLE ADD COLUMN es idempotente y corre al primer
+    // acceso (local SQLite y Turso producción).
+    asunto: "TEXT NOT NULL DEFAULT ''",
+    cedula: "TEXT NOT NULL DEFAULT ''",
+    rifEmpresa: "TEXT NOT NULL DEFAULT ''",
+    fechaEstimada: "TEXT NOT NULL DEFAULT ''",
+    ciudad: "TEXT NOT NULL DEFAULT ''",
+    disciplina: "TEXT NOT NULL DEFAULT ''",
+    cantidadAtletas: "TEXT NOT NULL DEFAULT ''",
+    eventoSlug: "TEXT NOT NULL DEFAULT ''",
+    eventoNombre: "TEXT NOT NULL DEFAULT ''",
+  },
   Event: {
     id: 'TEXT NOT NULL PRIMARY KEY',
     title: 'TEXT NOT NULL',

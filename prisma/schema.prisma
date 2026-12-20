@@ -630,8 +630,22 @@ model QuoteRequest {
   name      String // Nombre completo
   email     String // Correo de contacto (Reply-To del aviso al equipo)
   phone     String @default("")
-  eventType String @default("") // carrera | triatlon | mtb | virtual | otro
+  eventType String @default("") // carrera | triatlon | mtb | virtual | otro (LEGADO — reemplazado por el selector de asunto)
   message   String @default("")
+
+  // --- Selector de asunto + campos condicionales del contacto ---
+  // Clave estable del catálogo src/lib/contacto-asuntos.ts (whitelist del
+  // endpoint). Campos de evento obligatorios para los asuntos comerciales;
+  // eventoSlug/eventoNombre para «Consulta sobre evento específico».
+  asunto          String @default("")
+  cedula          String @default("")
+  rifEmpresa      String @default("")
+  fechaEstimada   String @default("")
+  ciudad          String @default("")
+  disciplina      String @default("")
+  cantidadAtletas String @default("")
+  eventoSlug      String @default("")
+  eventoNombre    String @default("")
 
   // --- Copia al equipo por correo (Resend, degradación elegante) ---
   emailStatus String @default("skipped")

@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import { formatEventDate } from "@/lib/date-utils";
+import { asuntoLabelEs } from "@/lib/contacto-asuntos";
 
 const FROM_EMAIL = process.env.FROM_EMAIL || "venezuelabikeandrun@gmail.com";
 const FROM_NAME = process.env.FROM_NAME || "Venezuela Bike and Run";
@@ -1136,9 +1137,32 @@ export interface QuoteRequestEmailData {
   name: string;
   email: string;
   phone: string;
-  eventType: string;
+  /** Clave estable del catálogo contacto-asuntos.ts (obligatoria) */
+  asunto: string;
+  /** Legado: selector «tipo de evento» anterior a los asuntos (vacío hoy) */
+  eventType?: string;
+  // ── Campos condicionales (asuntos comerciales / consulta de evento) ──
+  cedula?: string;
+  rifEmpresa?: string;
+  fechaEstimada?: string;
+  ciudad?: string;
+  disciplina?: string;
+  cantidadAtletas?: string;
+  eventoSlug?: string;
+  eventoNombre?: string;
   message: string;
   receivedAt: string; // ISO de createdAt de la fila guardada
+}
+
+/**
+ * SUBJECT del aviso al equipo: el ASUNTO elegido va SIEMPRE primero y en
+ * español (asuntoLabelEs del catálogo único), independiente del idioma en
+ * que se llenó el formulario — la organización lo lee de un vistazo.
+ */
+export function buildQuoteEmailSubject(
+  data: Pick<QuoteRequestEmailData, "asunto" | "name">
+): string {
+  return `Contacto web VBR: ${asuntoLabelEs(data.asunto)} — ${data.name}`;
 }
 
 const QUOTE_EVENT_LABELS: Record<string, string> = {
@@ -1159,7 +1183,7 @@ function escapeQuoteHtml(s: string): string {
 
 function generateQuoteRequestHTML(data: QuoteRequestEmailData): string {
   const eventTypeLabel =
-    QUOTE_EVENT_LABELS[data.eventType] || escapeQuoteHtml(data.eventType);
+    QUOTE_EVENT_LABELS[data.eventType || ""] || escapeQuoteHtml(data.eventType || "");
   const recibido = new Date(data.receivedAt);
   const recibidoTxt = isNaN(recibido.getTime())
     ? ""
@@ -1170,6 +1194,18 @@ function generateQuoteRequestHTML(data: QuoteRequestEmailData): string {
                 <td style="padding: 8px 0; color: #666666; font-size: 13px; width: 140px; vertical-align: top;">${label}</td>
                 <td style="padding: 8px 0; color: #1a1a2e; font-size: 14px; font-weight: bold;">${value}</td>
               </tr>`;
+
+  // Fila del evento consultado: nombre + enlace a la ficha pública
+  const eventoRow = data.eventoNombre
+    ? fila(
+        "Evento",
+        `${escapeQuoteHtml(data.eventoNombre)}${
+          data.eventoSlug
+            ? ` &nbsp;<a href="https://vzlabikeandrun.com/eventos/${escapeQuoteHtml(data.eventoSlug)}" style="color: #0f3460;">ver ficha</a>`
+            : ""
+        }`
+      )
+    : "";
 
   return `
 <!DOCTYPE html>
@@ -1186,7 +1222,7 @@ function generateQuoteRequestHTML(data: QuoteRequestEmailData): string {
     :root { color-scheme: only light; supported-color-schemes: only light; }
     body { background-color: #f5f5f5 !important; color: #333333; }
   </style>
-  <title>Nueva solicitud de presupuesto - VzlaBike and Run</title>
+  <title>Nueva solicitud de contacto - VzlaBike and Run</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f5f5f5; padding: 40px 20px;">
@@ -1201,7 +1237,7 @@ function generateQuoteRequestHTML(data: QuoteRequestEmailData): string {
                 VzlaBike and Run
               </h1>
               <p style="margin: 8px 0 0 0; color: rgba(255,255,255,0.75); font-size: 14px;">
-                Nueva solicitud de presupuesto
+                Nueva solicitud de contacto
               </p>
             </td>
           </tr>
@@ -1210,16 +1246,25 @@ function generateQuoteRequestHTML(data: QuoteRequestEmailData): string {
           <tr>
             <td style="padding: 36px 40px;">
               <p style="margin: 0 0 20px 0; font-size: 15px; color: #555555; line-height: 1.6;">
-                Llegó una solicitud de presupuesto desde el formulario de la
-                página web. Responder este correo escribe directamente al
-                interesado.
+                Llegó una solicitud desde el formulario de contacto de la
+                página web. El ASUNTO elegido va en el título de este correo y
+                en la primera fila. Responder este correo escribe directamente
+                al interesado.
               </p>
 
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fafafa; border: 1px solid #eeeeee; border-radius: 10px; padding: 18px 22px;">
+                ${fila("Asunto", `<span style="color: #e11d48;">${escapeQuoteHtml(asuntoLabelEs(data.asunto))}</span>`)}
                 ${fila("Nombre", escapeQuoteHtml(data.name))}
                 ${fila("Correo", `<a href="mailto:${escapeQuoteHtml(data.email)}" style="color: #0f3460;">${escapeQuoteHtml(data.email)}</a>`)}
                 ${data.phone ? fila("Teléfono", escapeQuoteHtml(data.phone)) : ""}
-                ${fila("Tipo de evento", eventTypeLabel)}
+                ${data.cedula ? fila("Cédula", escapeQuoteHtml(data.cedula)) : ""}
+                ${data.rifEmpresa ? fila("RIF / Empresa", escapeQuoteHtml(data.rifEmpresa)) : ""}
+                ${data.fechaEstimada ? fila("Fecha estimada", escapeQuoteHtml(data.fechaEstimada)) : ""}
+                ${data.ciudad ? fila("Ciudad", escapeQuoteHtml(data.ciudad)) : ""}
+                ${data.disciplina ? fila("Disciplina", escapeQuoteHtml(data.disciplina)) : ""}
+                ${data.cantidadAtletas ? fila("Cant. estimada de atletas", escapeQuoteHtml(data.cantidadAtletas)) : ""}
+                ${eventoRow}
+                ${data.eventType ? fila("Tipo de evento", eventTypeLabel) : ""}
                 ${recibidoTxt ? fila("Recibido", recibidoTxt) : ""}
               </table>
 
@@ -1309,7 +1354,7 @@ export async function sendQuoteRequestEmail(
       from: `${FROM_NAME} <${fromEmail}>`,
       to: recipients,
       replyTo: data.email,
-      subject: `Solicitud de presupuesto — ${data.name} (${QUOTE_EVENT_LABELS[data.eventType] || data.eventType})`,
+      subject: buildQuoteEmailSubject(data),
       html: generateQuoteRequestHTML(data),
     });
 

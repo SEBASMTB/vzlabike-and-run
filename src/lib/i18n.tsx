@@ -693,6 +693,72 @@ export const STR: Record<string, Entry> = {
   "contacto.mtb": { es: "MTB / Ciclismo", en: "MTB / Cycling" },
   "contacto.virtual": { es: "Evento Virtual", en: "Virtual Event" },
   "contacto.otro": { es: "Otro", en: "Other" },
+  // ── Selector de asunto + campos condicionales del contacto ──
+  // Las 19 opciones del asunto NO viven aquí: se renderizan desde el catálogo
+  // único src/lib/contacto-asuntos.ts (misma fuente para vista, endpoint y
+  // subject del correo).
+  "contacto.asuntoLabel": { es: "Asunto *", en: "Subject *" },
+  "contacto.asuntoPh": {
+    es: "Selecciona un asunto",
+    en: "Select a subject",
+  },
+  "contacto.comercialNota": {
+    es: "Para cotizarte con precisión, cuéntanos los datos de tu evento:",
+    en: "To give you an accurate quote, tell us about your event:",
+  },
+  "contacto.cedula": { es: "Cédula *", en: "ID Number *" },
+  "contacto.cedulaPh": {
+    es: "V-12345678 (o documento de la persona de contacto)",
+    en: "V-12345678 (or contact person's ID)",
+  },
+  "contacto.rifEmpresa": { es: "RIF / Empresa *", en: "Tax ID / Company *" },
+  "contacto.rifPh": {
+    es: "RIF y nombre de la empresa, club o institución",
+    en: "Tax ID and company, club or institution name",
+  },
+  "contacto.fechaEstimada": {
+    es: "Fecha estimada del evento *",
+    en: "Estimated event date *",
+  },
+  "contacto.ciudad": { es: "Ciudad *", en: "City *" },
+  "contacto.ciudadPh": {
+    es: "Ciudad y estado donde se realizaría",
+    en: "City and state where it would take place",
+  },
+  "contacto.disciplina": { es: "Disciplina *", en: "Discipline *" },
+  "contacto.disciplinaPh": {
+    es: "Carrera, MTB, triatlón, duatlón, caminata…",
+    en: "Running, MTB, triathlon, duathlon, walk…",
+  },
+  "contacto.cantidadAtletas": {
+    es: "Cantidad estimada de atletas *",
+    en: "Estimated number of athletes *",
+  },
+  "contacto.cantidadPh": { es: "Ej.: 300–500", en: "e.g. 300–500" },
+  "contacto.notaReglamento": {
+    es: "Antes de escribirnos, ten en cuenta el Reglamento General vigente: las inscripciones NO son reembolsables salvo caso de fuerza mayor debidamente documentado y aprobado por la organización. Los reclamos de resultados se reciben POR ESCRITO en la mesa oficial dentro de los 20 (veinte) minutos siguientes a la publicación preliminar en pantalla LED / Monitor Live, únicamente por el atleta afectado en persona y con un depósito de $50 USD (reembolsable solo si el reclamo procede).",
+    en: "Before writing to us, please note the current General Rules: registrations are NON-refundable except for documented force majeure approved by the organization. Result claims are accepted IN WRITING at the official desk within 20 (twenty) minutes after the preliminary LED screen / Live Monitor posting, by the affected athlete only in person, with a $50 USD deposit (refunded only if the claim proceeds).",
+  },
+  "contacto.eventoConsulta": {
+    es: "Evento de tu consulta *",
+    en: "Event of your inquiry *",
+  },
+  "contacto.eventoPh": {
+    es: "Selecciona el evento activo",
+    en: "Select the active event",
+  },
+  "contacto.eventoCargando": {
+    es: "Cargando eventos activos…",
+    en: "Loading active events…",
+  },
+  "contacto.eventoError": {
+    es: "No pudimos cargar los eventos activos. Vuelve a elegir el asunto para reintentar o describe el evento en el mensaje.",
+    en: "We could not load the active events. Re-select the subject to retry or describe the event in the message.",
+  },
+  "contacto.eventoVacio": {
+    es: "No hay eventos activos publicados ahora mismo — describe tu consulta en el mensaje.",
+    en: "There are no active events published right now — describe your inquiry in the message.",
+  },
   "contacto.mensaje": { es: "Mensaje *", en: "Message *" },
   "contacto.mensajePh": { es: "Cuéntanos sobre tu evento...", en: "Tell us about your event..." },
   "contacto.enviando": { es: "Enviando...", en: "Sending..." },

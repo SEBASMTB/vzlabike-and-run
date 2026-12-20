@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod/v4";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { motion } from "framer-motion";
-import { MapPin, Phone, Mail, MessageCircle, Clock, Send, CheckCircle2, AlertTriangle, Facebook, Twitter, Instagram } from "lucide-react";
+import { MapPin, Phone, Mail, MessageCircle, Clock, Send, CheckCircle2, AlertTriangle, Facebook, Twitter, Instagram, Info } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,9 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -22,14 +24,74 @@ import { SectionHeading } from "./SectionHeading";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/i18n";
 import { BanderaVenezuela, BanderaColombia } from "./Banderas";
+import {
+  TurnstileWidget,
+  type TurnstileWidgetHandle,
+} from "@/components/TurnstileWidget";
+import {
+  ASUNTOS_CONTACTO,
+  GRUPOS_ASUNTO,
+  ASUNTOS_COMERCIALES,
+  ASUNTOS_REGLAMENTO,
+} from "@/lib/contacto-asuntos";
 
-const contactSchema = z.object({
-  name: z.string().min(2, "Ingresa tu nombre"),
-  email: z.email("Ingresa un email válido"),
-  phone: z.string().min(7, "Ingresa un teléfono válido"),
-  eventType: z.string().min(1, "Selecciona el tipo de evento"),
-  message: z.string().min(10, "El mensaje debe tener al menos 10 caracteres"),
-});
+/** Evento activo para el selector dinámico (asunto «Consulta sobre evento específico»). */
+interface EventoActivo {
+  slug: string;
+  title: string;
+  date: string;
+  location: string;
+}
+
+const contactSchema = z
+  .object({
+    name: z.string().min(2, "Ingresa tu nombre"),
+    email: z.email("Ingresa un email válido"),
+    phone: z.string().min(7, "Ingresa un teléfono válido"),
+    // ── Selector de asunto (catálogo único contacto-asuntos.ts) ──
+    asunto: z.string().min(1, "Selecciona un asunto"),
+    // Campos condicionales del evento (SIEMPRE string — defaultValues "" en
+    // el formulario; los exigen superRefine/comerciales y el endpoint
+    // /api/presupuesto re-valida exactamente lo mismo server-side).
+    cedula: z.string().max(40),
+    rifEmpresa: z.string().max(120),
+    fechaEstimada: z.string().max(40),
+    ciudad: z.string().max(80),
+    disciplina: z.string().max(60),
+    cantidadAtletas: z.string().max(40),
+    eventoSlug: z.string().max(200),
+    eventoNombre: z.string().max(200),
+    message: z.string().min(10, "El mensaje debe tener al menos 10 caracteres"),
+  })
+  .superRefine((data, ctx) => {
+    // Comerciales (cronometraje / organizar evento / infraestructura /
+    // corporativos): los 6 datos del evento son OBLIGATORIOS para filtrar
+    // cotizaciones serias desde el primer contacto.
+    if (ASUNTOS_COMERCIALES.has(data.asunto)) {
+      const requeridos: Array<[string, string]> = [
+        ["cedula", "Ingresa tu cédula (o la de la persona de contacto)"],
+        ["rifEmpresa", "Ingresa el RIF o el nombre de la empresa / club"],
+        ["fechaEstimada", "Indica la fecha estimada del evento"],
+        ["ciudad", "Indica la ciudad del evento"],
+        ["disciplina", "Indica la disciplina (carrera, MTB, triatlón…)"],
+        ["cantidadAtletas", "Indica la cantidad estimada de atletas"],
+      ];
+      for (const [campo, mensaje] of requeridos) {
+        const valor = (data as Record<string, unknown>)[campo];
+        if (!String(valor ?? "").trim()) {
+          ctx.addIssue({ code: "custom", path: [campo], message: mensaje });
+        }
+      }
+    }
+    // Consulta sobre evento específico: el selector dinámico es obligatorio.
+    if (data.asunto === "consulta-evento" && !data.eventoSlug.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["eventoSlug"],
+        message: "Selecciona el evento de tu consulta",
+      });
+    }
+  });
 
 type ContactForm = z.infer<typeof contactSchema>;
 
@@ -111,19 +173,62 @@ const contactInfo = [
 ];
 
 export function ContactSection() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [submitting, setSubmitting] = useState(false);
-  const [eventType, setEventType] = useState("");
+  const [asunto, setAsunto] = useState("");
   // Confirmación / error VISIBLES del envío real al servidor (persisten hasta
   // que el usuario vuelva a interactuar — el toast solo los refuerza)
   const [sendOk, setSendOk] = useState(false);
   const [sendError, setSendError] = useState("");
   const { toast } = useToast();
 
+  // ── Verificación humana (Cloudflare Turnstile) ──
+  // El token es de UN SOLO USO: tras cada envío (éxito o rechazo del
+  // servidor) se resetea el widget para generar uno nuevo. En producción el
+  // token es OBLIGATORIO (validación server-side); sin clave configurada el
+  // widget no se monta y el flujo local/E2E sigue igual que el resto.
+  const captchaRef = useRef<TurnstileWidgetHandle | null>(null);
+  const [captchaToken, setCaptchaToken] = useState("");
+
+  // ── Selector dinámico de eventos activos (asunto «consulta-evento») ──
+  // Carga perezosa: SOLO se consulta /api/events la primera vez que el
+  // usuario elige ese asunto; se muestran los NO finalizados (finished=0).
+  const [eventos, setEventos] = useState<EventoActivo[]>([]);
+  const [eventosEstado, setEventosEstado] = useState<
+    "idle" | "loading" | "ready" | "vacio" | "error"
+  >("idle");
+
+  useEffect(() => {
+    if (asunto !== "consulta-evento") return;
+    if (eventosEstado === "loading" || eventosEstado === "ready") return;
+    setEventosEstado("loading");
+    fetch("/api/events")
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("http"))))
+      .then((rows: unknown) => {
+        const lista = Array.isArray(rows)
+          ? (rows as Array<Record<string, unknown>>)
+          : [];
+        const activos: EventoActivo[] = lista
+          .filter((e) => Number(e.finished) === 0)
+          .map((e) => ({
+            slug: String(e.slug || ""),
+            title: String(e.title || ""),
+            date: String(e.date || ""),
+            location: String(e.location || ""),
+          }))
+          .filter((e) => e.slug && e.title);
+        setEventos(activos);
+        setEventosEstado(activos.length > 0 ? "ready" : "vacio");
+      })
+      .catch(() => setEventosEstado("error"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asunto]);
+
   const {
     register,
     handleSubmit,
     setValue,
+    watch,
     reset,
     formState: { errors },
   } = useForm<ContactForm>({
@@ -132,28 +237,77 @@ export function ContactSection() {
       name: "",
       email: "",
       phone: "",
-      eventType: "",
+      asunto: "",
+      cedula: "",
+      rifEmpresa: "",
+      fechaEstimada: "",
+      ciudad: "",
+      disciplina: "",
+      cantidadAtletas: "",
+      eventoSlug: "",
+      eventoNombre: "",
       message: "",
     },
   });
 
-  const handleEventTypeChange = useCallback((val: string) => {
-    setEventType(val);
-    setValue("eventType", val, { shouldValidate: true });
-  }, [setValue]);
+  const handleAsuntoChange = useCallback(
+    (val: string) => {
+      setAsunto(val);
+      setValue("asunto", val, { shouldValidate: true });
+    },
+    [setValue]
+  );
+
+  const handleEventoChange = useCallback(
+    (slug: string) => {
+      const ev = eventos.find((e) => e.slug === slug);
+      setValue("eventoSlug", slug, { shouldValidate: true });
+      setValue("eventoNombre", ev?.title || "", { shouldValidate: true });
+    },
+    [eventos, setValue]
+  );
+
+  /** Fecha corta del evento en el selector (locale según idioma activo). */
+  const fechaCorta = (iso: string) => {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleDateString(lang === "en" ? "en-US" : "es-VE", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
+  const FORM_VACIO: ContactForm = {
+    name: "",
+    email: "",
+    phone: "",
+    asunto: "",
+    cedula: "",
+    rifEmpresa: "",
+    fechaEstimada: "",
+    ciudad: "",
+    disciplina: "",
+    cantidadAtletas: "",
+    eventoSlug: "",
+    eventoNombre: "",
+    message: "",
+  };
 
   const onSubmit = async (data: ContactForm) => {
     setSubmitting(true);
     setSendError("");
     setSendOk(false);
     try {
-      // Envío REAL: el endpoint /api/presupuesto guarda la solicitud en la
-      // base de datos y envía el aviso por correo al equipo (configuración
-      // de prueba actual). El 200 garantiza que quedó registrada.
+      // Envío REAL: el endpoint /api/presupuesto valida el asunto y los
+      // campos condicionales, verifica Turnstile (producción), guarda la
+      // solicitud en la base de datos y envía el aviso por correo al equipo
+      // con el ASUNTO elegido en el título. El 200 garantiza que quedó
+      // registrada.
       const res = await fetch("/api/presupuesto", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, captchaToken }),
       });
       const result = await res.json().catch(() => ({}));
 
@@ -166,19 +320,19 @@ export function ContactSection() {
           description: msg,
           variant: "destructive",
         });
+        // El token de Turnstile es de un solo uso: se resetea para el
+        // siguiente intento.
+        captchaRef.current?.reset();
+        setCaptchaToken("");
         return;
       }
 
       // Éxito: solicitud registrada en el servidor
       setSendOk(true);
-      reset({
-        name: "",
-        email: "",
-        phone: "",
-        eventType: "",
-        message: "",
-      });
-      setEventType("");
+      reset(FORM_VACIO);
+      setAsunto("");
+      captchaRef.current?.reset();
+      setCaptchaToken("");
       toast({
         title: t("contacto.enviadoTitulo"),
         description: t("contacto.enviadoDesc"),
@@ -190,6 +344,8 @@ export function ContactSection() {
         description: t("contacto.errorConexion"),
         variant: "destructive",
       });
+      captchaRef.current?.reset();
+      setCaptchaToken("");
     } finally {
       setSubmitting(false);
     }
@@ -258,29 +414,190 @@ export function ContactSection() {
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="contact-event">{t("contacto.tipoEvento")}</Label>
+                  <Label htmlFor="contact-asunto">{t("contacto.asuntoLabel")}</Label>
                   <Select
-                    value={eventType}
-                    onValueChange={handleEventTypeChange}
+                    value={asunto}
+                    onValueChange={handleAsuntoChange}
                   >
                     <SelectTrigger className="w-full">
-                      <SelectValue placeholder={t("contacto.seleccionar")} />
+                      <SelectValue placeholder={t("contacto.asuntoPh")} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="carrera">{t("contacto.carrera")}</SelectItem>
-                      <SelectItem value="triatlon">{t("contacto.triatlon")}</SelectItem>
-                      <SelectItem value="mtb">{t("contacto.mtb")}</SelectItem>
-                      <SelectItem value="virtual">{t("contacto.virtual")}</SelectItem>
-                      <SelectItem value="otro">{t("contacto.otro")}</SelectItem>
+                      {GRUPOS_ASUNTO.map((grupo) => (
+                        <SelectGroup key={grupo.id}>
+                          <SelectLabel>
+                            {lang === "en" ? grupo.en : grupo.es}
+                          </SelectLabel>
+                          {ASUNTOS_CONTACTO.filter(
+                            (a) => a.grupo === grupo.id
+                          ).map((a) => (
+                            <SelectItem key={a.value} value={a.value}>
+                              {lang === "en" ? a.en : a.es}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      ))}
                     </SelectContent>
                   </Select>
-                  {errors.eventType && (
+                  {errors.asunto && (
                     <p className="text-sm text-destructive">
-                      {errors.eventType.message}
+                      {errors.asunto.message}
                     </p>
                   )}
                 </div>
               </div>
+
+              {/* ── Campos condicionales: asuntos COMERCIALES ──
+                  Cronometraje / organizar evento / infraestructura /
+                  corporativos: los 6 datos del evento son OBLIGATORIOS
+                  (cliente y servidor) para filtrar cotizaciones serias. */}
+              {ASUNTOS_COMERCIALES.has(asunto) && (
+                <>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    {t("contacto.comercialNota")}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="contact-cedula">{t("contacto.cedula")}</Label>
+                      <Input
+                        id="contact-cedula"
+                        placeholder={t("contacto.cedulaPh")}
+                        {...register("cedula")}
+                      />
+                      {errors.cedula && (
+                        <p className="text-sm text-destructive">
+                          {errors.cedula.message}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="contact-rif">{t("contacto.rifEmpresa")}</Label>
+                      <Input
+                        id="contact-rif"
+                        placeholder={t("contacto.rifPh")}
+                        {...register("rifEmpresa")}
+                      />
+                      {errors.rifEmpresa && (
+                        <p className="text-sm text-destructive">
+                          {errors.rifEmpresa.message}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="contact-fecha">{t("contacto.fechaEstimada")}</Label>
+                      <Input
+                        id="contact-fecha"
+                        type="date"
+                        {...register("fechaEstimada")}
+                      />
+                      {errors.fechaEstimada && (
+                        <p className="text-sm text-destructive">
+                          {errors.fechaEstimada.message}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="contact-ciudad">{t("contacto.ciudad")}</Label>
+                      <Input
+                        id="contact-ciudad"
+                        placeholder={t("contacto.ciudadPh")}
+                        {...register("ciudad")}
+                      />
+                      {errors.ciudad && (
+                        <p className="text-sm text-destructive">
+                          {errors.ciudad.message}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="contact-disciplina">{t("contacto.disciplina")}</Label>
+                      <Input
+                        id="contact-disciplina"
+                        placeholder={t("contacto.disciplinaPh")}
+                        {...register("disciplina")}
+                      />
+                      {errors.disciplina && (
+                        <p className="text-sm text-destructive">
+                          {errors.disciplina.message}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="contact-cantidad">{t("contacto.cantidadAtletas")}</Label>
+                      <Input
+                        id="contact-cantidad"
+                        inputMode="numeric"
+                        placeholder={t("contacto.cantidadPh")}
+                        {...register("cantidadAtletas")}
+                      />
+                      {errors.cantidadAtletas && (
+                        <p className="text-sm text-destructive">
+                          {errors.cantidadAtletas.message}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* ── Nota informativa del Reglamento vigente ──
+                  Reembolso y Resultados/reclamos: regla de no reembolso salvo
+                  fuerza mayor + reclamos en meta (20 min, por escrito, $50). */}
+              {ASUNTOS_REGLAMENTO.has(asunto) && (
+                <div className="flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
+                  <Info className="size-5 text-sky-600 shrink-0 mt-0.5" />
+                  <p className="text-sm leading-relaxed text-sky-900">
+                    {t("contacto.notaReglamento")}
+                  </p>
+                </div>
+              )}
+
+              {/* ── Selector dinámico de eventos activos ──
+                  Asunto «Consulta sobre evento específico»: carga perezosa de
+                  /api/events (solo eventos NO finalizados) la primera vez que
+                  se elige el asunto. */}
+              {asunto === "consulta-evento" && (
+                <div className="space-y-2">
+                  <Label htmlFor="contact-evento">{t("contacto.eventoConsulta")}</Label>
+                  <Select
+                    value={watch("eventoSlug") || ""}
+                    onValueChange={handleEventoChange}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue
+                        placeholder={
+                          eventosEstado === "loading"
+                            ? t("contacto.eventoCargando")
+                            : t("contacto.eventoPh")
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {eventos.map((ev) => (
+                        <SelectItem key={ev.slug} value={ev.slug}>
+                          {ev.title}
+                          {fechaCorta(ev.date) ? ` — ${fechaCorta(ev.date)}` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {eventosEstado === "error" && (
+                    <p className="text-sm text-destructive">
+                      {t("contacto.eventoError")}
+                    </p>
+                  )}
+                  {eventosEstado === "vacio" && (
+                    <p className="text-sm text-amber-700">
+                      {t("contacto.eventoVacio")}
+                    </p>
+                  )}
+                  {errors.eventoSlug && (
+                    <p className="text-sm text-destructive">
+                      {errors.eventoSlug.message}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="contact-message">{t("contacto.mensaje")}</Label>
@@ -296,6 +613,18 @@ export function ContactSection() {
                   </p>
                 )}
               </div>
+
+              {/* ── Verificación humana (Cloudflare Turnstile) ──
+                  Obligatoria en producción (el endpoint valida el token
+                  server-side). Sin NEXT_PUBLIC_TURNSTILE_SITE_KEY el widget
+                  no se monta y el flujo local/E2E sigue funcionando. */}
+              <TurnstileWidget
+                ref={captchaRef}
+                onToken={setCaptchaToken}
+                action="contacto"
+                theme="dark"
+                className="rounded-xl gradient-dark px-4 py-3"
+              />
 
               {/* Confirmación visible: la solicitud quedó registrada en el servidor */}
               {sendOk && (
