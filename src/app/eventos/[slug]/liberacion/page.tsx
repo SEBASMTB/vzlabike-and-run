@@ -38,7 +38,20 @@ export default async function LiberacionPage({ params, searchParams }: PageProps
   const { slug } = await params;
   const { reg, t } = await searchParams;
 
-  const event = await db.event.findUnique({ where: { slug }, select: { slug: true } });
+  // Los slugs históricos pueden contener ESPACIO («…de-san sebastian»): el
+  // param de las PÁGINAS de Next viaja SIN decodificar (%20) y el findUnique
+  // exacto falla («Evento no encontrado») aunque el mismo slug sí resuelve en
+  // los API handlers (que sí lo reciben decodificado). Segundo intento con el
+  // slug decodificado — sin cambiar nada cuando el primer lookup ya funciona.
+  let event = await db.event.findUnique({ where: { slug }, select: { slug: true } });
+  if (!event) {
+    try {
+      const decoded = decodeURIComponent(slug);
+      if (decoded && decoded !== slug) {
+        event = await db.event.findUnique({ where: { slug: decoded }, select: { slug: true } });
+      }
+    } catch {}
+  }
   if (!event) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">

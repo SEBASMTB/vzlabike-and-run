@@ -76,7 +76,11 @@ export async function loadWaiverContext(
     isDupla: false,
   };
 
-  const event = await db.event.findUnique({
+  // Los slugs históricos pueden contener ESPACIO («…de-san sebastian»): el
+  // param de las PÁGINAS de Next viaja SIN decodificar (%20) mientras los API
+  // handlers lo reciben decodificado — el findUnique exacto fallaría. Segundo
+  // intento con el slug decodificado (sin cambio cuando el primero funciona).
+  let event = await db.event.findUnique({
     where: { slug },
     select: {
       id: true,
@@ -90,6 +94,27 @@ export async function loadWaiverContext(
       bannerImage: true,
     },
   });
+  if (!event) {
+    try {
+      const decoded = decodeURIComponent(slug);
+      if (decoded && decoded !== slug) {
+        event = await db.event.findUnique({
+          where: { slug: decoded },
+          select: {
+            id: true,
+            slug: true,
+            title: true,
+            date: true,
+            organizer: true,
+            location: true,
+            sportType: true,
+            imageUrl: true,
+            bannerImage: true,
+          },
+        });
+      }
+    } catch {}
+  }
   out.event = event;
   if (!event) return out;
 
