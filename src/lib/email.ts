@@ -1,6 +1,7 @@
 import { Resend } from "resend";
 import { formatEventDate } from "@/lib/date-utils";
 import { asuntoLabelEs } from "@/lib/contacto-asuntos";
+import { esSportCiclismo } from "@/lib/reglamento";
 
 const FROM_EMAIL = process.env.FROM_EMAIL || "venezuelabikeandrun@gmail.com";
 const FROM_NAME = process.env.FROM_NAME || "Venezuela Bike and Run";
@@ -448,7 +449,7 @@ export function generateApprovalHTML(data: ApprovalEmailData): string {
   // ciclismo (chip RFID en la parte trasera del número de manubrio + cláusula
   // de devolución obligatoria y penalización de $50 USD por daño o
   // modificación del PVC). Resto → guía clásica de running (empeine/trenzas).
-  const esCiclismo = String(data.eventSportType || "").trim().toLowerCase() === "cycling";
+  const esCiclismo = esSportCiclismo(data.eventSportType);
 
   // Bloque de la guía del chip (marcado HTML) según la disciplina del evento.
   const chipGuiaCiclismo = `

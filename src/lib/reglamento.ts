@@ -66,9 +66,23 @@ export const REGLAMENTO_TOTAL_ARTICULOS_CICLISMO = 13;
 
 /** Disciplina del evento a partir de su sportType */
 export function disciplinaOf(sportType: string | null | undefined): Disciplina {
-  return String(sportType || "").toLowerCase() === "cycling"
-    ? "CICLISMO"
-    : "RUNNING";
+  return esSportCiclismo(sportType) ? "CICLISMO" : "RUNNING";
+}
+
+/** ¿El sportType corresponde a la rama CICLISMO/MTB? Mismo criterio que
+ *  clubesParaDisciplina (venezuela-data.ts): los valores que el panel ofrece
+ *  para ciclismo («mtb», «ciclismo») y el canónico «cycling» (+ «mtb-ruta»)
+ *  comparten la MISMA rama legal — reglamento de ciclismo, Artículo 13,
+ *  liberación ciclística y guía MTB del chip. RUNNING/trail/atletismo/
+ *  triatlon/multi/vacío siguen siendo RUNNING (comportamiento histórico). */
+export function esSportCiclismo(sportType: string | null | undefined): boolean {
+  const st = String(sportType || "").toLowerCase().trim();
+  return (
+    st === "cycling" ||
+    st === "mtb" ||
+    st === "mtb-ruta" ||
+    st === "ciclismo"
+  );
 }
 
 /** Encabezado numerado de artículo ("ARTÍCULO 3 — FICHA TÉCNICA…") */

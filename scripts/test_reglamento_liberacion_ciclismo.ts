@@ -23,11 +23,15 @@
 import {
   reglamentoSections,
   generateReglamentoDocument,
+  disciplinaOf,
+  esSportCiclismo,
 } from "../src/lib/reglamento";
 import {
   generateWaiverDocument,
   generateWaiverCompactDocument,
 } from "../src/lib/waiver";
+import { disciplinaLabel } from "../src/lib/waiver-doc";
+import { generateApprovalHTML } from "../src/lib/email";
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -132,6 +136,45 @@ check("largo ciclismo: 10 cláusulas numeradas", [...Array(10)].every((_, i) => 
 check("largo ciclismo: destreza técnica en cláusula 4", dCic.includes("4. Estoy adecuadamente informado(a) de que debo estar entrenado(a) y contar con la destreza técnica necesaria sobre la bicicleta"));
 check("largo running: texto histórico VERBATIM (Carrera, cláusula 9, sin casco)", dRun.includes("participar en la Carrera") && dRun.includes("9. NO TRANSFERIBILIDAD: el número de corredor (dorsal)") && !dRun.includes("CASCO") && !dRun.includes("Competencia"));
 check("largo running: 9 cláusulas numeradas (histórico)", [...Array(9)].every((_, i) => dRun.includes(`${i + 1}. `)) && !dRun.includes("10. "));
+
+// ── 8. MAPEO de sportType → disciplina (mismo criterio que clubesParaDisciplina) ──
+check("esSportCiclismo: cycling → CICLISMO", esSportCiclismo("cycling") && disciplinaOf("cycling") === "CICLISMO");
+check("esSportCiclismo: mtb (valor del panel) → CICLISMO", esSportCiclismo("mtb") && disciplinaOf("mtb") === "CICLISMO");
+check("esSportCiclismo: ciclismo (valor del panel) → CICLISMO", esSportCiclismo("ciclismo") && disciplinaOf("ciclismo") === "CICLISMO");
+check("esSportCiclismo: mtb-ruta → CICLISMO", esSportCiclismo("mtb-ruta") && disciplinaOf("mtb-ruta") === "CICLISMO");
+check("esSportCiclismo: MTB en mayúsculas/espacios → CICLISMO", esSportCiclismo(" MTB ") && disciplinaOf("MTB") === "CICLISMO");
+check("esSportCiclismo: running/trail/atletismo → RUNNING", !esSportCiclismo("running") && !esSportCiclismo("trail") && !esSportCiclismo("atletismo"));
+check("esSportCiclismo: triatlon/multi/vacío/null → RUNNING (histórico)", !esSportCiclismo("triatlon") && !esSportCiclismo("multi") && !esSportCiclismo("") && !esSportCiclismo(null));
+check("disciplinaLabel (waiver-doc): mtb → CICLISMO y running → RUNNING", disciplinaLabel("mtb") === "CICLISMO" && disciplinaLabel("running") === "RUNNING");
+
+// ── 9. CORREO de aprobación: gate ciclismo también con mtb/ciclismo ──
+const baseEmail = {
+  firstName: "Carlos", lastName: "Ciclista", email: "carlos@test.com",
+  eventTitle: "RUTA MTB 40K", bibNumber: 12, eventSlug: "evento-mtb-test",
+  siteUrl: "https://vzlabike-and-run.vercel.app",
+};
+check("correo mtb: guía ciclismo (manubrio + devolución $50)", (() => {
+  const h = generateApprovalHTML({ ...baseEmail, eventSportType: "mtb" });
+  return h.includes("Instrucciones importantes de cronometraje (Ciclismo)") && h.includes("Devolución obligatoria y penalización ($50 USD)") && !h.includes("empeine");
+})());
+check("correo ciclismo (valor del panel): guía ciclismo", (() => {
+  const h = generateApprovalHTML({ ...baseEmail, eventSportType: "ciclismo" });
+  return h.includes("Instrucciones importantes de cronometraje (Ciclismo)") && !h.includes("empeine");
+})());
+check("correo running: guía clásica intacta con el nuevo mapeo", (() => {
+  const h = generateApprovalHTML({ ...baseEmail, eventSportType: "running" });
+  return h.includes("Cómo colocar tu chip") && !h.includes("manubrio");
+})());
+check("correo triatlon: guía clásica (no ciclismo)", (() => {
+  const h = generateApprovalHTML({ ...baseEmail, eventSportType: "triatlon" });
+  return h.includes("Cómo colocar tu chip") && !h.includes("manubrio");
+})());
+
+// ── 10. REGLAMENTO/LIBERACIÓN con sportType "mtb" (valor real del panel) ──
+const docMtb = generateReglamentoDocument({ title: "RUTA MTB", date: "2026-05-10", sportType: "mtb" }, "es");
+check("doc sportType=mtb: 13 artículos con Artículo 13 de casco", (docMtb.match(/ARTÍCULO \d+ —/g) || []).length === 13 && docMtb.includes("CASCO OBLIGATORIO"));
+const wMtb = generateWaiverCompactDocument({ event: { title: "RUTA MTB", date: "2026-05-10", organizer: "VBR", disciplina: "CICLISMO" } });
+check("compacto mtb(disciplina CICLISMO): cláusula Casco y bicicleta", wMtb.includes("2. Casco y bicicleta: Declaro que participaré con CASCO CERTIFICADO"));
 
 console.log(failures === 0 ? "\nTODOS LOS CHECKS OK" : `\n${failures} FALLOS`);
 process.exit(failures === 0 ? 0 : 1);

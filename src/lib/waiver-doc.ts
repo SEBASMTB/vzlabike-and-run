@@ -13,6 +13,7 @@
 
 import { db } from "@/lib/db";
 import { verifyWaiverToken, type WaiverAthlete } from "@/lib/waiver";
+import { esSportCiclismo } from "@/lib/reglamento";
 import { fixKnownTypos } from "@/lib/ortografia";
 
 /** Fecha de nacimiento DD/MM/YYYY o ISO → edad en años cumplidos */
@@ -56,10 +57,11 @@ export interface WaiverContext {
   isDupla: boolean;
 }
 
-/** Disciplina legible desde el sportType del evento */
+/** Disciplina legible desde el sportType del evento (mismo criterio que
+ *  disciplinaOf/esSportCiclismo de reglamento.ts: cycling/mtb/mtb-ruta/
+ *  ciclismo → CICLISMO; cualquier otro valor → RUNNING histórico) */
 export function disciplinaLabel(sportType: string | null | undefined): string {
-  const s = String(sportType || "").toLowerCase();
-  return s === "cycling" ? "CICLISMO" : "RUNNING";
+  return esSportCiclismo(sportType) ? "CICLISMO" : "RUNNING";
 }
 
 export async function loadWaiverContext(
