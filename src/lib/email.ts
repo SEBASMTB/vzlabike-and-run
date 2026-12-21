@@ -409,6 +409,13 @@ interface ApprovalEmailData {
   bibNumber: number | null;
   bibBoxLabel?: string | null;
   eventSlug?: string | null;
+  // Disciplina del evento (Event.sportType: "cycling", "running", …):
+  // cycling → el correo muestra las INSTRUCCIONES DE CRONOMETRAJE DE
+  // CICLISMO/MTB (chip RFID en la parte trasera del número de manubrio +
+  // DEVOLUCIÓN OBLIGATORIA y PENALIZACIÓN de $50 USD por daño o
+  // modificación del PVC); cualquier otro valor → guía clásica de running
+  // (chip vertical en el empeine, amarrado con las trenzas).
+  eventSportType?: string | null;
   // Enlaces automáticos del paquete de aprobación:
   // - waiverUrl: liberación de responsabilidad YA RELLENADA (datos del
   //   atleta/dupla, evento y fecha) lista para descargar e imprimir.
@@ -436,6 +443,92 @@ export function generateApprovalHTML(data: ApprovalEmailData): string {
   // Slug encodeURIComponent: slugs con espacio (ej. «…de-san sebastian»)
   // romperían el href del correo — el cliente que corta la URL en el espacio.
   const eventUrl = `${siteUrl}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
+
+  // Disciplina del evento: cycling/MTB → guía oficial de CRONOMETRAJE en
+  // ciclismo (chip RFID en la parte trasera del número de manubrio + cláusula
+  // de devolución obligatoria y penalización de $50 USD por daño o
+  // modificación del PVC). Resto → guía clásica de running (empeine/trenzas).
+  const esCiclismo = String(data.eventSportType || "").trim().toLowerCase() === "cycling";
+
+  // Bloque de la guía del chip (marcado HTML) según la disciplina del evento.
+  const chipGuiaCiclismo = `
+              <!-- Instrucciones de CRONOMETRAJE (CICLISMO/MTB): chip RFID en el manubrio -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fef2f2; border-radius: 8px; border: 1px solid #fecaca; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 18px 20px;">
+                    <p style="margin: 0 0 10px 0; color: #b91c1c; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold; text-align: center;">
+                      Instrucciones importantes de cronometraje (Ciclismo)
+                    </p>
+                    <p style="margin: 0 0 12px 0; color: #555555; font-size: 14px; line-height: 1.6;">
+                      Tu tiempo en carrera se registra mediante el chip electrónico RFID integrado en la <strong>parte trasera de tu número de manubrio</strong>. Para asegurar que tu tiempo se lea correctamente en salida, puntos de control y meta, sigue estrictamente estas indicaciones:
+                    </p>
+                    <p style="margin: 0 0 10px 0; color: #333333; font-size: 14px; line-height: 1.6;">
+                      <strong>1. Ubicación correcta:</strong> coloca el número plano en la parte delantera del manubrio/volante, mirando completamente hacia el frente, y sujétalo firmemente con amarras plásticas (tirrajes) utilizando los orificios superiores e inferiores.
+                    </p>
+                    <p style="margin: 0 0 10px 0; color: #333333; font-size: 14px; line-height: 1.6;">
+                      <strong>2. ¡Cuida tu chip! (el chip va en la parte trasera):</strong> NUNCA dobles, enrolles ni arrugues el número (doblarlo rompe la antena interna del chip); NUNCA perfores el área del chip ni lo recortes o piques con tijeras; NUNCA lo retires del número: el chip debe permanecer adherido tal como se te entrega. Asegúrate de que los cables de freno o cambios queden por detrás del número, NUNCA tapándolo por el frente.
+                    </p>
+                    <p style="margin: 0 0 14px 0; color: #333333; font-size: 14px; line-height: 1.6;">
+                      <strong>3. Comprobación:</strong> el número debe quedar totalmente visible, plano y mirando hacia adelante. Si no se coloca correctamente, el sistema de cronometraje electrónico podría no registrar tu tiempo.
+                    </p>
+                    <img
+                      src="${siteUrl}/chip-guia-mtb.jpg"
+                      alt="Guía oficial: cómo colocar tu chip y número en el manubrio"
+                      width="400"
+                      style="width: 100%; max-width: 400px; height: auto; border-radius: 8px; border: 1px solid #e5e7eb; display: block; margin: 0 auto;"
+                    />
+                    <p style="margin: 10px 0 0 0; color: #888888; font-size: 12px; line-height: 1.5; text-align: center;">
+                      Guía oficial: 1) pasa los tirrajes por los agujeros del número, 2) colócalo plano al frente del manubrio, 3) amarra firme y centrado. El chip va en la parte trasera del número.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+              <!-- DEVOLUCIÓN OBLIGATORIA Y PENALIZACIÓN ($50 USD) -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fef2f2; border-radius: 8px; border: 2px solid #dc2626; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 16px 20px;">
+                    <p style="margin: 0 0 10px 0; color: #b91c1c; font-size: 14px; font-weight: bold;">
+                      ⚠️ Devolución obligatoria y penalización ($50 USD)
+                    </p>
+                    <p style="margin: 0 0 8px 0; color: #555555; font-size: 14px; line-height: 1.6;">
+                      Todos los chips de cronometraje son <strong>propiedad de Venezuela Bike and Run</strong> y <strong>DEBEN ser devueltos al finalizar la competencia en la zona de meta</strong>.
+                    </p>
+                    <p style="margin: 0 0 8px 0; color: #555555; font-size: 14px; line-height: 1.6;">
+                      Está estrictamente prohibido <strong>modificar, cortar, picar, perforar o despegar el PVC</strong> que se entrega con el chip.
+                    </p>
+                    <p style="margin: 0; color: #555555; font-size: 14px; line-height: 1.6;">
+                      En caso de <strong>extravío, daño, corte o modificación del PVC o del chip</strong>, el participante deberá pagar el monto de <strong style="color: #b91c1c;">$50.00 USD</strong> por concepto de reposición.
+                    </p>
+                  </td>
+                </tr>
+              </table>`;
+
+  // Guía clásica de RUNNING (cláusula histórica del correo, se conserva VERBATIM)
+  const chipGuiaRunning = `
+              <!-- Guía visual del CHIP (cómo colocarlo correctamente) -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fef2f2; border-radius: 8px; border: 1px solid #fecaca; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 18px 20px; text-align: center;">
+                    <p style="margin: 0 0 6px 0; color: #b91c1c; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;">
+                      Cómo colocar tu chip
+                    </p>
+                    <p style="margin: 0 0 12px 0; color: #555555; font-size: 14px; line-height: 1.6;">
+                      El chip de cronometraje va <strong>vertical sobre el empeine del zapato, amarrado con las trenzas</strong>. No lo dobles y no lo perfores: así se registra tu tiempo. Te retiramos el chip en la meta.
+                    </p>
+                    <img
+                      src="${siteUrl}/chip-guia.jpg"
+                      alt="Guia visual: como colocar tu chip de cronometraje"
+                      width="400"
+                      style="width: 100%; max-width: 400px; height: auto; border-radius: 8px; border: 1px solid #e5e7eb; display: block; margin: 0 auto;"
+                    />
+                    <p style="margin: 10px 0 0 0; color: #888888; font-size: 12px; line-height: 1.5;">
+                      Guía rápida: 1) pasa las trenzas por los agujeros del chip, 2) colócalo en vertical sobre el empeine, 3) amarra firme y centrado. No lo pongas horizontal, no lo dejes suelto y no lo dobles ni perfores.
+                    </p>
+                  </td>
+                </tr>
+              </table>`;
+
+  const chipGuia = esCiclismo ? chipGuiaCiclismo : chipGuiaRunning;
 
   return `
 <!DOCTYPE html>
@@ -563,28 +656,8 @@ export function generateApprovalHTML(data: ApprovalEmailData): string {
                 </tr>
               </table>
 
-              <!-- Guía visual del CHIP (cómo colocarlo correctamente) -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fef2f2; border-radius: 8px; border: 1px solid #fecaca; margin-bottom: 24px;">
-                <tr>
-                  <td style="padding: 18px 20px; text-align: center;">
-                    <p style="margin: 0 0 6px 0; color: #b91c1c; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;">
-                      Cómo colocar tu chip
-                    </p>
-                    <p style="margin: 0 0 12px 0; color: #555555; font-size: 14px; line-height: 1.6;">
-                      El chip de cronometraje va <strong>vertical sobre el empeine del zapato, amarrado con las trenzas</strong>. No lo dobles y no lo perfores: así se registra tu tiempo. Te retiramos el chip en la meta.
-                    </p>
-                    <img
-                      src="${siteUrl}/chip-guia.jpg"
-                      alt="Guia visual: como colocar tu chip de cronometraje"
-                      width="400"
-                      style="width: 100%; max-width: 400px; height: auto; border-radius: 8px; border: 1px solid #e5e7eb; display: block; margin: 0 auto;"
-                    />
-                    <p style="margin: 10px 0 0 0; color: #888888; font-size: 12px; line-height: 1.5;">
-                      Guía rápida: 1) pasa las trenzas por los agujeros del chip, 2) colócalo en vertical sobre el empeine, 3) amarra firme y centrado. No lo pongas horizontal, no lo dejes suelto y no lo dobles ni perfores.
-                    </p>
-                  </td>
-                </tr>
-              </table>
+              <!-- Guía del chip según la disciplina (ciclismo/MTB o running) -->
+              ${chipGuia}
 
               <!-- Paquete de aprobación: liberación rellenada + reglamento -->
               ${

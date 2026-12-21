@@ -43,6 +43,9 @@ async function notifyApproval(regId: string, siteUrl?: string): Promise<{
       bibNumber: reg.bibNumber,
       bibBoxLabel: reg.bibBoxLabel || null,
       eventSlug: event?.slug || null,
+      // Disciplina del evento: cycling → el correo lleva la guía de
+      // cronometraje de ciclismo (chip en el manubrio + devolución/$50)
+      eventSportType: event?.sportType || null,
       // Paquete automático de aprobación: liberación YA RELLENADA (atleta/dupla
       // + evento + fecha) lista para imprimir y reglamento del evento — con el
       // origen real de la petición; sin él, APP_BASE_URL (fallback del deployment)

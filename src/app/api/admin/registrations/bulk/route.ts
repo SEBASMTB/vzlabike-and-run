@@ -40,6 +40,9 @@ async function notifyApprovalSafe(
       bibNumber: reg.bibNumber,
       bibBoxLabel: reg.bibBoxLabel || null,
       eventSlug: event?.slug || null,
+      // Disciplina del evento: cycling → el correo lleva la guía de
+      // cronometraje de ciclismo (chip en el manubrio + devolución/$50)
+      eventSportType: event?.sportType || null,
       // Paquete automático: liberación rellenada + reglamento (idéntico al
       // envío individual del PATCH) — con el origen real de la petición;
       // sin él, APP_BASE_URL (fallback del deployment)

@@ -126,11 +126,41 @@ export function reglamentoSections(
         };
 
   // Cláusula de colocación correcta del chip (misma guía oficial que llega
-  // en el correo de aprobación: vertical sobre el empeine, trenzas, sin
-  // doblar ni perforar) — se añade DENTRO del artículo de cronometraje.
-  const chipColocacion = en
-    ? `The chip must be placed CORRECTLY to record your time: VERTICALLY on the shoe instep, TIED WITH THE BRAIDS, NOT FOLDED and NOT PUNCTURED. A folded, punctured, horizontal chip or one placed on any other part of the body or shoe may NOT record the time: incorrect chip placement is the participant's sole responsibility and gives no right to claim times or results.`
-    : `El chip debe colocarse CORRECTAMENTE para registrar el tiempo: en VERTICAL sobre el empeine del zapato, AMARRADO CON LAS TRENZAS, SIN DOBLAR y SIN PERFORAR. Un chip doblado, perforado, horizontal o colocado en otra parte del cuerpo o del zapato puede NO registrar el tiempo: la incorrecta colocación del chip es responsabilidad exclusiva del participante y no da derecho a reclamo de tiempos ni resultados.`;
+  // en el correo de aprobación). Por disciplina:
+  // - CICLISMO: chip RFID integrado en la PARTE TRASERA del número de
+  //   manubrio (guía oficial «Cómo colocar tu chip y número»: tirrajes,
+  //   plano al frente, nunca doblar/perforar, cables por detrás) + cláusula
+  //   de DEVOLUCIÓN OBLIGATORIA y PENALIZACIÓN de $50 USD por daño o
+  //   modificación del PVC.
+  // - RUNNING: chip vertical sobre el empeine, amarrado con las trenzas,
+  //   sin doblar ni perforar (cláusula histórica, se conserva VERBATIM).
+  const chipColocacionCiclismo: string[] = en
+    ? [
+        `Your race time is recorded by the electronic RFID timing chip integrated in the BACK of your handlebar number plate. To ensure your time is read correctly at the start, at checkpoints and at the finish line, strictly follow these instructions:`,
+        `CORRECT PLACEMENT: place the number FLAT on the FRONT of the handlebar, facing completely forward, and secure it firmly with plastic zip ties using the upper and lower holes. Make sure brake or shift cables stay BEHIND the number, NEVER covering it from the front.`,
+        `TAKE CARE OF YOUR CHIP! (THE CHIP GOES ON THE BACK): NEVER fold, roll or crumple the number (folding breaks the chip's internal antenna); NEVER puncture the chip area or trim/cut it with scissors; NEVER remove it from the number — the chip must remain attached exactly as it is delivered.`,
+        `CHECK: the number must be fully visible, flat and facing forward. If it is not placed correctly, the electronic timing system may NOT record your time: incorrect chip placement is the participant's sole responsibility and gives no right to claim times or results.`,
+        `MANDATORY RETURN AND PENALTY ($50 USD): all timing chips are property of Venezuela Bike and Run and MUST be returned at the finish area after the race. Modifying, cutting, trimming, piercing or peeling off the PVC delivered with the chip is strictly prohibited. If the PVC or the chip is lost, damaged, cut or modified, the participant must pay $50.00 USD as a replacement fee.`,
+      ]
+    : [
+        `Tu tiempo en carrera se registra mediante el chip electrónico RFID integrado en la PARTE TRASERA de tu número de manubrio. Para asegurar que tu tiempo se lea correctamente en la salida, en los puntos de control y en la meta, sigue estrictamente estas indicaciones:`,
+        `UBICACIÓN CORRECTA: coloca el número PLANO en la parte delantera del manubrio/volante, mirando completamente hacia el frente, y sujétalo firmemente con amarras plásticas (tirrajes) utilizando los orificios superiores e inferiores. Asegúrate de que los cables de freno o cambios queden por detrás del número, NUNCA tapándolo por el frente.`,
+        `¡CUIDA TU CHIP! (EL CHIP VA EN LA PARTE TRASERA): NUNCA dobles, enrolles ni arrugues el número (doblarlo rompe la antena interna del chip); NUNCA perfores el área del chip ni lo recortes o piques con tijeras; NUNCA lo retires del número: el chip debe permanecer adherido tal como se te entrega.`,
+        `COMPROBACIÓN: el número debe quedar totalmente visible, plano y mirando hacia adelante. Si no se coloca correctamente, el sistema de cronometraje electrónico podría NO registrar tu tiempo: la incorrecta colocación del chip es responsabilidad exclusiva del participante y no da derecho a reclamo de tiempos ni resultados.`,
+        `DEVOLUCIÓN OBLIGATORIA Y PENALIZACIÓN ($50 USD): todos los chips de cronometraje son propiedad de Venezuela Bike and Run y DEBEN ser devueltos al finalizar la competencia en la zona de meta. Está estrictamente prohibido modificar, cortar, picar, perforar o despegar el PVC que se entrega con el chip. En caso de extravío, daño, corte o modificación del PVC o del chip, el participante deberá pagar el monto de $50.00 USD por concepto de reposición.`,
+      ];
+
+  // RUNNING: cláusula histórica de colocación (vertical sobre el empeine,
+  // trenzas, sin doblar ni perforar) — se conserva VERBATIM.
+  const chipColocacionRunning: string[] = en
+    ? [
+        `The chip must be placed CORRECTLY to record your time: VERTICALLY on the shoe instep, TIED WITH THE BRAIDS, NOT FOLDED and NOT PUNCTURED. A folded, punctured, horizontal chip or one placed on any other part of the body or shoe may NOT record the time: incorrect chip placement is the participant's sole responsibility and gives no right to claim times or results.`,
+      ]
+    : [
+        `El chip debe colocarse CORRECTAMENTE para registrar el tiempo: en VERTICAL sobre el empeine del zapato, AMARRADO CON LAS TRENZAS, SIN DOBLAR y SIN PERFORAR. Un chip doblado, perforado, horizontal o colocado en otra parte del cuerpo o del zapato puede NO registrar el tiempo: la incorrecta colocación del chip es responsabilidad exclusiva del participante y no da derecho a reclamo de tiempos ni resultados.`,
+      ];
+
+  const chipColocacion = esCiclismo ? chipColocacionCiclismo : chipColocacionRunning;
 
   // ── Cláusula de FRANELAS / KITS (integrada en el artículo de inscripciones):
   // política oficial de tallas y entrega — la talla elegida en el formulario
@@ -197,7 +227,7 @@ export function reglamentoSections(
       ),
       paragraphs: [
         ...chipClause.paragraphs,
-        chipColocacion,
+        ...chipColocacion,
       ],
     },
     {

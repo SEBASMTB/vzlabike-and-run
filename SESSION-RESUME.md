@@ -34,7 +34,56 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO MÁS RECIENTE (2026-12-21 — CORREOS DE DUPLA: RECIBO INDIVIDUAL POR INTEGRANTE + ORGANIZADOR CON MONTOS REALES + REINTENTOS RESEND) ==
+== LO MÁS RECIENTE (2026-12-22 — INSTRUCCIONES DE CRONOMETRAJE CICLISMO/MTB: DEVOLUCIÓN OBLIGATORIA + PENALIZACIÓN $50 POR DAÑO/MODIFICACIÓN DEL PVC) ==
+
+Pedido del usuario (español original): actualizar las instrucciones de cronometraje para eventos de
+ciclismo/MTB (en la web y en el correo de confirmación) con la guía oficial «Cómo colocar tu chip y
+número» (chip RFID en la PARTE TRASERA del número de manubrio; 1. UBICACIÓN CORRECTA con tirrajes;
+2. ¡CUIDA TU CHIP! — nunca doblar/enrollar/arrugar, nunca perforar/recortar, nunca retirar, cables
+por detrás; 3. COMPROBACIÓN — visible, plano y hacia adelante) y AGREGAR la cláusula «⚠️ DEVOLUCIÓN
+OBLIGATORIA Y PENALIZACIÓN ($50 USD)»: chips propiedad de Venezuela Bike and Run, DEBEN devolverse
+al finalizar la competencia en la zona de meta, estrictamente prohibido modificar/cortar/picar/
+perforar/despegar el PVC, extravío/daño/corte/modificación del PVC o del chip → $50.00 USD de
+reposición. Guardar todo en Git y actualizar los docs sin dañar lo que funciona.
+
+IMPLEMENTACIÓN:
+- src/lib/reglamento.ts (fuente única del reglamento: página pública del evento + PDF oficial +
+  snapshot que el wizard hace aceptar): el Artículo 7 ahora es POR DISCIPLINA — con
+  sportType="cycling" la colocación es la guía MTB completa (5 párrafos ES, 5 EN: RFID tras el
+  número de manubrio, UBICACIÓN CORRECTA, ¡CUIDA TU CHIP!, COMPROBACIÓN con la frase histórica de
+  responsabilidad exclusiva conservada, DEVOLUCIÓN OBLIGATORIA Y PENALIZACIÓN $50 USD) que
+  COMPLEMENTA la garantía histórica cédula/depósito 50 $ del mismo artículo (intacta); RUNNING
+  conserva VERBATIM su cláusula (empeine/trenzas) y no recibe texto de ciclismo.
+- src/lib/email.ts: ApprovalEmailData.eventSportType nuevo; generateApprovalHTML elige la guía del
+  chip por disciplina: cycling → sección roja «Instrucciones importantes de cronometraje
+  (Ciclismo)» con los 3 puntos numerados + imagen public/chip-guia-mtb.jpg (poster oficial,
+  servida del dominio que aprobó vía siteUrl) + caja roja de borde fuerte «⚠️ Devolución
+  obligatoria y penalización ($50 USD)» (propiedad/devolución en meta; prohibido tocar el PVC;
+  $50.00 USD resaltado); running/triathlon/sin sportType → guía clásica (empeine/trenzas +
+  chip-guia.jpg) VERBATIM, cero cambio visual para los eventos running existentes.
+- 3 puertas de aprobación pasan eventSportType (leído de Event.sportType en BD):
+  /api/admin/registrations/[id] (PATCH individual) · /quick (inscripción rápida) · /bulk (masiva).
+
+VERIFICACIÓN: scripts/test_cronometraje_ciclismo.ts 48/48 (bun; reglamento ciclismo ES/EN,
+running verbatim sin texto MTB, documento completo, correo cycling/running/triathlon,
+disciplina en mayúsculas, disciplinaOf) · regresión test_email_siteurl.ts TODO OK (enlaces, PDF,
+fallback intactos) · E2E contra `next start` real 14/14: /api/events/{slug}/reglamento de un
+evento ciclismo temporal contiene las cláusulas nuevas y el running las NIEGA, PDF 200 (236KB),
+chip-guia-mtb.jpg 200 image/jpeg (evento temporal borrado tras el test) · tsc 14 preexistentes
+(0 en archivos tocados) · next build OK · vista previa del correo ciclismo renderizada y revisada
+(scripts/preview_correo_aprobacion.ts → download/preview_correo_aprobacion_ciclismo.html).
+
+CONTEXTO 2026-12-19/21 (ya en producción y sin tocar): correos de dupla con recibo individual por
+integrante + organizador con montos reales + reintentos Resend (commit 1253654) · 3 mejoras
+globales del wizard d02a4ec («1. Datos bancarios del evento» vs «2. Selecciona cómo pagaste»,
+DECLARACIÓN DE ACEPTACIÓN en el recibo, check-cedula con bloqueo temprano) verificadas 18/18 en
+producción · storage de comprobantes modo=blob (607d645) · bun.lock sincronizado (dae3105).
+
+PENDIENTE: decisión de activar Cashea en San Sebastián / La Ruta de la Campaña + datos de cuenta
+Cashea por evento (PUT parcial listo en /api/admin/events/[id]) · dominio del remitente verificado
+en Resend para FROM_EMAIL · usuario debe revocar el PAT entregado por chat y rotar ADMIN_PASSWORD.
+
+== ANTERIOR (2026-12-21 — CORREOS DE DUPLA: RECIBO INDIVIDUAL POR INTEGRANTE + ORGANIZADOR CON MONTOS REALES + REINTENTOS RESEND) ==
 
 Pedido del usuario (español original): en /api/register-dupla y en los correos de confirmación de
 Dupla (Mixta y Familiar): (1) correo individual para CADA integrante con el MONTO INDIVIDUAL exacto

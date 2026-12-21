@@ -216,6 +216,9 @@ export async function POST(request: NextRequest) {
         bibNumber: assigned.bibNumber,
         bibBoxLabel: assigned.bibBoxLabel,
         eventSlug: event.slug || null,
+        // Disciplina del evento: cycling → el correo lleva la guía de
+        // cronometraje de ciclismo (chip en el manubrio + devolución/$50)
+        eventSportType: event.sportType || null,
         // Mismo paquete automático que el PATCH: liberación rellenada + reglamento
         // — con el origen real de la petición; sin él, APP_BASE_URL (fallback)
         waiverUrl: event.slug
