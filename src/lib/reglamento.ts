@@ -4,13 +4,14 @@
  *
  * Cada evento genera SIEMPRE su reglamento automáticamente según
  * su `sportType` (running → RUNNING/ATLETISMO, cycling → CICLISMO/
- * DMTB), organizado ARTÍCULO POR ARTÍCULO (Artículo 1 al Artículo 12)
- * con las cláusulas oficiales de Venezuela Bike and Run — íntegras,
+ * DMTB), organizado ARTÍCULO POR ARTÍCULO (Artículo 1 al Artículo 12,
+ * más el Artículo 13 exclusivo de ciclismo/MTB) con las cláusulas
+ * oficiales de Venezuela Bike and Run — íntegras,
  * sin recortes ni resúmenes. El texto libre del organizador
  * (event.rules) se AÑADE al final como cláusulas complementarias
  * — jamás reemplaza la base normativa.
  *
- * Estructura (12 artículos):
+ * Estructura (RUNNING: 12 artículos · CICLISMO: 13 — añade el 13):
  *  1  Objeto y aceptación del reglamento
  *  2  Base normativa (World Athletics/FVA o UCI/FVC)
  *  3  Ficha técnica oficial del evento (distancias, categorías,
@@ -21,11 +22,14 @@
  *  7  Cronometraje, chip y su colocación correcta
  *  8  Prohibido transferir el chip para marcar tiempo
  *  9  Cero tolerancia, informe a la federación y carácter definitivo
- *  10 Reingreso por meta para buscar a otro corredor
+ *  10 Reingreso por meta para buscar a otro corredor/ciclista
  *  11 Doble retiro de medalla, refrigerio o insumos
  *  12 Premiaciones, resultados, Monitor Live/pantalla LED (preliminares,
  *     reclamos por escrito 20 min · atleta afectado · depósito $50) y
  *     facultades de la Organización
+ *  13 SOLO CICLISMO/MTB: Seguridad, equipo obligatorio y conducta en ruta
+ *     (casco certificado obligatorio, bicicleta en buen estado, equipo,
+ *     conducta en rodada y sanciones) — running NO recibe este artículo
  *
  * Base normativa:
  * - Running: World Athletics, Federación Venezolana de Atletismo
@@ -54,8 +58,11 @@ export interface ReglamentoSection {
   paragraphs: string[];
 }
 
-/** Número total de artículos del Reglamento General de Competencia */
+/** Número total de artículos del Reglamento General de Competencia
+ *  (base RUNNING; CICLISMO añade además el Artículo 13 de seguridad) */
 export const REGLAMENTO_TOTAL_ARTICULOS = 12;
+/** Total de artículos para eventos de ciclismo/MTB (12 + Artículo 13) */
+export const REGLAMENTO_TOTAL_ARTICULOS_CICLISMO = 13;
 
 /** Disciplina del evento a partir de su sportType */
 export function disciplinaOf(sportType: string | null | undefined): Disciplina {
@@ -70,8 +77,9 @@ function articulo(n: number, titulo: string, en: boolean): string {
 }
 
 /** Secciones del Reglamento General de Competencia según la disciplina
- *  (12 artículos completos, ES por defecto, EN opcional). Cada cláusula
- *  oficial histórica se conserva VERBATIM dentro de su artículo. */
+ *  (RUNNING: 12 artículos — cada cláusula oficial histórica se conserva
+ *  VERBATIM; CICLISMO: los mismos 12 con vocabulario adaptado + Artículo
+ *  13 de seguridad ciclística. ES por defecto, EN opcional). */
 export function reglamentoSections(
   disciplina: Disciplina,
   lang: ReglamentoLang = "es"
@@ -171,6 +179,93 @@ export function reglamentoSections(
     ? `The size of the event shirt (or of the jersey/maillot, when the event includes one) selected in the registration form is REFERENCE ONLY: it does NOT guarantee size availability and does NOT admit exchanges under any circumstance during kit pickup. Garment production is estimated on the basis of the event's history and projected demand; late pickups are subject to the remaining inventory at the distribution table.`
     : `La selección de talla de la franela (o del maillot/jersey, cuando el evento lo incluya) realizada en el formulario de inscripción es REFERENCIAL: NO garantiza la disponibilidad de la talla y NO admite cambios bajo ninguna circunstancia durante la entrega de kits. La producción de prendas se estima con base en los históricos del evento y la demanda proyectada; los retiros tardíos quedan sujetos al inventario restante en mesa.`;
 
+  // ── Cláusulas POR DISCIPLINA de los artículos compartidos ──
+  // RUNNING conserva VERBATIM cada redacción histórica; CICLISMO adapta el
+  // vocabulario de la disciplina (corredor → ciclista, dorsal → número de
+  // manubrio) sin alterar el alcance normativo de la cláusula.
+
+  // Artículo 6 — NO TRANSFERIBILIDAD Y CONTROL DE SUPLANTACIÓN
+  const transferibilidadClause = en
+    ? esCiclismo
+      ? `The handlebar number (bib) and the chip are PERSONAL AND NON-TRANSFERABLE. Transferring the number or already-picked-up material WITHOUT notifying and WITHOUT prior authorization from the Organization alters the standings and the awards, and may constitute fraud or identity impersonation. The registered participant is responsible for the accuracy of their data; competing with another cyclist's registration equals impersonation.`
+      : `The race number (bib) and the chip are PERSONAL AND NON-TRANSFERABLE. Transferring the number or already-picked-up material WITHOUT notifying and WITHOUT prior authorization from the Organization alters the standings and the awards, and may constitute fraud or identity impersonation. The registered participant is responsible for the accuracy of their data; participating with someone else's registration equals impersonation.`
+    : esCiclismo
+      ? `El número de manubrio (dorsal) y el chip son PERSONALES E INTRANSFERIBLES. Ceder el número o el material ya retirado SIN notificar y SIN contar con autorización previa de la Organización altera las clasificaciones y las premiaciones, y puede constituir fraude o suplantación de identidad. El participante inscrito responde por la exactitud de sus datos; competir con la inscripción de otro ciclista equivale a suplantación.`
+      : `El número de corredor (dorsal) y el chip son PERSONALES E INTRANSFERIBLES. Ceder el número o el material ya retirado SIN notificar y SIN contar con autorización previa de la Organización altera las clasificaciones y las premiaciones, y puede constituir fraude o suplantación de identidad. El participante inscrito responde por la exactitud de sus datos; participar con la inscripción de otra persona equivale a suplantación.`;
+
+  // Artículo 8 — PROHIBIDO TRANSFERIR EL CHIP PARA MARCAR TIEMPO
+  const transferChipClause = en
+    ? esCiclismo
+      ? `It is PROHIBITED to hand the chip to another cyclist to record or complete race time. The entire event is backed by photographic and audiovisual registration (finish-line photos, timed video, checkpoints) capable of detecting such practices. The sanction is immediate DISQUALIFICATION and, where the conduct constitutes criminal offenses —such as fraud or extortion—, the Organization will initiate the applicable LEGAL ACTIONS.`
+      : `It is PROHIBITED to hand the chip to another runner to record or complete race time. The entire event is backed by photographic and audiovisual registration (finish-line photos, timed video, checkpoints) capable of detecting such practices. The sanction is immediate DISQUALIFICATION and, where the conduct constitutes criminal offenses —such as fraud or extortion—, the Organization will initiate the applicable LEGAL ACTIONS.`
+    : esCiclismo
+      ? `Está PROHIBIDO ceder el chip a otro ciclista para marcar o completar tiempo de la prueba. Todo el evento cuenta con respaldo de registro fotográfico y audiovisual (fotos de meta, video cronometrado, checkpoints) que permite detectar estas prácticas. La sanción es la DESCALIFICACIÓN inmediata y, cuando la conducta configure ilícitos penales —como estafa o extorsión—, la Organización iniciará las ACCIONES LEGALES aplicables.`
+      : `Está PROHIBIDO ceder el chip a otro corredor para marcar o completar tiempo de la prueba. Todo el evento cuenta con respaldo de registro fotográfico y audiovisual (fotos de meta, video cronometrado, checkpoints) que permite detectar estas prácticas. La sanción es la DESCALIFICACIÓN inmediata y, cuando la conducta configure ilícitos penales —como estafa o extorsión—, la Organización iniciará las ACCIONES LEGALES aplicables.`;
+
+  // Artículo 10 — REINGRESO POR META (corredor/ciclista según disciplina)
+  const reingresoSection: ReglamentoSection = en
+    ? {
+        heading: articulo(
+          10,
+          esCiclismo
+            ? "RE-ENTERING THE FINISH LINE TO LOOK FOR ANOTHER CYCLIST"
+            : "RE-ENTERING THE FINISH LINE TO LOOK FOR ANOTHER RUNNER",
+          en
+        ),
+        paragraphs: [
+          esCiclismo
+            ? `A cyclist who CROSSES THE FINISH LINE and re-enters through the same finish to look for, accompany or escort another cyclist will be AUTOMATICALLY DISQUALIFIED, even if they are within award positions. The finish line is a closing line: once you cross, you cross.`
+            : `A runner who CROSSES THE FINISH LINE and re-enters through the same finish to look for, accompany or escort another runner will be AUTOMATICALLY DISQUALIFIED, even if they are within award positions. The finish line is a closing line: once you cross, you cross.`,
+        ],
+      }
+    : {
+        heading: articulo(
+          10,
+          esCiclismo
+            ? "REINGRESO POR META PARA BUSCAR A OTRO CICLISTA"
+            : "REINGRESO POR META PARA BUSCAR A OTRO CORREDOR",
+          en
+        ),
+        paragraphs: [
+          esCiclismo
+            ? `El ciclista que INGRESE A META y vuelva a entrar por la misma meta para buscar, acompañar o escoltar a otro ciclista será DESCALIFICADO AUTOMÁTICAMENTE, incluso si se encuentra dentro de los puestos de premiación. La meta es línea de cierre: quien cruzó, cruzó.`
+            : `El corredor que INGRESE A META y vuelva a entrar por la misma meta para buscar, acompañar o escoltar a otro corredor será DESCALIFICADO AUTOMÁTICAMENTE, incluso si se encuentra dentro de los puestos de premiación. La meta es línea de cierre: quien cruzó, cruzó.`,
+        ],
+      };
+
+  // ── ARTÍCULO 13 — EXCLUSIVO DE CICLISMO/DMTB: la adaptación ciclística
+  // del reglamento (seguridad, equipo obligatorio y conducta en ruta).
+  // RUNNING NO recibe este artículo: conserva exactamente sus 12 artículos.
+  const seguridadCiclismoSection: ReglamentoSection = en
+    ? {
+        heading: articulo(
+          13,
+          "MANDATORY SAFETY, EQUIPMENT AND RIDING CONDUCT (CYCLING/DMTB)",
+          en
+        ),
+        paragraphs: [
+          `MANDATORY HELMET: every participant in cycling/DMTB events must wear a certified, properly fastened helmet for the ENTIRE event, from the start line to the finish line. Riding without a helmet —or with it unfastened— prevents the participant from starting and causes immediate DISQUALIFICATION if detected on course.`,
+          `BICYCLE IN GOOD CONDITION: the participant is solely responsible for riding a bicycle suited to the registered modality (MTB, road, gravel) and in safe mechanical condition (brakes, tires, steering, drivetrain), checked before the start. The Organization may remove from the start line any bicycle it deems unsafe.`,
+          `MANDATORY EQUIPMENT: MTB handlebars must have bar-end plugs at their ends; the handlebar number must be fully visible and the chip placed exactly as required by Article 7. Wearing headphones/earphones or holding a mobile phone while riding is PROHIBITED throughout the event.`,
+          `RIDING CONDUCT: ride in a straight line without zigzagging or blocking; overtake safely and only where conditions allow; yield the course immediately when signaled; NEVER hold onto vehicles or receive pushes from them; obey signage, volunteers, commissaires and traffic authorities; take extra care on descents and technical sections; on open-road segments, obey traffic laws. Outside technical or physical assistance away from the official support points is prohibited, except in emergencies.`,
+          `SANCTIONS: violating any rule of this Article is cause for removal from the course or immediate DISQUALIFICATION, without prejudice to the formal report and referral to the Venezuelan Cycling Federation described in Article 9. The participant is solely responsible for damage or injury caused by reckless riding.`,
+        ],
+      }
+    : {
+        heading: articulo(
+          13,
+          "SEGURIDAD, EQUIPO OBLIGATORIO Y CONDUCTA EN RUTA (CICLISMO/DMTB)",
+          en
+        ),
+        paragraphs: [
+          `CASCO OBLIGATORIO: todo participante de eventos de ciclismo/DMTB debe usar casco certificado y correctamente abrochado durante TODA la competencia, desde la línea de salida hasta la meta. Rodar sin casco —o con él suelto— impide la participación en la largada y acarrea la DESCALIFICACIÓN inmediata si se detecta en el recorrido.`,
+          `BICICLETA EN BUEN ESTADO: el participante es el único responsable de competir con una bicicleta adecuada a la modalidad inscrita (MTB, ruta, gravel) y en buen estado mecánico y de seguridad (frenos, llantas, dirección, transmisión), revisada antes de la largada. La Organización puede retirar de la línea de salida cualquier bicicleta que considere insegura.`,
+          `EQUIPO OBLIGATORIO: en MTB el manubrio debe contar con tapones (bar-ends) en sus extremos; el número de manubrio debe quedar totalmente visible y el chip colocado exactamente como lo exige el Artículo 7. Está PROHIBIDO usar audífonos o auriculares y llevar el teléfono en la mano durante toda la rodada.`,
+          `CONDUCTA EN RUTA: circular en línea, sin zigzag ni bloqueo; adelantar con seguridad y solo donde las condiciones lo permitan; ceder inmediatamente el paso cuando sea indicado; NUNCA agarrarse de vehículos ni recibir empuje de ellos; respetar la señalización, a los voluntarios, comisarios y autoridades de tránsito; extremar la precaución en descensos y zonas técnicas; en los tramos abiertos al tránsito, respetar las normas de circulación. Está prohibida la asistencia técnica o física externa fuera de los puntos oficiales de apoyo, salvo en emergencias.`,
+          `SANCIONES: la violación de cualquier norma de este Artículo es causa de retiro del recorrido o DESCALIFICACIÓN inmediata, sin perjuicio del informe formal y el envío a la Federación Venezolana de Ciclismo descritos en el Artículo 9. El participante responde exclusivamente por los daños o lesiones que cause una rodada temeraria.`,
+        ],
+      };
+
   return [
     {
       heading: articulo(1, "OBJETO Y ACEPTACIÓN DEL REGLAMENTO", en),
@@ -211,11 +306,7 @@ export function reglamentoSections(
     },
     {
       heading: articulo(6, "NO TRANSFERIBILIDAD Y CONTROL DE SUPLANTACIÓN", en),
-      paragraphs: [
-        en
-          ? `The race number (bib) and the chip are PERSONAL AND NON-TRANSFERABLE. Transferring the number or already-picked-up material WITHOUT notifying and WITHOUT prior authorization from the Organization alters the standings and the awards, and may constitute fraud or identity impersonation. The registered participant is responsible for the accuracy of their data; participating with someone else's registration equals impersonation.`
-          : `El número de corredor (dorsal) y el chip son PERSONALES E INTRANSFERIBLES. Ceder el número o el material ya retirado SIN notificar y SIN contar con autorización previa de la Organización altera las clasificaciones y las premiaciones, y puede constituir fraude o suplantación de identidad. El participante inscrito responde por la exactitud de sus datos; participar con la inscripción de otra persona equivale a suplantación.`,
-      ],
+      paragraphs: [transferibilidadClause],
     },
     {
       heading: articulo(
@@ -238,11 +329,7 @@ export function reglamentoSections(
           : "PROHIBIDO TRANSFERIR EL CHIP PARA MARCAR TIEMPO",
         en
       ),
-      paragraphs: [
-        en
-          ? `It is PROHIBITED to hand the chip to another runner to record or complete race time. The entire event is backed by photographic and audiovisual registration (finish-line photos, timed video, checkpoints) capable of detecting such practices. The sanction is immediate DISQUALIFICATION and, where the conduct constitutes criminal offenses —such as fraud or extortion—, the Organization will initiate the applicable LEGAL ACTIONS.`
-          : `Está PROHIBIDO ceder el chip a otro corredor para marcar o completar tiempo de la prueba. Todo el evento cuenta con respaldo de registro fotográfico y audiovisual (fotos de meta, video cronometrado, checkpoints) que permite detectar estas prácticas. La sanción es la DESCALIFICACIÓN inmediata y, cuando la conducta configure ilícitos penales —como estafa o extorsión—, la Organización iniciará las ACCIONES LEGALES aplicables.`,
-      ],
+      paragraphs: [transferChipClause],
     },
     {
       heading: articulo(
@@ -260,18 +347,8 @@ export function reglamentoSections(
       ],
     },
     {
-      heading: articulo(
-        10,
-        en
-          ? "RE-ENTERING THE FINISH LINE TO LOOK FOR ANOTHER RUNNER"
-          : "REINGRESO POR META PARA BUSCAR A OTRO CORREDOR",
-        en
-      ),
-      paragraphs: [
-        en
-          ? `A runner who CROSSES THE FINISH LINE and re-enters through the same finish to look for, accompany or escort another runner will be AUTOMATICALLY DISQUALIFIED, even if they are within award positions. The finish line is a closing line: once you cross, you cross.`
-          : `El corredor que INGRESE A META y vuelva a entrar por la misma meta para buscar, acompañar o escoltar a otro corredor será DESCALIFICADO AUTOMÁTICAMENTE, incluso si se encuentra dentro de los puestos de premiación. La meta es línea de cierre: quien cruzó, cruzó.`,
-      ],
+      heading: reingresoSection.heading,
+      paragraphs: reingresoSection.paragraphs,
     },
     {
       heading: articulo(
@@ -307,6 +384,9 @@ export function reglamentoSections(
           : `Los tiempos oficiales son los registrados por el sistema electrónico de cronometraje; vencido el plazo de reclamos del Monitor Live, los resultados se consideran definitivos para efectos de premiación. La Organización conserva la facultad de modificar el recorrido, los horarios o cualquier aspecto operativo del evento por razones de seguridad o fuerza mayor, informándolo por sus canales oficiales; dichas modificaciones no generan reembolso (Artículo 5 — NO REEMBOLSO). Los casos no previstos en este reglamento serán resueltos de manera DEFINITIVA por la Organización.`,
       ],
     },
+    // ARTÍCULO 13 — SOLO CICLISMO/DMTB (seguridad, casco, equipo y conducta
+    // en ruta). RUNNING termina aquí: conserva exactamente sus 12 artículos.
+    ...(esCiclismo ? [seguridadCiclismoSection] : []),
   ];
 }
 

@@ -123,6 +123,13 @@ export function generateWaiverDocument(params: {
   const org = (event.organizer || "VZLABIKE AND RUN®").toUpperCase();
   const lugar = event.location ? `\nLugar: ${event.location}` : "";
 
+  // Disciplina del evento: RUNNING conserva el texto histórico VERBATIM
+  // («la Carrera»); CICLISMO recibe la adaptación ciclística (cláusula de
+  // casco/bicicleta/rodada, riesgos propios del ciclismo/MTB, vocabulario
+  // «la Competencia» y devolución del chip + penalización de $50 USD del
+  // PVC — coherentes con el Artículo 7 y el Artículo 13 del reglamento).
+  const esCiclismo = String(event.disciplina || "").toUpperCase() === "CICLISMO";
+
   const header = `DECLARACIÓN DE LIBERACIÓN DE RESPONSABILIDAD
 Evento: ${title}
 Fecha: ${date}${lugar}
@@ -153,31 +160,50 @@ Organizador: ${org}`;
       }`
     : `\n\nFIRMA DEL PARTICIPANTE\nNombre: ____________________   Cédula: ____________   Firma: ____________________   Fecha: ____/____/______`;
 
+  // Cláusulas del cuerpo por disciplina (misma estructura legal; RUNNING
+  // es la redacción histórica sin cambios).
+  const clausulas = esCiclismo
+    ? [
+        `1. He decidido participar en la "${title} EL ${date}", organizada por ${org} (en adelante, "los Organizadores").`,
+        `2. La inscripción a la Competencia únicamente me da el derecho de participar en la misma.`,
+        `3. Estoy en perfectas condiciones físicas, mentales, de salud y que no padezco ninguna enfermedad, lesión y/o incapacidad y/o condición que me inhabilite para participar en la Competencia ni que haga aconsejable no participar en la misma.`,
+        `4. Estoy adecuadamente informado(a) de que debo estar entrenado(a) y contar con la destreza técnica necesaria sobre la bicicleta para participar en la misma y realizar el esfuerzo físico que exige la rodada.`,
+        `5. Estoy enterado de las recomendaciones deportivas y médicas que debo adoptar para participar apropiadamente en la Competencia, teniendo en cuenta mi condición física y circunstancias personales.`,
+        `6. CASCO, BICICLETA Y RODADA: Declaro que participaré con CASCO CERTIFICADO correctamente abrochado durante toda la Competencia, con una bicicleta en buen estado mecánico y adecuada a la modalidad inscrita, y que respetaré durante todo el recorrido las normas de circulación, la señalización y las instrucciones de la Organización.`,
+        `7. Conozco, asumo y acepto todos los riesgos asociados con mi participación en la Competencia incluyendo, pero no limitados a caídas y accidentes, colisiones con otros ciclistas, vehículos u obstáculos, fallas mecánicas de la bicicleta, condiciones del terreno o de la vía, enfermedades e incluso lesiones o fallecimiento, generadas entre otras razones, por mis antecedentes médicos o clínicos, y en general todo el riesgo que declaro conocido y valorado por mí, en razón a que la actividad durante el desarrollo de la Competencia se encontrará bajo mi control y ejecución exclusiva como participante. Como consecuencia de lo anterior, en mi nombre y en el de cualquier persona que actúe en mi representación, libero a los Organizadores de la Competencia, patrocinadores y/o representantes y sucesores, de todo reclamo o responsabilidad de cualquier tipo que surja como consecuencia de mi participación en este evento. Así mismo exonero de responsabilidad a los Organizadores, patrocinadores y/o sus representantes.`,
+        `8. Igualmente declaro que conozco y he leído el presente reglamento de la Competencia, el cual también está publicado en cualquiera de los lugares de inscripción (virtual) en el siguiente sitio web: www.vzlabikeandrun.com y declaro que entiendo que sin excepción alguna está prohibido por parte de los inscritos a la Competencia, la realización de actividades publicitarias, promocionales y de marcas diferentes a las organizadas por los patrocinadores oficiales del evento y autorizadas por la Organización de la Competencia.`,
+        `9. NO REEMBOLSO: la inscripción NO es reembolsable bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor debidamente dispuestas y comunicadas por la Organización (suspensión, cancelación o reprogramación del evento por razones de fuerza mayor). El pago aprobado es definitivo y no admite devolución por cambio de planes, ausencia el día del evento o cualquier otra causa no atribuible a la Organización.`,
+        `10. NO TRANSFERIBILIDAD Y CHIP: el número de manubrio (dorsal), el chip de cronometraje y el PVC entregado con él son PERSONALES E INTRANSFERIBLES. Ceder, vender o traspasar el dorsal o el material ya retirado a otra persona, SIN AVISO PREVIO Y SIN AUTORIZACIÓN EXPRESA de la Organización, altera las clasificaciones y premiaciones, puede constituir fraude o suplantación de identidad, y acarrea la descalificación inmediata y las demás sanciones previstas en el reglamento del evento. El chip de cronometraje es propiedad de Venezuela Bike and Run y DEBE devolverse al finalizar la competencia en la zona de meta; en caso de extravío, daño, corte o modificación del PVC o del chip, el participante deberá pagar el monto de $50.00 USD por concepto de reposición.`,
+      ]
+    : [
+        `1. He decidido participar en la "${title} EL ${date}", organizada por ${org} (en adelante, "los Organizadores").`,
+        `2. La inscripción a la Carrera únicamente me da el derecho de participar en la misma.`,
+        `3. Estoy en perfectas condiciones físicas, mentales, de salud y que no padezco ninguna enfermedad, lesión y/o incapacidad y/o condición que me inhabilite para participar en la Carrera ni que haga aconsejable no participar en la misma.`,
+        `4. Estoy adecuadamente informado(a) de que debo estar entrenado(a) para participar en la misma y realizar un esfuerzo físico.`,
+        `5. Estoy enterado de las recomendaciones deportivas y médicas que debo adoptar para participar apropiadamente en la Carrera, teniendo en cuenta mi condición física y circunstancias personales.`,
+        `6. Conozco, asumo y acepto todos los riesgos asociados con mi participación en la Carrera incluyendo, pero no limitados a caídas y accidentes, enfermedades e incluso lesiones o fallecimiento, generadas entre otras razones, por mis antecedentes médicos o clínicos, y en general todo el riesgo que declaro conocido y valorado por mí, en razón a que la actividad durante el desarrollo de la Carrera se encontrará bajo mi control y ejecución exclusiva como participante. Como consecuencia de lo anterior, en mi nombre y en el de cualquier persona que actúe en mi representación, libero a los Organizadores de la Carrera, patrocinadores y/o representantes y sucesores, de todo reclamo o responsabilidad de cualquier tipo que surja como consecuencia de mi participación en este evento. Así mismo exonero de responsabilidad a los Organizadores, patrocinadores y/o sus representantes.`,
+        `7. Igualmente declaro que conozco y he leído el presente reglamento de la Carrera, el cual también está publicado en cualquiera de los lugares de inscripción (virtual) en el siguiente sitio web: www.vzlabikeandrun.com y declaro que entiendo que sin excepción alguna está prohibido por parte de los inscritos a la carrera, la realización de actividades publicitarias, promocionales y de marcas diferentes a las organizadas por los patrocinadores oficiales del evento y autorizadas por la Organización de la Carrera.`,
+        `8. NO REEMBOLSO: la inscripción NO es reembolsable bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor debidamente dispuestas y comunicadas por la Organización (suspensión, cancelación o reprogramación del evento por razones de fuerza mayor). El pago aprobado es definitivo y no admite devolución por cambio de planes, ausencia el día del evento o cualquier otra causa no atribuible a la Organización.`,
+        `9. NO TRANSFERIBILIDAD: el número de corredor (dorsal) y el chip de cronometraje son PERSONALES E INTRANSFERIBLES. Ceder, vender o traspasar el dorsal o el material ya retirado a otra persona, SIN AVISO PREVIO Y SIN AUTORIZACIÓN EXPRESA de la Organización, altera las clasificaciones y premiaciones, puede constituir fraude o suplantación de identidad, y acarrea la descalificación inmediata y las demás sanciones previstas en el reglamento del evento.`,
+      ];
+
+  const privado = esCiclismo
+    ? `"${title} EL ${date}", organizada por ${org} (en adelante, "la Competencia") es un evento privado y por tal razón se reserva el derecho de admisión y permanencia de las personas que no cumplan con esta condición.`
+    : `"${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") es un evento privado y por tal razón se reserva el derecho de admisión y permanencia de las personas que no cumplan con esta condición.`;
+
+  const imagen = esCiclismo
+    ? `Autorizo a los Organizadores y patrocinadores de "${title} EL ${date}", organizada por ${org} (en adelante, "la Competencia") para usar fotografías, películas, videos, grabaciones y cualquier otro medio por el cual se haya registrado la Competencia en los que se encuentre mi imagen, para cualquier uso legítimo de los mismos que esté relacionado con la Competencia (incluyendo usos publicitarios, sin compensación u obligación económica alguna), sin que haya lugar a ningún pago por este concepto.`
+    : `Autorizo a los Organizadores y patrocinadores de "${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") para usar fotografías, películas, videos, grabaciones y cualquier otro medio por el cual se haya registrado la Carrera en los que se encuentre mi imagen, para cualquier uso legítimo de los mismos que esté relacionado con la Carrera (incluyendo usos publicitarios, sin compensación u obligación económica alguna), sin que haya lugar a ningún pago por este concepto.`;
+
   return `${header}${identification}
 
 Declaro de manera libre, espontánea y voluntaria que:
 
-1. He decidido participar en la "${title} EL ${date}", organizada por ${org} (en adelante, "los Organizadores").
+${clausulas.join("\n\n")}
 
-2. La inscripción a la Carrera únicamente me da el derecho de participar en la misma.
+${privado}
 
-3. Estoy en perfectas condiciones físicas, mentales, de salud y que no padezco ninguna enfermedad, lesión y/o incapacidad y/o condición que me inhabilite para participar en la Carrera ni que haga aconsejable no participar en la misma.
-
-4. Estoy adecuadamente informado(a) de que debo estar entrenado(a) para participar en la misma y realizar un esfuerzo físico.
-
-5. Estoy enterado de las recomendaciones deportivas y médicas que debo adoptar para participar apropiadamente en la Carrera, teniendo en cuenta mi condición física y circunstancias personales.
-
-6. Conozco, asumo y acepto todos los riesgos asociados con mi participación en la Carrera incluyendo, pero no limitados a caídas y accidentes, enfermedades e incluso lesiones o fallecimiento, generadas entre otras razones, por mis antecedentes médicos o clínicos, y en general todo el riesgo que declaro conocido y valorado por mí, en razón a que la actividad durante el desarrollo de la Carrera se encontrará bajo mi control y ejecución exclusiva como participante. Como consecuencia de lo anterior, en mi nombre y en el de cualquier persona que actúe en mi representación, libero a los Organizadores de la Carrera, patrocinadores y/o representantes y sucesores, de todo reclamo o responsabilidad de cualquier tipo que surja como consecuencia de mi participación en este evento. Así mismo exonero de responsabilidad a los Organizadores, patrocinadores y/o sus representantes.
-
-7. Igualmente declaro que conozco y he leído el presente reglamento de la Carrera, el cual también está publicado en cualquiera de los lugares de inscripción (virtual) en el siguiente sitio web: www.vzlabikeandrun.com y declaro que entiendo que sin excepción alguna está prohibido por parte de los inscritos a la carrera, la realización de actividades publicitarias, promocionales y de marcas diferentes a las organizadas por los patrocinadores oficiales del evento y autorizadas por la Organización de la Carrera.
-
-8. NO REEMBOLSO: la inscripción NO es reembolsable bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor debidamente dispuestas y comunicadas por la Organización (suspensión, cancelación o reprogramación del evento por razones de fuerza mayor). El pago aprobado es definitivo y no admite devolución por cambio de planes, ausencia el día del evento o cualquier otra causa no atribuible a la Organización.
-
-9. NO TRANSFERIBILIDAD: el número de corredor (dorsal) y el chip de cronometraje son PERSONALES E INTRANSFERIBLES. Ceder, vender o traspasar el dorsal o el material ya retirado a otra persona, SIN AVISO PREVIO Y SIN AUTORIZACIÓN EXPRESA de la Organización, altera las clasificaciones y premiaciones, puede constituir fraude o suplantación de identidad, y acarrea la descalificación inmediata y las demás sanciones previstas en el reglamento del evento.
-
-"${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") es un evento privado y por tal razón se reserva el derecho de admisión y permanencia de las personas que no cumplan con esta condición.
-
-Autorizo a los Organizadores y patrocinadores de "${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") para usar fotografías, películas, videos, grabaciones y cualquier otro medio por el cual se haya registrado la Carrera en los que se encuentre mi imagen, para cualquier uso legítimo de los mismos que esté relacionado con la Carrera (incluyendo usos publicitarios, sin compensación u obligación económica alguna), sin que haya lugar a ningún pago por este concepto.${signatureBlock}
+${imagen}${signatureBlock}
 
 Documento generado automáticamente por Venezuela Bike and Run — presentarlo impreso y firmado el día del evento.`;
 }
@@ -221,6 +247,13 @@ export function generateWaiverCompactDocument(params: {
   const eventOrganizer = event.organizer || "Venezuela Bike and Run";
   const eventLocation = event.location || "____";
 
+  // Disciplina: RUNNING conserva VERBATIM las 6 cláusulas históricas;
+  // CICLISMO recibe la adaptación ciclística (7 cláusulas: casco/bicicleta
+  // obligatorios, riesgos propios del ciclismo/MTB y devolución del chip +
+  // $50 USD por daño o modificación del PVC — coherentes con los Artículos
+  // 7 y 13 del Reglamento General de Competencia).
+  const esCiclismo = String(event.disciplina || "").toUpperCase() === "CICLISMO";
+
   // ── Datos de un integrante (línea de identidad + línea de carrera) ──
   const dataLinesOf = (a?: WaiverAthlete | null): string => {
     const nombre = a?.nombre || "____";
@@ -249,15 +282,26 @@ export function generateWaiverCompactDocument(params: {
       : `DATOS DEL PARTICIPANTE\n${dataLinesOf(athlete)}`
     : `DATOS DEL PARTICIPANTE\n${dataLinesOf(null)}`;
 
-  // Cláusulas EXACTAS de la plantilla aprobada (6 puntos, dinámicas)
-  const clauses = [
-    `1. Participación y estado de salud: Decido participar en ${eventName} (fecha: ${date}), organizada por ${eventOrganizer} (en adelante, "los Organizadores"). Declaro estar en óptimas condiciones físicas y mentales, debidamente entrenado(a), y sin enfermedades o lesiones que me impidan competir. Mi inscripción únicamente me otorga el derecho de participación.`,
-    `2. Asunción de riesgos y exoneración: Conozco, asumo y acepto todos los riesgos propios del evento (caídas, accidentes, enfermedades, lesiones o fallecimiento), por encontrarse la actividad bajo mi exclusivo control. En mi nombre y en el de mis representantes o sucesores, libero y exonero a los Organizadores, patrocinadores y sus representantes de todo reclamo o responsabilidad derivada de mi participación.`,
-    `3. Reglamento y publicidad: Declaro conocer y aceptar el reglamento del evento publicado en www.vzlabikeandrun.com y entiendo que está prohibido realizar actividades publicitarias o promocionales de marcas no autorizadas por la Organización.`,
-    `4. No reembolso: La inscripción no es reembolsable bajo ninguna circunstancia, salvo causas naturales o de fuerza mayor comunicadas oficialmente por la Organización. El pago aprobado es definitivo.`,
-    `5. No transferibilidad: El dorsal y el chip de cronometraje son personales e intransferibles. Cederlos, venderlos o traspasarlos sin autorización previa y expresa de la Organización acarrea descalificación inmediata y sanciones reglamentarias.`,
-    `6. Derecho de admisión e imagen: Este es un evento privado y la Organización se reserva el derecho de admisión y permanencia. Autorizo a los Organizadores y patrocinadores a utilizar fotografías, videos y grabaciones con mi imagen para fines legítimos y promocionales del evento, sin compensación económica.`,
-  ].join("\n");
+  // Cláusulas EXACTAS de la plantilla aprobada (6 puntos en RUNNING, verbatim;
+  // 7 puntos en CICLISMO con la adaptación ciclística)
+  const clauses = esCiclismo
+    ? [
+        `1. Participación y estado de salud: Decido participar en ${eventName} (fecha: ${date}), organizada por ${eventOrganizer} (en adelante, "los Organizadores"). Declaro estar en óptimas condiciones físicas y mentales, debidamente entrenado(a), con la destreza técnica necesaria sobre la bicicleta, y sin enfermedades o lesiones que me impidan competir. Mi inscripción únicamente me otorga el derecho de participación.`,
+        `2. Casco y bicicleta: Declaro que participaré con CASCO CERTIFICADO correctamente abrochado durante toda la competencia y con una bicicleta en buen estado mecánico, adecuada a la modalidad inscrita. Respetaré las normas de circulación, la señalización y las instrucciones de la Organización durante todo el recorrido.`,
+        `3. Asunción de riesgos y exoneración: Conozco, asumo y acepto todos los riesgos propios del evento y de la práctica del ciclismo/MTB (caídas, colisiones con otros ciclistas, vehículos u obstáculos, fallas mecánicas, condiciones del terreno o de la vía, enfermedades, lesiones o fallecimiento), por encontrarse la actividad bajo mi exclusivo control. En mi nombre y en el de mis representantes o sucesores, libero y exonero a los Organizadores, patrocinadores y sus representantes de todo reclamo o responsabilidad derivada de mi participación.`,
+        `4. Reglamento y publicidad: Declaro conocer y aceptar el reglamento del evento publicado en www.vzlabikeandrun.com y entiendo que está prohibido realizar actividades publicitarias o promocionales de marcas no autorizadas por la Organización.`,
+        `5. No reembolso: La inscripción no es reembolsable bajo ninguna circunstancia, salvo causas naturales o de fuerza mayor comunicadas oficialmente por la Organización. El pago aprobado es definitivo.`,
+        `6. No transferibilidad y chip: El número de manubrio (dorsal), el chip de cronometraje y el PVC entregado con él son personales e intransferibles. Cederlos, venderlos o traspasarlos sin autorización previa y expresa de la Organización acarrea descalificación inmediata y sanciones reglamentarias. El chip es propiedad de Venezuela Bike and Run y DEBE devolverse al finalizar la competencia en la zona de meta; el extravío, daño, corte o modificación del PVC o del chip genera el cargo de reposición de $50.00 USD.`,
+        `7. Derecho de admisión e imagen: Este es un evento privado y la Organización se reserva el derecho de admisión y permanencia. Autorizo a los Organizadores y patrocinadores a utilizar fotografías, videos y grabaciones con mi imagen para fines legítimos y promocionales del evento, sin compensación económica.`,
+      ].join("\n")
+    : [
+        `1. Participación y estado de salud: Decido participar en ${eventName} (fecha: ${date}), organizada por ${eventOrganizer} (en adelante, "los Organizadores"). Declaro estar en óptimas condiciones físicas y mentales, debidamente entrenado(a), y sin enfermedades o lesiones que me impidan competir. Mi inscripción únicamente me otorga el derecho de participación.`,
+        `2. Asunción de riesgos y exoneración: Conozco, asumo y acepto todos los riesgos propios del evento (caídas, accidentes, enfermedades, lesiones o fallecimiento), por encontrarse la actividad bajo mi exclusivo control. En mi nombre y en el de mis representantes o sucesores, libero y exonero a los Organizadores, patrocinadores y sus representantes de todo reclamo o responsabilidad derivada de mi participación.`,
+        `3. Reglamento y publicidad: Declaro conocer y aceptar el reglamento del evento publicado en www.vzlabikeandrun.com y entiendo que está prohibido realizar actividades publicitarias o promocionales de marcas no autorizadas por la Organización.`,
+        `4. No reembolso: La inscripción no es reembolsable bajo ninguna circunstancia, salvo causas naturales o de fuerza mayor comunicadas oficialmente por la Organización. El pago aprobado es definitivo.`,
+        `5. No transferibilidad: El dorsal y el chip de cronometraje son personales e intransferibles. Cederlos, venderlos o traspasarlos sin autorización previa y expresa de la Organización acarrea descalificación inmediata y sanciones reglamentarias.`,
+        `6. Derecho de admisión e imagen: Este es un evento privado y la Organización se reserva el derecho de admisión y permanencia. Autorizo a los Organizadores y patrocinadores a utilizar fotografías, videos y grabaciones con mi imagen para fines legítimos y promocionales del evento, sin compensación económica.`,
+      ].join("\n");
 
   // Bloque de firmas (dupla = 2 líneas de firma)
   const signatureBlock = athlete
@@ -268,7 +312,7 @@ export function generateWaiverCompactDocument(params: {
 
   return `DECLARACIÓN DE LIBERACIÓN DE RESPONSABILIDAD
 
-Evento: ${eventName}
+Evento: ${eventName}${esCiclismo ? "\nDisciplina: Ciclismo (MTB/Ruta)" : ""}
 Fecha: ${date}   |   Lugar: ${eventLocation}
 Organizador: ${eventOrganizer}
 

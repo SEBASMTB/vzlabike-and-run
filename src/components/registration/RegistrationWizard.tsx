@@ -5215,9 +5215,9 @@ function renderStep3({
               </span>
             </Label>
             <p className="mt-1.5 text-xs sm:text-sm text-gray-600 leading-relaxed dark:text-gray-300">
-              Declaro que participo voluntariamente, asumo los riesgos asociados
-              al evento y eximo a los organizadores de toda responsabilidad
-              derivada de mi participación.
+              {String(event.sportType || "").toLowerCase() === "cycling"
+                ? "Declaro que participo voluntariamente, asumo los riesgos asociados al evento —incluidos los riesgos propios del ciclismo/MTB: caídas, colisiones y fallas mecánicas— y eximo a los organizadores de toda responsabilidad derivada de mi participación. Participaré con casco certificado y una bicicleta en buen estado."
+                : "Declaro que participo voluntariamente, asumo los riesgos asociados al evento y eximo a los organizadores de toda responsabilidad derivada de mi participación."}
             </p>
           </div>
         </div>
@@ -5283,8 +5283,10 @@ function renderStep3({
               </span>
             </Label>
             <p className="mt-1.5 text-xs sm:text-sm text-gray-600 leading-relaxed dark:text-gray-300">
-              Declara que leíste el reglamento oficial de {event.title} — sus 12
-              artículos, la ficha técnica del evento y la cláusula de franelas
+              Declara que leíste el reglamento oficial de {event.title} —{" "}
+              {String(event.sportType || "").toLowerCase() === "cycling"
+                ? "sus 13 artículos (incluido el Artículo 13 de casco, equipo obligatorio y conducta en ruta de ciclismo/MTB), la ficha técnica del evento y la cláusula de franelas/maillots"
+                : "sus 12 artículos, la ficha técnica del evento y la cláusula de franelas"}{" "}
               (la talla es referencial y no admite cambios en la entrega de
               kits).{" "}
               <a

@@ -7,262 +7,800 @@
 ## 📋 PROMPT DE RESUMEN Y ESTADO ACTUAL
 
 ```
-Estoy trabajando en el proyecto VzlaBike and Run, una plataforma de cronometraje deportivo en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
+Estoy trabajando en el proyecto VzlaBike and Run, una plataforma de cronometraje deportivo
+en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 
 == ESTADO DEL PROYECTO ==
-- Repo GitHub: https://github.com/SEBASMTB/vzlabike-and-run (rama main, LIMPIO, todo pusheado)
+- Repo GitHub: https://github.com/SEBASMTB/vzlabike-and-run (rama main) — clone con
+  `git clone https://github.com/SEBASMTB/vzlabike-and-run` y lee PROYECTO-ESTADO.md
+  (ESTE ARCHIVO AHORA VIVE EN EL REPO, raíz del proyecto).
+- ✅ 2026-11-27: PUSH REALIZADO. El flujo de comunidad está en producción:
+  cuentas de atleta + /mi-perfil + gate de inscripción + header con sesión +
+  importador incremental. Commits: 178db28 (auth) · 033f471 (páginas) · bbea7c6
+  (gate+wizard) · d66a34b (header) · b71a487 (importador) · d5d7e92 (refactor) ·
+  6061dbe (fix getDb) · docs incluidos en el repo.
+- ⚠️ HISTORIA (para no repetir errores): 2 sesiones previas implementaron lo mismo
+  pero se PERDIÓ por reciclado del sandbox SIN push. Esta reconstrucción final está
+  verificada E2E con navegador real y PUESTA EN main.
 - Deploy Vercel: https://vzlabike-and-run.vercel.app
-- Admin: https://vzlabike-and-run.vercel.app/admin/login (pass: vzlabike2024)
+- Admin: https://vzlabike-and-run.vercel.app/admin/login — la contraseña vive SOLO en la
+  variable de entorno ADMIN_PASSWORD de Vercel (NO está en el repo; rotada 2026-12-21 —
+  la antigua vzlabike2024 ya no sirve).
 - Base de datos: Turso (libsql://vzlabikeandrun-vbrresult.aws-us-west-2.turso.io)
-- Última sesión cerrada: 2026-11-26, HEAD = f6dad5d
-- Guía de staging: download/STAGING-SETUP.md (subdominio + Turso separada, aún sin crear)
+- Sandbox sin credenciales GitHub: para push el usuario debe pasar un token
+  (usarlo SOLO en el comando git push y recomendar rotarlo; jamás escribirlo en archivos).
 
 == ARCHIVO DE ESTADO COMPLETO ==
-Lee /home/z/my-project/download/PROYECTO-ESTADO.md para: funciones operativas,
-errores pendientes, arquitectura, historial de commits y siguiente paso.
+Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
+arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO ÚLTIMO QUE SE HIZO (2026-11-25, GREEN LIGHT COMPLETO del usuario) ==
+== LO MÁS RECIENTE (2026-12-22 — REGLAMENTO Y LIBERACIÓN DE RESPONSABILIDAD CICLISMO/MTB: ARTÍCULO 13 DE SEGURIDAD + CLÁUSULAS POR DISCIPLINA; SOLO RAMA CICLISMO) ==
 
-El usuario dio luz verde al rediseño completo y se implementó TODO en 8 commits atómicos
-(a2baa26 → cb25c17), cada uno pusheado y verificado en producción:
+Pedido del usuario (español original): aplicar la adaptación del reglamento y la liberación de
+responsabilidad para Ciclismo / MTB únicamente sobre la rama/flujo de ciclismo, SIN modificar ni
+dañar nada de lo ya funcionando en producción (running, formularios, validaciones de cédula,
+pagos, correos, lotes ni almacenamiento en Blob). Antes del push: verificar que las pruebas de
+regresión de running, pagos y duplicados sigan en verde; commit atómico, git pull --rebase
+origin main, git push origin main y actualizar PROYECTO-ESTADO.md / SESSION-RESUME.md.
 
-1. `a2baa26` ESQUEMA: Category.bibStart/bibEnd (lotes de dorsales), Event.paymentAccounts
-   (JSON de cuentas de pago por evento) + Event.bibBoxSize (cajas físicas 100/150),
-   Registration.rejectReason + bibBoxLabel, tabla NUEVA PaymentRecord (pagos sin ficha),
-   índices únicos PARCIALES: (eventId,bibNumber) WHERE bibNumber IS NOT NULL y
-   (eventId,paymentRef) WHERE paymentRef != ''. Estados únicos PENDING/APPROVED/REJECTED
-   (db.ts normaliza legacy pending/confirmed/rejected al arrancar). OJO TÉCNICO: el DDL se
-   divide por ';' — los comentarios SQL NO deben llevar ';' dentro. Cada statement del init
-   lleva catch propio (un índice con datos sucios no tumba el arranque).
+IMPLEMENTACIÓN:
+- src/lib/reglamento.ts (fuente única: página pública + PDF + snapshot del wizard): NUEVO
+  ARTÍCULO 13 — SOLO CICLISMO/DMTB (ES+EN) «SEGURIDAD, EQUIPO OBLIGATORIO Y CONDUCTA EN RUTA»:
+  CASCO OBLIGATORIO (certificado y abrochado TODA la competencia; sin casco no se larga y en el
+  recorrido es descalificación inmediata) · BICICLETA EN BUEN ESTADO (responsabilidad del
+  participante: adecuada a la modalidad MTB/ruta/gravel, frenos/llantas/dirección/transmisión
+  revisados; la Organización puede retirar de la salida bicicletas inseguras) · EQUIPO OBLIGATORIO
+  (tapones/bar-ends en MTB, número de manubrio visible y chip según Artículo 7, prohibidos
+  audífonos y teléfono en la mano) · CONDUCTA EN RUTA (en línea sin zigzag ni bloqueo, adelantamiento
+  seguro, ceder el paso, NUNCA agarrarse de vehículos ni recibir empuje, respetar señalización/
+  voluntarios/comisarios/autoridades, precaución en descensos y zonas técnicas, normas de tránsito
+  en tramos abiertos, prohibida asistencia externa fuera de los puntos oficiales salvo emergencias)
+  · SANCIONES (retiro/descalificación + informe a la Federación Venezolana de Ciclismo, Art. 9).
+  Ciclismo pasa a 13 artículos; RUNNING conserva EXACTAMENTE sus 12 (REGLAMENTO_TOTAL_ARTICULOS=12
+  + REGLAMENTO_TOTAL_ARTICULOS_CICLISMO=13). Artículos 6/8/10 con VARIANTES por disciplina:
+  ciclismo «número de manubrio (dorsal)» / «ceder el chip a otro ciclista» / «REINGRESO POR META
+  PARA BUSCAR A OTRO CICLISTA» (frase histórica «quien cruzó, cruzó» conservada); running VERBATIM
+  («corredor», «dorsal»).
+- src/lib/waiver.ts (página /eventos/[slug]/liberacion + PDF /api/events/[slug]/liberacion/pdf +
+  enlaces del correo de aprobación; los 2 llamadores ya pasaban disciplina):
+  COMPACTO — ciclismo: línea «Disciplina: Ciclismo (MTB/Ruta)» + 7 cláusulas (nueva «2. Casco y
+  bicicleta»; riesgos de ciclismo/MTB en la 3 — colisiones/fallas mecánicas/terreno; «6. No
+  transferibilidad y chip» con devolución del chip en la meta y $50.00 USD por daño/modificación
+  del PVC — coherente con el Art. 7; destreza técnica en la 1) · running: sus 6 cláusulas
+  históricas BYTE-IDÉNTICAS a HEAD (comparado programáticamente contra git show HEAD:src/lib/waiver.ts).
+  LARGO — ciclismo: «la Competencia» (sin «la Carrera»), cláusula 6 «CASCO, BICICLETA Y RODADA»,
+  riesgos ciclísticos en la 7, cláusula 10 «NO TRANSFERIBILIDAD Y CHIP» con $50 USD, 10 cláusulas ·
+  running: texto histórico íntegro (9 cláusulas, «la Carrera», sin casco).
+- src/components/LiabilityWaiver.tsx: espejo con prop opcional disciplina (default = texto
+  histórico sin cambios; componente sin llamadores, solo consistencia legal).
+- src/components/registration/RegistrationWizard.tsx (Paso 3, SOLO rama ciclismo): descripción del
+  check de Liberación añade riesgos de rodada + casco/bicicleta; la del Reglamento dice «sus 13
+  artículos (incluido el Artículo 13 de casco, equipo obligatorio y conducta en ruta)»; el texto de
+  running quedó idéntico al anterior.
+- scripts/test_pdfs_vbr.ts: aserción de artículos ciclismo 12→13 + 4 expectativas obsoletas del
+  compacto (que YA fallaban en HEAD antes de esta tarea) realineadas al texto actual.
 
-2. `0f7fcdc` WIZARD 3 PASOS (src/components/registration/RegistrationWizard.tsx, reescrito):
-   Paso 1 "Datos del Corredor" (tipo self/other + autocompletado por cédula vía
-   /api/runners/lookup con debounce 600ms + identidad + contacto + estado/ciudad +
-   emergencia), Paso 2 "Categoría y Talla" (club + categoría AUTO y bloqueada por
-   edad/género + talla franela), Paso 3 "Pago" (monto+tasa BCV CONGELADOS — la tasa se
-   fetch-ea UNA vez al montar; cuentas de pago del evento SOLO aquí, parseadas con
-   src/lib/payment-accounts.ts parsePaymentAccounts; método con Binance USDT agregado a
-   METODOS_PAGO; referencia única; comprobante ≤3MB; waiver). Recibo final: dorsal "se
-   asigna al aprobar". Register API: status PENDING (uppercase), bibNumber NULL al crear,
-   validación de referencia duplicada NORMALIZADA (normalizePaymentRef: solo [A-Z0-9]),
-   y conciliación automática: si la ref coincide con un PaymentRecord UNMATCHED del mismo
-   evento → lo marca MATCHED con matchedRegistrationId.
+VERIFICACIÓN: scripts/test_reglamento_liberacion_ciclismo.ts TODOS OK (Art. 13 ES/EN, Art. 6/8/10
+por disciplina, running 12 artículos sin vocabulario ciclismo y con cláusulas históricas, doc 13
+vs 12, compacto/largo ciclismo, running verbatim) · test_cronometraje_ciclismo.ts 48/48 (Art. 7
+de la Tarea D intacto) · test_pdfs_vbr.ts TODO OK · test-rediseno-reglamento.ts OK ·
+test-waiver-pdf.ts OK · test_email_siteurl.ts TODO OK · E2E contra `next start` real:
+reglamento_aceptacion (running) TODO OK (400 sin aceptación / 201 con aceptación + snapshot
+sha256 8490 chars), metodos_pago 19/19 TODO OK, check_cedula 18/18 OK (0 residuos) · tsc 14
+preexistentes (0 nuevos) · next build OK · backup backup/pre-reglamento-ciclismo-* con estado
+previo + diff. NO SE TOCARON: pagos/Cashea, comprobantes/Blob, Turnstile, dorsales, categorías,
+panel admin, auth/rate-limit, check-cedula, correos (solo el contenido disciplinario de los
+documentos que enlazan).
 
-3. `1d796da` EVENTFORMPAGE: CategoryRow con bibStart/bibEnd (strings para inputs);
-   botón "Auto-calcular lotes correlativos" (reparte maxParticipants en bloques iguales,
-   Élite → Juvenil → por edad, helper bibPriority); validación bibOverlapError (no guarda
-   si hay rangos cruzados); tarjeta "Datos de Pago y Cajas de Entrega" (bibBoxSize 100/150
-   + PaymentAccountsEditor dinámico por método); payload añade paymentAccounts/bibBoxSize;
-   bulk de categorías guarda bibStart/bibEnd. APIs de eventos aceptan los campos nuevos
-   (POST /api/events + PUT /api/admin/events/[id] fieldMap).
+== ANTERIOR (2026-12-22 — INSTRUCCIONES DE CRONOMETRAJE CICLISMO/MTB: DEVOLUCIÓN OBLIGATORIA + PENALIZACIÓN $50 POR DAÑO/MODIFICACIÓN DEL PVC) ==
 
-4. `d739ff1` MOTOR DE DORSALES: src/lib/bib-assignment.ts → assignBibForRegistration():
-   primer LIBRE dentro del lote de la categoría; fallback primer libre global (1..max);
-   3 reintentos ante P2002 (índice único). releaseBib() al rechazar/devolver a pendiente.
-   bibBoxLabel() convención del usuario: caja 100 → "1–99, 100–199…" (end = start===1 ?
-   size-1 : start+size-1). PATCH /api/admin/registrations/[id]: REJECTED exige
-   rejectReason (400 si falta) y libera dorsal; APPROVED llama assignBib; bibNumber manual
-   recalcula caja. NUEVOS endpoints: POST /api/admin/registrations/bulk (approve/reject
-   con motivo/delete masivos), POST /api/admin/registrations/quick (inscripción rápida en
-   sitio: nace APPROVED + dorsal/caja inmediatos + runner upsert + conciliación),
-   GET/POST /api/admin/payments + PATCH/DELETE /api/admin/payments/[id].
-   TEST UNITARIO 9/9 PASS (lotes, liberación, reasignación, unicidad, conciliación).
+Pedido del usuario (español original): actualizar las instrucciones de cronometraje para eventos de
+ciclismo/MTB (en la web y en el correo de confirmación) con la guía oficial «Cómo colocar tu chip y
+número» (chip RFID en la PARTE TRASERA del número de manubrio; 1. UBICACIÓN CORRECTA con tirrajes;
+2. ¡CUIDA TU CHIP! — nunca doblar/enrollar/arrugar, nunca perforar/recortar, nunca retirar, cables
+por detrás; 3. COMPROBACIÓN — visible, plano y hacia adelante) y AGREGAR la cláusula «⚠️ DEVOLUCIÓN
+OBLIGATORIA Y PENALIZACIÓN ($50 USD)»: chips propiedad de Venezuela Bike and Run, DEBEN devolverse
+al finalizar la competencia en la zona de meta, estrictamente prohibido modificar/cortar/picar/
+perforar/despegar el PVC, extravío/daño/corte/modificación del PVC o del chip → $50.00 USD de
+reposición. Guardar todo en Git y actualizar los docs sin dañar lo que funciona.
 
-5. `1a6313b` PANEL ADMIN (inscripciones/page.tsx reescrita): pendientes por defecto,
-   checkboxes + barra masiva, dialog de rechazo con motivo obligatorio, TAB "Pagos sin
-   Ficha" (formulario rápido + lista con filtros Sin conciliar/Conciliados/Ignorados +
-   botón "Aprobar + dorsal" en 1 clic para el MATCHED), botón "⚡ Inscripción rápida en
-   sitio" con dialog propio (resultado muestra dorsal+caja), detalle con dorsal/caja/
-   motivo/comprobante, listado admin devuelve bibBoxLabel/rejectReason/paymentProofUrl
-   (SELECT ampliado). ChuckScore SOLO APROBADOS orden por dorsal + columna "Kit Box";
-   Excel general 28 columnas (+Caja de Retiro, +Motivo de Rechazo).
+IMPLEMENTACIÓN:
+- src/lib/reglamento.ts (fuente única del reglamento: página pública del evento + PDF oficial +
+  snapshot que el wizard hace aceptar): el Artículo 7 ahora es POR DISCIPLINA — con
+  sportType="cycling" la colocación es la guía MTB completa (5 párrafos ES, 5 EN: RFID tras el
+  número de manubrio, UBICACIÓN CORRECTA, ¡CUIDA TU CHIP!, COMPROBACIÓN con la frase histórica de
+  responsabilidad exclusiva conservada, DEVOLUCIÓN OBLIGATORIA Y PENALIZACIÓN $50 USD) que
+  COMPLEMENTA la garantía histórica cédula/depósito 50 $ del mismo artículo (intacta); RUNNING
+  conserva VERBATIM su cláusula (empeine/trenzas) y no recibe texto de ciclismo.
+- src/lib/email.ts: ApprovalEmailData.eventSportType nuevo; generateApprovalHTML elige la guía del
+  chip por disciplina: cycling → sección roja «Instrucciones importantes de cronometraje
+  (Ciclismo)» con los 3 puntos numerados + imagen public/chip-guia-mtb.jpg (poster oficial,
+  servida del dominio que aprobó vía siteUrl) + caja roja de borde fuerte «⚠️ Devolución
+  obligatoria y penalización ($50 USD)» (propiedad/devolución en meta; prohibido tocar el PVC;
+  $50.00 USD resaltado); running/triathlon/sin sportType → guía clásica (empeine/trenzas +
+  chip-guia.jpg) VERBATIM, cero cambio visual para los eventos running existentes.
+- 3 puertas de aprobación pasan eventSportType (leído de Event.sportType en BD):
+  /api/admin/registrations/[id] (PATCH individual) · /quick (inscripción rápida) · /bulk (masiva).
 
-6. `71b6595` PÚBLICO + PII: BibLookupWidget en la página del evento (consulta por cédula
-   → estado + dorsal + caja, endpoint GET /api/events/[slug]/mi-inscripcion rate-limited,
-   solo datos mínimos); participantes API + lista inscritos con columna Caja; ELIMINADO
-   código muerto con fuga PII: /api/registrations/lookup (daba email/tel/DOB sin auth),
-   RegistrationDialog.tsx, GroupRegistrationDialog.tsx (usaban /api/register roto),
-   /api/register, /api/register-group, /api/eligibility; /api/registrations ahora exige
-   auth; EventsSection simplificada (sin dialogs); EventDetailPage sin RegistrationDialog
-   (se añadió FileText que faltaba — error TS preexistente).
+VERIFICACIÓN: scripts/test_cronometraje_ciclismo.ts 48/48 (bun; reglamento ciclismo ES/EN,
+running verbatim sin texto MTB, documento completo, correo cycling/running/triathlon,
+disciplina en mayúsculas, disciplinaOf) · regresión test_email_siteurl.ts TODO OK (enlaces, PDF,
+fallback intactos) · E2E contra `next start` real 14/14: /api/events/{slug}/reglamento de un
+evento ciclismo temporal contiene las cláusulas nuevas y el running las NIEGA, PDF 200 (236KB),
+chip-guia-mtb.jpg 200 image/jpeg (evento temporal borrado tras el test) · tsc 14 preexistentes
+(0 en archivos tocados) · next build OK · vista previa del correo ciclismo renderizada y revisada
+(scripts/preview_correo_aprobacion.ts → download/preview_correo_aprobacion_ciclismo.html).
 
-7. `467052e` FIX: stringifySafe() en /api/events (COUNT devolvía BigInt con adaptador
-   libSQL local y JSON.stringify reventaba).
+CONTEXTO 2026-12-19/21 (ya en producción y sin tocar): correos de dupla con recibo individual por
+integrante + organizador con montos reales + reintentos Resend (commit 1253654) · 3 mejoras
+globales del wizard d02a4ec («1. Datos bancarios del evento» vs «2. Selecciona cómo pagaste»,
+DECLARACIÓN DE ACEPTACIÓN en el recibo, check-cedula con bloqueo temprano) verificadas 18/18 en
+producción · storage de comprobantes modo=blob (607d645) · bun.lock sincronizado (dae3105).
 
-8. `cb25c17` FIX: filtro status=todos/all en GET /api/admin/payments (filtraba literal
-   "TODOS" y devolvía vacío).
+PENDIENTE: decisión de activar Cashea en San Sebastián / La Ruta de la Campaña + datos de cuenta
+Cashea por evento (PUT parcial listo en /api/admin/events/[id]) · dominio del remitente verificado
+en Resend para FROM_EMAIL · usuario debe revocar el PAT entregado por chat y rotar ADMIN_PASSWORD.
 
-== VERIFICACIÓN ==
-- LOCAL: build limpio (tsc sin errores en archivos nuevos; next build OK), E2E HTTP
-  12/12 funcional (scripts borrados tras correr; logs en la sesión).
-- PRODUCCIÓN: deploy verificado con E2E real sobre el evento LA RUTA DE LA CAMPANA
-  ADMIRABLE — pago sin ficha creado → registro PENDING sin dorsal → conciliación
-  automática MATCHED → aprobación 1-clic asignó dorsal 1 + "Caja 1–99" → mi-inscripcion
-  público mostró APPROVED+dorsal+caja → ChuckScore con Kit Box incluyó solo aprobados →
-  TODOS los datos de prueba ELIMINADOS al final (count quedó en 2: NATHALIE bib 3 y
-  FUNDACION bib 2, ambos APPROVED reales). Endpoints PII cerrados (401/404). Wizard e
-  inscritos 200. NOTA: un check de conciliación falló por lag de réplica Turso (lectura
-  desactualizada un instante); el matching funciona — informativo, no requiere acción.
+== ANTERIOR (2026-12-21 — CORREOS DE DUPLA: RECIBO INDIVIDUAL POR INTEGRANTE + ORGANIZADOR CON MONTOS REALES + REINTENTOS RESEND) ==
 
-== LO ÚLTIMO QUE SE HIZO (2026-11-26, FICHA TÉCNICA `f6dad5d`) ==
+Pedido del usuario (español original): en /api/register-dupla y en los correos de confirmación de
+Dupla (Mixta y Familiar): (1) correo individual para CADA integrante con el MONTO INDIVIDUAL exacto
+de lo que eligió ese corredor (kit/maillot propio) + tasa BCV + conversión a Bs, y debajo la nota
+«Este recibo corresponde a tu inscripción individual dentro de la dupla. Total pagado por la dupla:
+$XX.XX USD (Bs. XX)»; (2) copia para el organizador con la tabla de ambos integrantes indicando
+opción/kit y monto individual de cada uno en su fila, y al pie el Total declarado (suma real de
+ambos montos, NO 2×); (3) los 3 envíos (integrante 1, integrante 2 y organizador) independientes y
+tolerantes a fallos/rate-limit. Guardar todo en Git y no dañar nada.
 
-Instrucción del usuario: en la sección "¿Por qué elegirnos?" de la home, quitar las
-fotografías (además eran temática asiática que no encaja) porque se veían demasiado
-parecidas a las tarjetas de Próximos Eventos y confundían; reemplazarlas por iconografía
-técnica limpia (Lucide/SVG: engranajes, microchips, ondas RF, cronómetros, monitores live)
-en contenedores con la paleta de marca alto contraste negro/rojo, y darle a la sección un
-diseño tipo ficha de ingeniería para diferenciarla de la cartelera de eventos.
-Implementado en 1 commit (`f6dad5d`) y VERIFICADO EN PRODUCCIÓN:
+IMPLEMENTACIÓN:
+- src/lib/email.ts: EmailRegistrationData.duplaContext { totalDupla, totalDuplaBs, currency } +
+  kitNote → caja azul «Este recibo corresponde a tu inscripción individual dentro de la dupla» +
+  fila «OPCIÓN DE KIT»; OrganizerNotificationData.isDupla + participant.kitLabel → columnas
+  «Kit / Talla» y «Monto» por fila + «Tipo: Inscripción en DUPLA» + Total declarado con aclaración
+  «suma real… no es el doble»; cashea etiquetado «Cashea (cuotas)»; export de
+  generatePreRegistrationHTML/generateOrganizerHTML SOLO para tests (patrón generateApprovalHTML).
+- register-dupla/route.ts: validación de emails (integrante 1 válido → recibo; integrante 2 solo
+  si válido Y distinto; mismo buzón → 1 solo recibo con log); kitLabelDe() (maillot/franela ×
+  OPTIONAL con precio/INCLUDED/NONE); duplaContext con la suma real de las 2 filas congeladas;
+  los 3 after() separados conservados (independientes por diseño).
+- Reintentos: enviarConReintentosResend (3 intentos, espera 1s/3s/7s; SOLO transitorios:
+  429/rate_limit_exceeded, 5xx, fetch/ECONNRESET/timeout; NO reintenta validación/API key/cuota)
+  dentro de sendPreRegistrationEmail + sendOrganizerNotificationEmail (beneficia también /register
+  y /register-group); jamás lanza.
 
-1. `src/components/FeaturesSection.tsx` REESCRITO: fondo `#0B0B0F` + retícula blueprint
-   (linear-gradient 48px, opacity 5%) + resplandor rojo superior blur 120px. Cabecera
-   técnica: punto rojo pulsante + `// Ficha técnica — Sistema de cronometraje` en mono
-   uppercase tracking-widest. SectionHeading con `light` (título blanco, sub gris).
-2. 6 TARJETAS tipo ficha: `bg-zinc-950/90 border-zinc-800 rounded-lg` (angulares, NO
-   rounded-2xl como EventCard), esquinas en L rojas tipo plano (30% → 100% al hover),
-   índice mono 01–06, icono en contenedor chip rojo (gradiente red-600→red-900, ring
-   red-500/40, glow rgba(220,38,38,.35)→.55 al hover, 2 puntos rojos decorativos) con
-   iconos: Waypoints (Experiencia), PenTool (Creatividad), Cpu (Tecnología), Timer
-   (Milímetro), Settings (Adaptabilidad), Shield (Compromiso). Pies de spec mono 11px
-   uppercase con ▸ rojo: TRACK RECORD · 10+ AÑOS · 200+ EVENTOS / OUTPUT · EXPERIENCIAS
-   A MEDIDA / CHIP RFID · RF 13.56 MHz · LIVE (+ mini-iconos Radio y Activity) /
-   TOLERANCIA · ±0.1 s · FOTO-FINISH / MODOS · RUNNING / MTB / TRIATLÓN / VIRTUAL /
-   SLA · SOPORTE DE SALIDA A META. Textos de título/descripción SIN cambios.
-3. ELIMINADAS las 6 fotos `public/features/*.webp` (solo las referenciaba este
-   componente — verificado con rg). Animación framer-motion stagger conservada.
-4. VERIFICACIÓN: build OK; screenshots local desktop 1440px + móvil 390px y producción
-   1440px (`scripts/shots/features-nueva.png`, `features-movil.png`,
-   `prod-features-nueva.png`, `eventos-comparacion.png`) — contraste total vs Próximos
-   Eventos (claro, foto, rounded-2xl, contadores y precios). Producción HTML sin
-   referencias a features/*.webp y con la cabecera "Ficha técnica".
+VERIFICACIÓN: test-correos-dupla.ts 30/30 (unitarios de HTML y reintentos) · test-dupla-ciclo.ts
+REPARADO y ampliado 33/33 (scripts/polyfill-next-als.ts para after() fuera del runtime — Next
+busca globalThis.AsyncLocalStorage; shim encola correos; reglamentoAccepted que el test viejo no
+enviaba; montos individuales 17/10 con kit OPTIONAL $7 y combinado 27; 3 correos con emails
+distintos / 2 con email compartido) · e2e_dupla_correos.py 11/11 contra `next start` real (201,
+montos, respuesta <6s, correo inválido no rompe, logs confirman after() independientes) ·
+e2e_metodos_pago 18 funcionales OK (1 FAIL de higiene por residuos de suites interrumpidas —
+limpiados con scripts/limpiar-residuos-test.ts; BD local 0 residuos) · tsc 13 preexistentes (0
+nuevos) · next build OK · seed-dupla-correos.ts (—limpiar).
 
-== SECCIÓN ANTERIOR (2026-11-25, CORREO DE RECHAZO `f9bb411` + `8ad440b`) ==
+CONTEXTO 2026-12-20/21 (ya en producción): storage Blob verificado modo=blob en los 3 eventos,
+BD 0 base64, aislamiento de borrado (607d645, scripts/verify_blob_produccion.py) · 3 MEJORAS
+GLOBALES del wizard (d02a4ec): «1. Datos bancarios del evento (Realiza tu pago aquí)» bloque
+informativo crema vs «2. Selecciona cómo pagaste…» interactivo (borde en la opción elegida, cuenta
+resaltada «Tu método»), DECLARACIÓN DE ACEPTACIÓN en el recibo final (sello+documento+fecha/hora
+del createdAt del servidor), validación temprana de cédula duplicada via POST /api/events/[slug]/
+check-cedula (comparación normalizada compartida src/lib/cedula.ts; wizard consulta onBlur/debounce
+y BLOQUEA el avance) — 18/18 en producción con scripts/verify_produccion_mejoras.py · bun.lock
+sincronizado con @vercel/blob@3.0.0 (dae3105).
 
-Instrucciones del usuario: (1) NO aplicar lotes a los otros 7 eventos (son de prueba, los
-borrará al armar el calendario real); (2) SÍ implementar el correo automático al RECHAZAR
-con motivo obligatorio y mensaje claro para corregir/re-reportar pago; (3) commit+push+docs.
-Implementado y VERIFICADO EN PRODUCCIÓN:
+PENDIENTE: decisión de activar Cashea en San Sebastián / La Ruta de la Campaña + datos de cuenta
+Cashea por evento (PUT parcial listo en /api/admin/events/[id]) · dominio del remitente verificado
+en Resend para FROM_EMAIL · usuario debe revocar el PAT entregado por chat y rotar ADMIN_PASSWORD.
 
-1. `src/lib/email.ts` → `sendRejectionEmail()`: HTML con el MOTIVO DEL RECHAZO destacado
-   (escapado con &amp;/&lt;/&gt;/&quot;), pasos numerados (1 revisar motivo, 2 re-reportar pago
-   por WhatsApp con comprobante legible, 3 re-aprobación enviará dorsal+caja, 4 consultar
-   estado con cédula), tarjeta del evento y botones WhatsApp (584120162685) + detalles del
-   evento. Nunca lanza: sin email válido o sin RESEND_API_KEY → {sent:false, skipped:true,
-   error}.
-2. PATCH `/api/admin/registrations/[id]` → `notifyRejection()`: se dispara SOLO en la
-   transición real a REJECTED (si ya estaba rechazada NO re-envía). Respuesta:
-   emailSent/emailSentTo/emailSkipped/emailError. Bulk `action:reject` → correo por cada
-   una (solo transiciones nuevas) + `emailsSent` en la respuesta.
-3. Panel `/admin/inscripciones`: toast "· Correo enviado a X" al rechazar; si no se pudo
-   enviar → toast "Correo de rechazo no enviado" con el motivo y sugerencia WhatsApp;
-   dialog de rechazo avisa que el corredor recibirá el correo; resumen masivo muestra
-   "N correo(s) enviado(s)".
-4. PÚBLICO: `mi-inscripcion` ahora devuelve `rejectReason` SOLO cuando status=REJECTED
-   (dato propio del corredor, sin PII de contacto); `BibLookupWidget` muestra tarjeta roja
-   con el motivo + botón "Corregir / reportar por WhatsApp".
-5. FIX FIABILIDAD (`8ad440b`): el SDK Resend v6 DEVUELVE el error (no lanza) — los 3
-   emisores ahora revisan `error` de la respuesta. Probado con key falsa: antes decía
-   sent:true, ahora {sent:false, error:"validation_error: API key is invalid"}.
-6. E2E PRODUCCIÓN `scripts/e2e-rechazo-prod.sh` (2 corridas, ambas OK): quick-register con
-   email → PATCH REJECTED con motivo → REJECTED+motivo+dorsal liberado; mi-inscripcion
-   pública → REJECTED + rejectReason visible + claves exactas sin PII; bulk → ok:1 fail:0
-   emailsSent; cleanup total (quedan SOLO las 3 reales: FELIPI 616, NATHALIE 493,
-   FUNDACION 575).
+== ANTERIOR (2026-12-04 — CATEGORÍA DISCAPACIDAD POR DISTANCIA, Task B) ==
 
-⚠️ PARA QUE LOS CORREOS (aprobación Y rechazo) SALGAN DE VERDAD — acción del usuario,
-AÚN PENDIENTE en Vercel: Settings → Environment Variables → `RESEND_API_KEY`
-(resend.com, gratis 100/día) + opcional `FROM_EMAIL` con dominio verificado en Resend
-(por defecto usa venezuelabikeandrun@gmail.com). Sin la key todo funciona, solo se
-saltan los correos (emailSkipped). WhatsApp funciona desde ya sin configurar nada.
+Pedido: categoría Discapacidad (personas con discapacidad) activable por distancia desde el admin,
+casilla en el formulario público, identificable en inscritos y conservando la edad/fecha de
+nacimiento reales (depende de las reglas de aislamiento por pestaña y de UNA categoría por corredor
+de Task A, ya implementadas).
 
-== SECCIÓN ANTERIOR (2026-11-25, NOTIFICACIONES `b0aeace`) ==
+IMPLEMENTACIÓN (3 columnas nuevas vía DDL idempotente en db.ts, sin db push):
+- EventDistance.discapacidadEnabled (toggle por pestaña) · Category.isDiscapacidad (fila Discapacidad)
+  · Registration.discapacidad (marcador explícito en la inscripción).
+- src/lib/discapacidad.ts (helpers puros): splitByDiscapacidad, pickDiscapacidadCategory (género
+  exacto > Mixto), poolForRunner (sin declarar → excluye Discapacidad), canRegisterDiscapacidad,
+  discapacidadRejectionMessage, defaultDiscapacidadRow, DISCAPACIDAD_LABEL.
+- Admin (EventFormPage): checkbox "Categoría Discapacidad en esta distancia" por pestaña +
+  withGuaranteedDiscapacidadRows (garantiza la fila al cargar/activar/aplicar presets y plantillas),
+  chip en la pestaña, insignia en la tabla; payload discapacidadEnabled / isDiscapacidad.
+- Wizard (RegistrationWizard): casilla "Persona con discapacidad" solo si la distancia elegida la
+  tiene; poolForRunner; tarjeta con edad real; payload discapacidad; reset al cambiar de distancia.
+- API: /categories expone flags; /register valida y resuelve la categoría Discapacidad de la pestaña
+  (fila borrada → marcada sin bloquear); register-group y quick marcan el flag; admin /distances y
+  /categories/bulk persisten flags y los conservan si un cliente viejo no los envía; lista admin
+  devuelve discapacidad; export Excel con columna "Discapacidad".
+- Fix colateral: registro grupal repartía la misma paymentRef a todas las fichas (chocaba con el
+  índice único eventId+paymentRef) → sufijo -1, -2… por participante.
 
-Pregunta del usuario: "¿cómo le llega el dorsal/caja al corredor si no entra al sitio?".
-Implementado en 1 commit (`b0aeace`, verificado en producción):
+VERIFICACIÓN: bun scripts/test-discapacidad.ts 59/59 (correr con bun, no tsx: exceljs) + regresión
+(category-sync 20/20, bib-lots 21/21, bib-blocks 29/29, free-distances 24/24, legacy 12/12,
+password-reset 41/41) + bun run build OK + tsc 9 errores preexistentes (0 nuevos) + navegador real.
 
-1. CORREO AUTOMÁTICO AL APROBAR: `src/lib/email.ts` → `sendApprovalEmail()` (Resend SDK,
-   ya estaba en package.json). HTML con dorsal destacado, caja de retiro, categoría y datos
-   del evento. Se dispara en: PATCH /api/admin/registrations/[id] (APPROVED), bulk approve
-   (solo transiciones nuevas, respuesta incluye emailsSent) y quick (en sitio). NUNCA
-   bloquea: sin RESEND_API_KEY → {sent:false, skipped:true, error:'RESEND_API_KEY no
-   configurada'} y la aprobación continúa. Respuesta admin: emailSent/emailSentTo y el
-   toast del panel muestra "· Correo enviado a X".
-2. BOTÓN WHATSAPP EN /admin: `src/lib/notify.ts` (puro, cliente+servidor):
-   normalizeWhatsappPhone (0412-1234567→584121234567, 412…→58+, +58→igual, otros países
-   7-15 dígitos), buildApprovalMessage (nombre/evento/fecha/lugar/categoría/DORSAL/caja +
-   link consulta + instrucción de presentarse en la caja), whatsappApprovalUrl. UI: icono
-   verde MessageCircle en filas APPROVED, botón completo en dialog detalle, botón en el
-   resultado de inscripción rápida. Funciona SIN configuración.
-3. CONSULTA PÚBLICA SIN PII: mi-inscripcion YA era segura (rate-limit 20/min, solo
-   firstName/lastName/category/status/bibNumber/bibBoxLabel/shirtSize). VERIFICADO con
-   assert en producción: claves exactas sin email/phone/paymentRef/DOB.
-4. Soporte: listado admin ahora SELECT incluye e.slug/e.location (para el mensaje);
-   QuickResult del panel lleva nombre/teléfono/evento/categoría para el botón; test
-   scripts/test-notify.ts 22/22; E2E producción scripts/e2e-notificaciones-prod.sh
-   (inscripción con email → skip limpio, sin PII, PATCH reporta correo, cleanup OK).
+PENDIENTE CONOCIDO: el envío real de correos con Resend requiere que el dominio del remitente
+esté verificado en Resend (FROM_EMAIL). Ver sección de Task C.
 
-⚠️ PENDIENTE DEL USUARIO PARA ACTIVAR EL CORREO (5 min): Vercel → Settings → Environment
-Variables → añadir `RESEND_API_KEY` (resend.com, gratis 100/día) y opcionalmente
-`FROM_EMAIL` con dominio verificado en Resend. Sin key todo funciona, solo se saltan los
-correos. WhatsApp funciona desde ya sin configurar nada.
+== ANTERIOR (2026-12-04 — RECUPERACIÓN DE CONTRASEÑA "¿OLVIDASTE TU CONTRASEÑA?", Task C) ==
 
-== LO ANTERIOR (2026-11-25, FIX DORSALES `75eb592`) ==
+Pedido del usuario (español original): implementar el flujo de recuperación de contraseña en la
+pantalla de inicio de sesión para los usuarios registrados en la base de datos: (1) enlace
+"¿Olvidaste tu contraseña?" en el login → formulario de correo; (2) token seguro con expiración
+de 1 hora guardado en Turso, sin revelar si el correo existe, y envío del enlace con Resend
+(RESEND_API_KEY); si la key no está configurada, mensaje claro de "envío en configuración" y
+permitir que un administrador restablezca o asigne clave temporal desde el panel de usuarios;
+(3) pantalla de nueva contraseña: validar token, ingresar y confirmar, guardar cifrada (hash) en
+Turso e invalidar el token usado; (4) mantener el acceso administrativo SEPARADO (ADMIN_PASSWORD)
+sin exponerlo en el flujo público.
 
-El usuario reportó: al inscribirse como Máster C recibió el dorsal #1. CAUSA: el evento no
-tenía lotes configurados y `assignBibForRegistration` tenía un fallback global (primer libre
-1..max) que asignaba #1, #2, #3 por orden de aprobación (todos a categorías Máster).
+IMPLEMENTACIÓN:
+- Schema: modelo `PasswordResetToken` (userId FK→User CASCADE, tokenHash @unique, expiresAt,
+  usedAt) + DDL idempotente en db.ts (CREATE TABLE IF NOT EXISTS + índices; db push NO usado —
+  protege mtbProfile). En la BD SOLO se guarda el hash SHA-256 del token: el crudo (32 bytes
+  base64url) vive únicamente en el enlace del correo.
+- src/lib/password-reset.ts: generateResetToken / hashResetToken / resetTokenExpiry (1 h) /
+  generateTemporaryPassword (8 chars legibles sin 0/O/1/I).
+- API pública: POST /api/auth/recuperar-contrasena (anti-abuso 5/15 min; invalida tokens previos
+  sin usar; envía email con enlace {origin}/restablecer-contrasena?token=…; RESPUESTA IDÉNTICA
+  exista o no el correo — el texto cambia SOLO según RESEND_API_KEY) y POST
+  /api/auth/restablecer-contrasena (10/15 min; genérico si inválido/expirado/usado; mínimo 6
+  chars igual que el registro; scrypt hashPassword; usedAt + invalida los demás pendientes).
+- src/lib/email.ts: sendPasswordResetEmail (HTML branding VBR, botón + enlace copiable, aviso
+  "no solicitaste este cambio"; patrón de degradación: sin RESEND_API_KEY no lanza).
+- Páginas públicas: /olvidar-contrasena (email → mensaje verde) y /restablecer-contrasena?token=
+  (sin token → "Enlace incompleto"; con token → nueva + confirmación → éxito + "Ir a iniciar
+  sesión"); enlace "¿Olvidaste tu contraseña?" añadido en iniciar-sesion.
+- Panel admin NUEVO: /admin/usuarios (tabla con búsqueda por correo/nombre, cédula Runner
+  vinculada, badge rol, fecha) + API /api/admin/users (GET, requireAuth, nunca expone
+  passwordHash) + PATCH /api/admin/users/[id] (clave escrita por el admin o temporal generada,
+  se muestra UNA sola vez con botón copiar; invalida tokens pendientes). Sidebar: "Usuarios"
+  (icono Users) tras Inscripciones. El admin (ADMIN_PASSWORD) sigue 100% separado del flujo
+  público.
 
-CORRECCIÓN (commit `75eb592`, verificado en producción):
-1. NUEVO `src/lib/bib-lots.ts` (puro, compartido panel/servidor): `bibLotPriority` (Élite=0,
-   Juvenil/Junior=1, resto 2+minAge/100), `computeOrderedLotRanges` (bloque base
-   floor(total/n) + RESERVA_PRESENCIAL=10 por categoría), orden canónico:
-   Élite (M y F) → Juvenil → menor a mayor edad. Ties por orden estable del array.
-2. `bib-assignment.ts` REESCRITO: lote explícito se respeta ESTRICTO; sin lote → lote
-   IMPLÍCITO ordenado con reserva; lote lleno → reason claro SIN invadir otras categorías;
-   fallback global SOLO si el evento no tiene categorías; reintento P2002 dentro del mismo lote.
-3. EventFormPage: auto-calcular usa computeOrderedLotRanges (botón "Auto-calcular lotes
-   (+10 reserva sábado)"), aviso de solapamiento inline bajo los botones, texto explicativo
-   del orden canónico.
-4. BUG EXTRA corregido: bulk de categorías era delete+recreate (rompía Registration.categoryId
-   al editar el evento) → ahora UPSERT por identidad (name|gender|minAge|maxAge) conservando
-   IDs. PUT categoría individual ahora soporta bibStart/bibEnd.
-5. Test unitario `scripts/test-bib-lots.ts` 21/21 pass (Élite #1, Máster C en su lote, lleno
-   no invade, correlativos sin cruces).
-6. PRODUCCIÓN (script `scripts/apply-lotes-produccion.sh`): 16 lotes aplicados a CAMPAÑA
-   ADMIRABLE vía bulk upsert (IDs preservados: updated=16, created=0, removed=0). Lotes:
-   Élite M 1–41, Juvenil 42–82, Femenino Sport 83–123, 100 Kilos 124–164, Duplas/E-Bike
-   165–328, Organismos 288–328, Senior 329–369, Recreativo 370–410, Máster A F 411–451,
-   Máster A M 452–492, Máster B F 493–533, Máster B M 534–574, Máster C 575–615,
-   Máster D 616–656. RE-APROBADAS las 3 inscripciones (PATCH PENDING→APPROVED):
-   FELIPI 1→616 (Caja 600–699), NATHALIE 3→493 (Caja 400–499), FUNDACION 2→575 (Caja
-   500–599). E2E: quick-register Élite→bib 1 ✓, Máster C→bib 576 ✓, ambos ELIMINADOS al
-   final. Participantes público verificado (bib+caja sin PII).
+VERIFICACIÓN: 41/41 E2E nuevos (scripts/test-password-reset.ts contra handlers reales: roundtrip
+hash/expiry, anti-enumeración byte a byte, re-solicitud invalida, usado/expirado/falsificado →
+400 genérico, corta → 400, scrypt valida nueva y rechaza vieja, admin 401/temporal/manual/404,
+cascade) · regresión verde (category-sync 20/20, bib-lots 21/21, bib-blocks 29/29,
+free-distances 24/24, legacy 12/12) · build OK · 9 errores tsc TODOS preexistentes (0 nuevos) ·
+navegador real 4 fases (solicitud → mensaje "envío en configuración", reset sin token → Enlace
+incompleto, token válido → Contraseña actualizada, login con la nueva → /mi-perfil).
+⚠️ Nota sandbox: los scripts tsx y el servidor local pueden apuntar a DB distintas
+(DATABASE_URL global file:/home/z/my-project/db/custom.db vs /tmp/vzlabike.db en producción sin
+env) — para E2E HTTP local arranca el servidor con DATABASE_URL apuntando al MISMO archivo que
+ven los scripts; en producción Vercel es Turso (libsql://) y no aplica.
 
-== CONFIGURACIÓN QUE EL USUARIO DEBE HACER EN EL PANEL (10 min) ==
-1. Editar evento real → "Datos de Pago y Cajas de Entrega": cargar cuentas reales
-   (Pago Móvil/Zelle/Binance) y tamaño de caja (100/150).
-2. Sección 4 → lotes de dorsales por categoría o "Auto-calcular lotes (+10 reserva
-   sábado)". NOTA `75eb592`: aunque NO configure lotes, el motor ya asigna con lote
-   implícito en orden canónico Élite→Juvenil→edad con reserva — pero conviene
-   configurarlos explícitos para verlos/editarlos en el panel.
+== ANTERIOR (2026-12-03 noche II — DISTANCIAS LIBRES + FIX VISUAL DORSALES, commit b55673a) ==
 
-== SIGUIENTE PASO ==
-1. (USUARIO, 5 min) Añadir RESEND_API_KEY + FROM_EMAIL en Vercel para activar los correos de aprobación Y rechazo (ver sección CORREO DE RECHAZO). Única acción pendiente del sistema de notificaciones.
-2. (Decisión tomada 2026-11-25) Los otros 7 eventos NO se tocan: son de prueba, el usuario los borrará/reemplazará con el calendario real. NO aplicarles lotes ni migraciones.
-3. (Opcional) Crear staging con download/STAGING-SETUP.md.
-4. Re-subir imagen del evento MISS desde el panel (incidente 2026-11-10).
-5. Verificar con el usuario si restaurar CAMPAÑA ADMIRABLE y LA CULATA (borradas en
-   pruebas del usuario).
+El usuario pidió 4 refinamientos sobre el módulo de distancias/categorías (admin + formulario
+público): (1) DISTANCIAS LIBRES — poder escribir y agregar CUALQUIER distancia ("1 Milla",
+"2K", "3K", "6K", "10K", "21K", la que escriba) sin lista cerrada ni nombres predefinidos, cada
+una con su pestaña/bloque independiente; (2) categorías y plantillas (cada 5/10 años) aisladas
+POR DISTANCIA — nunca en bloque común, y género (Masculino/Femenino/Mixto) cambiable con un clic
+en la fila sin borrar; (3) corregir el bloque visual de dorsales/cajas (espacio vacío + texto
+aplastado a la derecha) unificando tamaño de caja (100/150/otro) + "Empezar en" con asignación
+limpia sin partir cajas; (4) en el formulario público el corredor elige distancia (pestañas/
+selector claro) y al ingresar fecha de nacimiento + género el sistema calcula la edad y le asigna
+ÚNICAMENTE la categoría que corresponde a esa distancia y rango de edad.
 
-== REGLAS DE ORO DEL PROYECTO ==
-- ⭐ SIEMPRE terminar cada respuesta con las DIRECCIONES DE ACCESO (URLs): las de lo creado/modificado + las generales (Admin: /admin/login pass vzlabike2024, wizard: /eventos/{slug}/inscribirse, inscritos: /eventos/{slug}/inscritos). Regla impuesta por el usuario: "RECUERDA SIEMPRE DARME LAS DIRECCIONES PARA ENTRAR". Tabla completa en PROYECTO-ESTADO.md sección "🌐 DIRECCIONES DE ACCESO".
-- Protocolo de guardado: commit atómico → git pull --rebase origin main → git push
-  origin main → esperar deploy Vercel → verificar en producción → actualizar
-  PROYECTO-ESTADO.md y SESSION-RESUME.md → segundo commit/push de docs.
-- Fuente ÚNICA de categorías = modelo Prisma Category (jamás revivir CategoryManager/
-  EventCategory).
-- Dorsales SOLO al aprobar (PENDING/REJECTED bibNumber NULL).
-- La lista pública jamás expone cédula/DOB/contactos (participantes API).
-- Categorías de eventos SIEMPRE desde BD con fallback estándar del deporte.
-- Fechas SIEMPRE UTC (src/lib/date-utils.ts, mediodía UTC para date-only).
+DIAGNÓSTICO: la sesión anterior (c4499d1) ya dejó pestañas por distancia, género en línea y
+bloques alineados a caja. Lo que faltaba: el km competitivo era OBLIGATORIO y estaba limitado
+1–42 (bloqueaba "1 Milla" sin km y ultras >42K) — la "lista cerrada" percibida; y el panel
+unificado de dorsales tenía el párrafo descriptivo en la MISMA fila flex de los controles
+(lg:max-w-sm) → texto aplastado a la derecha con espacio vacío.
+
+FIX (commit b55673a — src/lib/distances.ts + legacy-distances.ts + EventFormPage):
+- DISTANCIAS LIBRES: normalizeDistanceKm acepta cualquier valor positivo (cota anti-typo 999,
+  2 decimales, ej. 1.61 = 1 Milla; 50K/100K ok); el km es OPCIONAL en TODAS las pestañas —
+  validateDistancesPayload ya NO exige km en competitivas (la etiqueta es lo que ve el público).
+  kmFromLabel del parseo legacy sin tope 42. Se retiraron MIN/MAX_DISTANCE_KM.
+- EventFormPage: validación cliente alineada; intro "Distancias libres — escribe cualquier
+  nombre"; placeholder 'Ej: "21K", "1 Milla", "2K"'; campo km "— opcional" con hint; toast del
+  generador nombra la pestaña activa; pista visible "las plantillas y los botones Generar SOLO
+  llenan la pestaña seleccionada arriba".
+- FIX VISUAL panel "Dorsales y Cajas": reestructurado en 2 filas (controles arriba: select
+  100/150/otro + Empezar en + botón; explicación debajo a TODO el ancho) — medido en navegador:
+  paraWidth 812/846 y paraBelowControls true. Lógica de bloques limpios intacta.
+- (2) y (4) quedaron cubiertos por c4499d1 + verificación E2E en navegador real: admin muestra
+  pestañas "Estás editando las categorías de: 1 Milla (1) · 2K (1) · 50K Ultra (2) · General (0)";
+  wizard público (tras el gate de sesión de atleta) muestra tarjetas por distancia con USD+Bs y
+  asigna UNA categoría: born 1995-06-15 + Masculino + 50K Ultra → "ELITE 18-39" bloqueada.
+
+VERIFICACIÓN: 24/24 unitarios nuevos (scripts/test-free-distances.ts) · 21/21 E2E HTTP nuevo
+(scripts/smoke-free-distances-e2e.ts: pestañas libres con "1 Milla" km null y 50K >42 guardadas,
+categorías bulk por distanceId sin fuga entre pestañas, wizard asigna única por edad×género,
+15 años fuera de rango → null, género PUT M→F en línea, idempotencia) · regresión verde:
+bib-lots 21/21 + bib-blocks 29/29 + legacy-migration 12/12 + window 16/16 + smoke-legacy 11/11 ·
+build OK · tsc 9 errores TODOS preexistentes (0 en archivos tocados) · verificación VISUAL con
+navegador real (admin + wizard público, capturas en scripts/shots/). Push b55673a → Vercel.
+⚠️ PENDIENTE DEL USUARIO: revocar tokens anteriores en GitHub; opcionales en Vercel:
+CRON_SECRET, AUTH_SECRET, RESEND_API_KEY.
+
+== ANTERIOR (2026-12-03 noche — 4 FALLOS FIX: DISTANCIAS LEGACY + GÉNERO EN LÍNEA + DORSALES/CAJAS UNIFICADOS) ==
+
+El usuario reportó 4 fallos sobre MMISS (Media Maratón Internacional de San Sebastián):
+(1) el formulario público no muestra selector de distancia (6K/10K/21K) ni filtra categorías por
+edad/género; (2) el admin no tiene pestañas por distancia; (3) el género de la tabla de categorías
+debe poder cambiarse con UN CLIC en la fila; (4) unificar "Tamaño de caja de entrega" y "Dorsales
+por categoría" con "Empezar en" en bloques limpios (100 → 1–99, 100–199… y 150) sin partir cajas.
+
+DIAGNÓSTICO (producción real): MMISS es un evento LEGACY — guarda las distancias como TEXTO
+(`distance: "6K, 10K, 21K"`) y tiene CERO filas EventDistance (`distances: []` en ambas APIs).
+El selector público y las pestañas admin solo aparecen con pestañas; el wizard YA filtra/asigna
+categoría por edad×género. Fallos 1 y 2 = MISMA causa raíz (datos, no código). Además "LIBRE
+FEMENINO" tiene gender "" (legacy). Fallo 3: el género era un Badge de solo lectura. Fallo 4:
+coexistían 2 controles y el botón "Auto-calcular lotes" generaba bloques que CRUZAN bordes de caja.
+
+FIX (src/lib/legacy-distances.ts NUEVO + bib-lots.ts + EventFormPage/EventEditPage + 3 puertas):
+- ensureLegacyDistanceTabs(eventId): migración automática IDEMPOTENTE — si 0 pestañas y el texto
+  tiene 2+ etiquetas (coma / ";" / "/" / " y ", dedupe, máx. 12), crea pestañas reales (km parseado,
+  precio/moneda heredados, cupo propio 0, activas) en transacción con re-chequeo. Categorías
+  generales intactas (respaldo de cada pestaña). Eventos de UNA distancia ("18K" LA RUTA) sin tocar.
+  Invocada desde GET /api/events/[slug], GET /api/events/[slug]/categories y admin/eventos/[id]/editar.
+- Género editable con un clic (Select Masculino/Femenino/Mixto estilo badge en la fila; el gender
+  vacío legacy se muestra como MIXTO al cargar el editor).
+- Panel UNIFICADO "Dorsales y Cajas — tamaño de bloque" (Cajas de 100 / Cajas de 150 / Otro) +
+  "Empezar en" + "Asignar automáticamente (bloques limpios)" — computeBoxAlignedBlocks() alinea
+  cada bloque a caja (mismo criterio que bibBoxLabel del servidor): cada categoría vive en UNA
+  caja, la columna "Caja kit" muestra una sola caja. Se retiraron los 2 paneles viejos y
+  "Auto-calcular lotes". Persistencia instantánea (reorder/lots) intacta.
+
+VERIFICACIÓN: 29/29 unitarios nuevos (test-bib-blocks.ts: alineación + propiedad "ningún bloque
+cruza caja" contra bibBoxLabel + parseo) · 12/12 integración migración (test-legacy-migration.ts,
+BD con esquema actual) · 16/16 ventana + 21/21 bib-lots (regresión) · E2E HTTP 11/11
+(smoke-legacy-fix.ts: next start producción + evento legacy → 3 pestañas en ambas APIs,
+idempotente, categorías generales intactas) · build OK · tsc 9 errores TODOS preexistentes.
+Push a main → redeploy Vercel Ready; verificar en producción:
+GET /api/events/media-maraton-internacional-de-sansebastian debe traer distances[3] (6K,10K,21K).
+⚠️ NOTA ORGANIZADOR: en la tabla de categorías de MMISS, cambiar "LIBRE FEMENINO" a Femenino con
+un clic y Guardar (legacy la traía sin género; mientras tanto el wizard la trata como mixta).
+⚠️ PENDIENTE DEL USUARIO: revocar los tokens anteriores en GitHub; opcionales en Vercel:
+CRON_SECRET, AUTH_SECRET, RESEND_API_KEY.
+
+== ANTERIOR (2026-12-03 tarde — FIX: FOTO DE EVENTOS NO CARGABA EN /eventos) ==
+
+El usuario reportó "NO CARGA LA FOTO DEL EVENTO" con captura de /eventos (cards en degradado,
+badge de categoría vacío). Diagnóstico sobre producción real:
+- La foto SÍ está en BD (imageUrl 243KB base64; /api/events/[slug]/image → 200 image/jpeg).
+- La lista /api/events es liviana a propósito (2.3MB → ~50KB) y NO envía base64: marca hasImage=1
+  para que las tarjetas pidan /api/events/[slug]/image?v=updatedAt — mecanismo que SOLO la portada
+  (EventCard + EventsSection) había implementado. La página /eventos usa su PROPIO EventListCard,
+  que solo pintaba base64 inline → degradado SIEMPRE.
+- Además el badge de categoría salía VACÍO (el modelo Event no tiene columna `category`, solo
+  sportType) y hasImage contaba cualquier valor no vacío (imageUrl históricos basura → <img> rota).
+
+FIX (commit a04527c, 4 archivos, sin cambios de esquema ni API):
+- /eventos EventListCard ahora usa el mismo mecanismo de la portada (inline → endpoint dedicado
+  con versión para invalidar caché → degradado).
+- Helper compartido sportTypeToCategory() (running/trail→Carrera, mtb/cycling→MTB,
+  triathlon→Triatlón, virtual→Virtual) en EventCard.tsx, usado por /eventos y la portada.
+- hasImage exige LIKE 'data:%' (coherente con el endpoint; evita <img> rotas).
+- Verificado en navegador real (build producción local + imagen inyectada): /eventos pinta la
+  foto (2560×1440), badges Carrera/MTB correctos, sin imagen → degradado limpio, portada sin
+  regresión. tsc 9 errores TODOS preexistentes. Push a main → redeploy Vercel.
+- ⚠️ PENDIENTE DEL USUARIO: revocar los tokens anteriores en GitHub; opcionales en Vercel:
+  CRON_SECRET, AUTH_SECRET, RESEND_API_KEY.
+
+== ANTERIOR (2026-12-03 continuación — TOKEN NUEVO + BCV ACTIVADO EN PRODUCCIÓN + FIX after()) ==
+
+El usuario pasó un token GitHub NUEVO para esta sesión (usado SOLO en comandos git, jamás en archivos).
+- Verificado: HTTP 200 con permiso push. Repo clonado: main = origin/main = 4768603, working tree
+  limpio — la especificación definitiva (distancias/pestañas, BCV, cédula primero, Resend,
+  autoprogramación, doc BD) ya estaba implementada y en producción.
+- ⚠️ HALLAZGO EN PRODUCCIÓN: /api/bcv-rate devolvía null (tabla BcvRate de Turso VACÍA). Causa raíz:
+  el refresh perezoso era fire-and-forget y Vercel serverless CONGELA el proceso al responder → el
+  trabajo en segundo plano moría antes de persistir (local no lo sufre; el cron sí es síncrono).
+- FIX (único archivo src/lib/bcv.ts): el refresh en segundo plano se registra con `after()` de
+  next/server (el runtime lo espera tras responder); try/catch cae al fire-and-forget fuera de
+  request scope. Sin cambios de API ni de esquema.
+- Verificación: unitarios 16/16 ventana + 21/21 bib-lots; build OK (9 errores tsc todos
+  preexistentes, 0 en archivos tocados); BD vacía local → 1ª lectura null, 2ª lectura (14 s)
+  USD 932,0864 + EUR 1.012,2924 persistidos; smoke 5 rutas 200 + admin 307.
+- ACTIVADO EN PRODUCCIÓN: GET /api/cron/bcv-rates sembró Turso → USD 932,0864 / EUR 1.012,2924
+  (fuente oficial ve.dolarapi.com); /api/bcv-rate público ya sirve ambas divisas. El cron diario
+  09:30 Caracas toma el relevo; el push de esta sesión redeploya con el fix after().
+- ⚠️ PENDIENTE DEL USUARIO: revocar en GitHub los tokens entregados antes en el chat; opcionales
+  en Vercel: CRON_SECRET (protege el endpoint del cron), AUTH_SECRET, RESEND_API_KEY (copias por
+  correo; sin ella la inscripción NO falla).
+
+== ANTERIOR (2026-12-03 madrugada — TASAS BCV USD/EUR + ORDEN EXACTO DEL FORMULARIO) ==
+
+Punto 4 de la especificación definitiva implementado y verificado E2E (commit en main):
+- Moneda base configurable USD/EUR por evento y por pestaña de distancia, con cálculo automático
+  a tasa BCV. Tabla nueva `BcvRate` (una fila por divisa) + columnas `currency` en
+  Event/EventDistance/Registration — auto-migración idempotente, sin pérdida de datos.
+- Actualización DIARIA automática: cron de Vercel (`vercel.json` → /api/cron/bcv-rates, 13:30 UTC
+  = 09:30 Caracas; usa CRON_SECRET si está definido) + refresh perezoso al leer (tasa >20 h) +
+  botón "Actualizar ahora" del admin. Respaldo MANUAL del admin protegido 48 h.
+- Fuentes: ve.dolarapi.com (USD+EUR oficiales) → bcv-api.deno.dev → pydolarve.org; si todas
+  fallan se conserva la última tasa y la inscripción NUNCA falla.
+- Panel admin: página nueva /admin/tasas-bcv (menú lateral) + tarjeta BCV en el formulario del
+  evento + selector de moneda por evento y por pestaña + "≈ Bs. X — usar tasa BCV".
+- Formulario público con ORDEN EXACTO: Cédula PRIMERO (sin precargar datos de sesión) → datos
+  personales + edad calculada → selector de Modalidad/Distancia con cupos, precio €/$ y ≈ Bs →
+  categoría automática cruzando edad×género contra las categorías de ESA distancia.
+- Montos SERVER-SIDE al inscribir: el servidor recalcula el total y multiplica por la tasa BCV
+  GUARDADA EN BD de la divisa de la pestaña; guarda totalAmount + currency + bcvRate +
+  totalAmountBs exactos (verificado: 10 EUR × 1.012,2924 = Bs. 10.122,92; 5 USD × 932,0864 =
+  Bs. 4.660,43). El monto del cliente nunca se confía.
+- Correos Resend (pre-registro + copia organizador) con monto, Bs y tasa; sin RESEND_API_KEY
+  no falla (degradación elegante).
+- Pruebas: migración sobre BD existente sin tocar filas; cron + manual + lock 48 h verificados;
+  E2E navegador real del flujo completo; 16/16 unitarios ventana + 21/21 bib-lots + build OK.
+- ⚠️ Para activar el cron en Vercel: hacer push ya crea el schedule desde vercel.json
+  (opcional definir CRON_SECRET). El admin fija tasas a mano en /admin/tasas-bcv si la API
+  externa falla un día.
+
+== ANTERIOR (2026-12-02 housekeeping — ROTACIÓN DE TOKEN GITHUB, sin cambios de código) ==
+
+El usuario pasó un token de GitHub NUEVO tras el aviso de exposición en el chat. Verificado vía API:
+HTTP 200 con permiso push sobre SEBASMTB/vzlabike-and-run (repo público, rama main). Remote origin
+actualizado con el token nuevo + fetch OK (refs refrescadas d9f40d2..dffd3c3): el "ahead 3" era un ref
+de rastreo viejo — origin/main real ya era dffd3c3, SIN commits pendientes ni cambios sin commit
+(working tree limpio). Push de la documentación validado con el token nuevo.
+⚠️ PENDIENTE DEL USUARIO: el token ANTERIOR sigue ACTIVO (HTTP 200) — revocarlo en GitHub → Settings →
+Developer settings → Personal access tokens. Regla vigente: jamás escribir tokens en archivos del repo
+ni en los docs; usarlos SOLO en el comando git push. El token nuevo también quedó en el chat: idealmente
+fine-grained limitado a este repo y rotarlo periódicamente.
+
+== LO ÚLTIMO QUE SE HIZO (2026-12-03 noche — MÓDULO DEFINITIVO DE DISTANCIAS/PESTÁÑAS 1–42 km + RECREATIVA, E2E 49+26+23 VERDES) ==
+
+Especificación definitiva del organizador para el módulo de creación/edición de eventos,
+implementada COMPLETA y probada (pendiente push en el momento de este bloque):
+
+1. DATOS (migración aditiva idempotente, sin pérdida): tabla nueva EventDistance (label,
+   distanceKm 1–42 NULL si recreativa, isRecreativa, maxParticipants 0=sin límite propio,
+   price, priceBs, sortOrder, active) vía CREATE TABLE IF NOT EXISTS + EXPECTED_COLUMNS;
+   Category.distanceId (NULL = categoría general clásica); Registration.distanceId +
+   distanceLabel (snapshot al inscribirse). Identidad de upsert de categorías ahora incluye
+   la pestaña → la MISMA categoría ("Libre M") vive en 21K y 5K sin chocar. Endpoint
+   POST /api/admin/events/[id]/distances: upsert por id + borrado PROTEGIDO (distancia con
+   inscripciones NO se borra → keptWithRegistrations; sus categorías vuelven a generales).
+   Crear evento con pestañas = una transacción. VERIFICADO EN PRÁCTICA: prod local con BD
+   /tmp VACÍA migró sola al primer request y todo el E2E corrió ahí; BD local con 9 eventos
+   intacta (0 filas tocadas). Entradas nuevas documentadas en BD-MANAGEMENT.md §7.
+
+2. ADMIN (EventFormPage): sección "Distancias del Evento (Pestañas)" con barra de pestañas
+   dinámicas (+ Agregar), badges por pestaña (Agotada / N libres / sin límite / inactiva),
+   panel por pestaña (nombre, km, Recreativa/Caminata, cupo propio, precio USD/Bs, activa)
+   con cupo EN VIVO ("Quedan X de Y (Z tomados)" / "AGOTADA: X/Y cupos tomados"); módulo de
+   categorías con chips "Estás editando las categorías de:" (plantillas/generador/especial
+   insertan SOLO en la pestaña activa; tabla filtrada; drag&drop y ↑/↓ dentro de la pestaña;
+   auto-cálculo y bloques de dorsales por pestaña); columna nueva "Caja kit" en la tabla
+   (Caja 1–99 / Cajas 1–99 y 100–199 — mismo criterio que bibBoxLabel al aprobar); dorsales
+   flexibles por pestaña sin rangos rígidos, unicidad anti-solape a nivel EVENTO. Sin
+   pestañas → modo clásico intacto.
+
+3. PÚBLICO: página del evento con sección "Distancias y Cupos" (tarjetas con precio propio,
+   cupos vivos, badge AGOTADA; API pública expone distances con taken/remaining/soldOut sin
+   datos sensibles); wizard Paso 2 con "Elige tu distancia" (radio-cards, agotada
+   deshabilitada, auto-selección de la primera disponible), categoría asignada SOLO dentro
+   de la pestaña elegida, precio desde la pestaña (fallback generales → sintética con el
+   precio de la distancia para recreativas sin categorías), recibo con DISTANCIA; server-side
+   en register/register-group valida distancia activa + cupo propio (400 "está AGOTADA"),
+   desambigua categorías por pestaña, exige distancia si el evento no tiene categorías
+   generales; mis-inscripciones expone distanceId/distanceLabel.
+
+PRUEBAS: e2e-distancias-api.sh 49/49 (prod local BD recién migrada), e2e-distancias-ui.sh
+26/26 (agent-browser: público AGOTADA, wizard completo con club/pago/waiver + verificación
+BD distanceLabel=5K, admin pestañas + Caja kit), regresión e2e-ventana-api.sh 23/23,
+build producción OK, TypeScript sin errores nuevos (11 preexistentes). Capturas en
+download/distancias-ui-*.png. Scripts E2E guardados en ~/scripts del sandbox (fuera del repo).
+
+== LO ÚLTIMO QUE SE HIZO (2026-12-03 — 3 FUNCIONES OPERATIVAS: DOC BD + COPIA RESEND + AUTOPROGRAMACIÓN, PUSH REALIZADO) ==
+
+El usuario pidió 3 funciones SIN dañar nada: (1) documentar el manejo de BD (Turso/libSQL) verificando
+que el flujo sea seguro/idempotente/sin pérdida de datos; (2) copia de cada inscripción al correo del
+cliente tipo Gravity Forms vía Resend; (3) autoprogramación del formulario de inscripción con fecha/hora
+en America/Caracas, aviso al público y apertura manual del admin. TODO implementado, probado y en main.
+
+1. BD-MANAGEMENT.md (NUEVO, raíz del repo): arquitectura de conexión (Turso → DATABASE_URL → local →
+   /tmp efímero), auditoría del mecanismo de auto-migración (CREATE IF NOT EXISTS + PRAGMA → ALTER TABLE
+   ADD COLUMN solo faltantes + normalizaciones idempotentes; ADITIVO: nunca DROP/DELETE), checklist para
+   agregar campos, reglas de importación (upsert por cédula, referencias únicas, dorsales solo al aprobar)
+   y respaldos con Turso CLI (dump/shell/replica) + verificación post-deploy.
+2. COPIA AL CLIENTE: campo Event.notificationEmails (correos separados por coma, normalizados y
+   deduplicados server-side) + sección verde en el form de crear/editar evento +
+   sendOrganizerNotificationEmail() en email.ts (tabla de participantes + resumen del evento; grupos =
+   1 correo con todos). SIN RESEND_API_KEY la inscripción NO falla: se salta con log y register → 201
+   (probado). notificationEmails JAMÁS se expone en GET /api/events/[slug] (privacidad).
+3. AUTOPROGRAMACIÓN: Event.registrationOpensAt/registrationClosesAt (UTC) + registrationForceOpen.
+   Helper central src/lib/registration-window.ts (Caracas UTC-4 vía Intl; evaluateRegistrationWindow con
+   estados open/before/after + mensajes en hora Venezuela; 16/16 unitarios). Form admin: sección
+   "Programación de la inscripción" (apertura/cierre datetime-local hora Venezuela + checkbox forzar) con
+   precarga ida y vuelta. Bloqueo server-side en register y register-group: fuera de ventana → 403 con
+   mensaje; forceOpen → 201; SIN fechas → siempre abierta (retrocompatibilidad). Público: caja de aviso
+   verde/ámbar/roja + botón deshabilitado "Próximamente/Cerradas" (re-evalúa cada 60 s) y gate dedicado
+   en /inscribirse (CalendarClock/CalendarX).
+4. BUG DETECTADO POR EL E2E Y CORREGIDO: quitar Loader2 del import de InscribirseClient lo dejaba
+   usándose en el estado de carga → "Algo salió mal" en el gate; re-agregado y todo verde.
+5. PRUEBAS: unitarios 16/16 (tests-window.ts) · API E2E 23/23 (scripts/e2e-ventana-api.sh: creación,
+   conversión Caracas⇄UTC, normalización de correos, ocultamiento público, 403 antes/después, 201 con
+   forceOpen y sin ventana, regresión LA RUTA, limpieza) · UI E2E 13/13 (scripts/e2e-ventana-ui.sh con
+   cookie de sesión inyectada vía `agent-browser cookies set NOMBRE VALOR --domain localhost`; capturas
+   ventana-ui-*.png) · build producción OK. Migración verificada en BD local: 4 columnas nuevas creadas
+   al primer request con 9 eventos/1 inscripción intactos.
+
+== LO ÚLTIMO QUE SE HIZO (2026-12-02 continuación — VERIFICACIÓN EN PRODUCCIÓN + EDAD "19+", commits 5a96e5f y 654a721, PUSH REALIZADO) ==
+
+Tras ccc96f4 el usuario pidió "continua". Se verificó EN PRODUCCIÓN con teclado real (CDP): ArrowRight
+mueve la tabla de categorías lateralmente (scrollLeft 40), ArrowDown vertical (scrollTop 40); tablas
+Eventos/Inscripciones con el CSS aplicado — la barra solo aparece si hay desborde (con pocas filas la
+tabla cabe, correcto). Barrido de regresión VERDE: 401s de seguridad (reorder/debug/chuckscore/register
+sin sesión; setup-db 405 GET), 10 páginas públicas 200, imagen del evento 200 image/jpeg, admin
+no-store, teléfono header tel:+58, wizard /inscribirse redirige a /iniciar-sesion (gate atleta activo),
+nombre completo de categoría visible. EL ORGANIZADOR YA USÓ LA ASIGNACIÓN AUTOMÁTICA EN PRODUCCIÓN
+(lotes de LA RUTA en bloques de 99: 1, 100, 199, 298…). PULIDO: columna Edad de la tabla de categorías
+ahora muestra "19+"/"60+" para edad abierta (el generador crea maxAge=999 como sin tope y se leía
+"19-999"; primer intento dejó "19-+", formato final maxAge >= 99 → minAge+). Solo presentación: BD y
+emparejamiento por edad intactos; páginas públicas solo muestran nombres de categoría. Capturas sandbox:
+prod-teclado-tabla.png, prod-inscripciones-scroll.png, prod-bloque-asignacion.png, prod-tabla-scroll-h.png.
+
+== LO ÚLTIMO QUE SE HIZO (2026-12-02 — SCROLL HORIZONTAL REAL + ASIGNACIÓN AUTOMÁTICA DE DORSALES POR BLOQUE, commit ccc96f4, PUSH REALIZADO) ==
+
+El usuario pidió: 1) scroll para mover la tabla de categorías HORIZONTALMENTE, y 2) que al tener la
+tabla ordenada como quiera, los dorsales se asignen automáticamente al hacer clic en opciones (ej. del
+1 al 99), SIN limitar el rango — opciones de 10, más, o menos, y poder elegir cuántos dorsales por
+categoría. Implementado y verificado E2E en local (dev server + navegador real + BD real), PUSH a main.
+
+1. SCROLL HORIZONTAL REAL (causa raíz): la <Table> de shadcn envuelve la tabla en un contenedor interno
+   (data-slot="table-container") con SU PROPIO overflow-x-auto — el desplazamiento lateral ocurría ahí
+   dentro (sin barra visible .vbr-scroll, sin teclado) y la barra inferior del contenedor exterior nunca
+   aparecía. FIX: 1 regla CSS en globals.css (`.vbr-scroll [data-slot="table-container"] { overflow-x:
+   visible !important; }`) → la tabla desborda al contenedor .vbr-scroll con barra inferior gruesa
+   SIEMPRE visible + foco Tab/clic + flechas/AvPág/RePág/Inicio/Fin. Aplica a las 3 tablas del panel
+   (Categorías, Eventos, Inscripciones) automáticamente.
+2. ASIGNACIÓN AUTOMÁTICA POR BLOQUE (EventFormPage.tsx, módulo categorías, sirve para crear y editar):
+   bloque nuevo sobre la tabla con Select "Dorsales por categoría" (10/25/50/99/100/150/200/500/1000 +
+   "Otro (número libre)…" con campo Cantidad exacta SIN límite de rango), "Empezar en" (default 1) y
+   botón "Asignar en orden de la tabla" → bloques correlativos EN EL ORDEN ACTUAL de la tabla (fila 1 =
+   números más bajos; sin solaparse). Toast con resumen. En EDICIÓN persiste AL INSTANTE; en creación
+   se guarda con el evento.
+3. ENDPOINT reorder ADITIVO: POST /api/admin/events/[id]/categories/reorder acepta opcionalmente
+   `lots: [{id, bibStart, bibEnd}]` — misma transacción del orden, SOLO bibStart/bibEnd por ID propio
+   del evento (validados: enteros ≥ 1, bibEnd ≥ bibStart, pertenecen al evento; inválidos ignorados;
+   respuesta con lotsUpdated). Llamadas {ids} previas intactas (lotsUpdated: 0). Jamás toca categoryId,
+   inscripciones ni dorsales ya asignados.
+
+VERIFICACIÓN: DOM (scrollWidth 1098 > clientWidth 844 en el contenedor con barra; interno overflowX
+visible; scroll máx exacto 254 px; columnas Dorsal desde/hasta visibles tras desplazar). UI preset 50 →
+16 bloques 1..800 en BD al instante; UI "Otro" 80 → 16 bloques 1..1280. API: {ids,lots} aplica, {ids}
+compat, lotes inválidos ignorados, 401 sin auth. Regresión scripts/test-bib-lots.ts 21/21 (motor de
+asignación intacto). tsc --noEmit: mismos 8 errores pre-existentes antes/después. Archivos: globals.css,
+EventFormPage.tsx, reorder/route.ts, scripts/test-lots-api.sh (nuevo). Capturas: download/
+fix-scroll-horizontal-tabla.png y fix-scroll-h-con-dorsales.png (sandbox).
+
+== LO ÚLTIMO QUE SE HIZO (2026-12-01 noche — REVISIÓN DE SEGURIDAD COMPLETA, commit bf41c78, E2E 32/32) ==
+
+El usuario pidió: revisión de seguridad (auth admin/atletas, cookies, rate-limiting, validación de
+entradas, exposición de datos sensibles y rutas de debug), corregir sin romper, documentar y pushear.
+SE AUDITARON los 46 route handlers, middleware, libs de auth/cookies/rate-limit, cabeceras HTTP y
+secretos en el repo. SE CORRIGIERON 11 puntos débiles (5 críticos + 6 altos):
+
+1. C1 EXPORTADOR CHUCKSCORE SIN AUTH (crítico): /api/admin/export/chuckscore descargaba Excel con
+   TODO el PII (teléfono, emergencia, grupo sanguíneo) y el eventId es público → requireAuth + SQL
+   parametrizado. 2. C2 /api/debug exponía DATABASE_URL/TURSO completos → solo admin + flags booleanos.
+   3. C3 /api/setup-db ejecutaba DDL público → requireAuth. 4. C4 TOKENS NO FIRMADOS (crítico): el
+   formato era SECRETO.payload — el secreto viajaba dentro del token y el fallback era público en
+   GitHub → forja de sesión admin/atleta. AHORA: HMAC-SHA256 payload.firma (src/lib/token-hmac.ts
+   nuevo; auth.ts + user-auth.ts en Node; middleware.ts reescrito con WebCrypto async para edge).
+   El formato antiguo NO valida → tras el deploy TODOS re-inician sesión (una vez). 5. C5
+   /api/setup-db-migration solo miraba presencia de cookie → requireAuth real. 6. A1 /api/runners/
+   search (datos médicos, sin caller) → solo admin. 7. A2 /api/runners/lookup devolvía contacto de
+   CUALQUIER cédula (secuenciales → scraping) → máscara por sesión: perfil completo SOLO si el
+   usuario autenticado tiene ese runner vinculado (auto-completado "yo" intacto: el wizard nace
+   pre-cargado desde /api/auth/me); terceros: solo nombres/género/estado/ciudad/equipo/talla;
+   rate limit 10/min. 8. A3 login atletas 60/min → 10/min dedicado. 9. A4 registro cuentas → 8/min.
+   10. A5 register y register-group SIN sesión server-side → requireUser (wizard siempre tiene
+   sesión; register-group no tiene caller). 11. A6 /api/events/[slug]/registrations (legado, sin
+   caller) exponía CÉDULA + fecha de nacimiento → campos fuera del select + rate limit.
+   Menor: /api/health ya no devuelve dbError crudo.
+
+VERIFICACIÓN: script test-security-e2e.sh (sandbox) — 32/32: 401 en los 5 endpoints críticos sin
+sesión, token ANTIGUO forjado rechazado, token manipulado rechazado, login admin+operaciones con
+HMAC, debug sin valores de entorno, middleware redirect/permitir, lookup sin sesión sin PII y con
+nombres, registro+login atleta → lookup DUEÑO con perfil completo, register 401 sin sesión,
+registrations sin cédula/DOB, health sin error crudo, 11º intento de login → 429. tsc --noEmit:
+mismos 9 errores pre-existentes antes/después (ninguno introducido). SIN SECRETO en repo (grep
+exhaustivo limpio). COOKIES revisadas: httpOnly/sameSite lax/secure-prod correctas; scrypt+
+timingSafeEqual correcto; roles user/admin no intercambiables (probado con forja).
+
+PENDIENTE/RECOMENDADO: definir ADMIN_PASSWORD, TOKEN_SECRET y AUTH_SECRET fuertes en Vercel
+(Settings → Environment Variables) — con HMAC ya no hay forja posible, y con las variables el
+fallback público deja de tener efecto. ROTAR el token de GitHub compartido por chat.
+NOTA: /api/setup-db y /api/setup-db-migration ahora piden sesión admin (flujo: login admin y abrir URL).
+
+== LO ÚLTIMO QUE SE HIZO (2026-12-01 — SEIS FIXES DEL USUARIO, E2E verificados, PUSH REALIZADO) ==
+
+El usuario reportó: teléfono del header mal montado (captura), no poder ordenar categorías en el admin,
+y que "Tamaño de caja de entrega" (Bloques de 100) debía vivir en el módulo de categorías. Se implementó,
+verificó en navegador real (localhost) y SUBIÓ A main (commit 5fdcddb + fix TS imagen). Vercel redeploya
+y Turso auto-crea las columnas nuevas al primer request:
+
+1. TELÉFONO HEADER (whitespace-nowrap): Header.tsx muestra el número desde xl+ con whitespace-nowrap
+   shrink-0 (nunca se parte en vertical); TopBar/Footer también protegidos. Verificado con screenshot.
+2. TAMAÑO DE CAJA DE ENTREGA → MÓDULO DE CATEGORÍAS: bloque movido fuera de "Datos de Pago y Cajas de
+   Entrega" a "Módulo y Generador de Categorías", junto al auto-cálculo de lotes. Un solo formulario
+   sirve a crear y editar (EventFormPage).
+3. ORDEN MANUAL DE CATEGORÍAS (drag & drop + ↑/↓ persistente): columna "Orden" con grip y número,
+   filas draggable, botones subir/bajar. Persistencia instantánea en edición con el endpoint NUEVO
+   POST /api/admin/events/[id]/categories/reorder (solo UPDATE Category.sortOrder por ID; jamás toca
+   categoryId, bibStart/bibEnd ni inscripciones). Bulk también guarda orden: índice de fila.
+   Lecturas ordenadas por sortOrder ASC (editar + público). Category.sortOrder añadida a
+   prisma/schema.prisma y al mapa EXPECTED_COLUMNS de db.ts (Turso la auto-crea).
+   VERIFICADO: click ↓/↑ y drag & drop cambian el orden, BD al instante, API pública refleja el orden,
+   lotes intactos (1-41, 42-82, 83-123, 329-369, 411-451).
+4. IMAGEN DEL EVENTO EN TARJETAS PÚBLICAS: /api/events ahora envía hasImage (0/1) sin exponer base64;
+   endpoint NUEVO /api/events/[slug]/image sirve la imagen como binario (caché 60s, ?variant=
+   horizontal|vertical); EventCard la usa cuando hasImage. VERIFICADO: la foto de LA RUTA se ve en la
+   tarjeta de portada; sin imagen → gradiente como antes.
+5. MAILLOT/JERSEY (AJUSTE FIT): /admin/eventos → Configuración de Kit → "¿El evento incluye Maillot /
+   Jersey?" Sí/No (persista includesJersey + hasJerseyGuide). Página pública: guía ilustrada
+   (JerseySizeGuide.tsx: SVG con líneas de medición + tablas HOMBRE y MUJER — Pecho y Largo de talle,
+   XS a 3XL — + pasos de medición). Wizard paso 2: selector de talla + botón "Ver guía de tallas"
+   (modal) + fila en OrderSummary + chip en el comprobante; Registration.jerseySize persiste.
+   LA RUTA (cmx3ycyw20000u50a2rw7751d) ya está con jersey Sí. VERIFICADO en público y wizard.
+6. AUDITORÍA "CAMBIOS SIN REFLEJARSE": Next 16 es dinámico por defecto; se fijó igual
+   dynamic="force-dynamic" + Cache-Control no-store en /api/events/[slug], /categories,
+   /mi-inscripcion y /participantes (defensa CDN). La caché de lista (15s) ya se invalida al guardar.
+
+REPARACIONES DE DATOS: la sesión perdida había escrito hasJerseyGuide='yes' como TEXTO y Prisma
+fallaba ("Inconsistent column data"). Columnas reconstruidas con afinidad BOOLEAN en la BD local y
+normalización idempotente Step 2.6 en db.ts (convierte 'yes'/'true'/'si' → 1 al arrancar; protege
+también a Turso). La columna Category.orden (huérfana) NO se usa: el orden oficial es sortOrder.
+
+FIX EXTRA (mismo día, tarde): NOMBRE DE CATEGORÍA COMPLETO en la tabla del admin — el input de la
+columna Nombre se aplastaba contra las columnas fijas y recortaba ("Élite Mas…", "Juvenil M").
+Ahora el input se dimensiona al largo real del texto (width: max(14, len+3)ch + tooltip) y la
+tabla hace scroll horizontal. Verificado con captura en el formulario (crear/editar, mismo archivo).
+
+FIX EXTRA 2 (mismo día, tarde): SCROLL VISIBLE + TECLADO en las tablas del admin — nueva utilidad
+CSS .vbr-scroll (globals.css) con barras SIEMPRE visibles lateral e inferior (scrollbar-color
+estándar + fallback ::-webkit-scrollbar 12px). Contenedor de la tabla de categorías con
+tabIndex={0} + role=region + aria-label: clic/Tab para enfocar y FLECHAS / AvPág / Inicio-Fin
+para moverse; altura max-h-96 → max-h-[70vh]; anillo rojo focus-visible. Aplicado también a las
+tablas de Eventos e Inscripciones. VERIFICADO: ↓↓↓ mueve 120px, AvPág llega al fondo, estilos
+computados aplicados. NOTA SANDBOX: el sandbox se recicló entre mensajes — repo reclonado de
+GitHub (41ed463), bun install + .env (DATABASE_URL local + AUTH_SECRET) recreados; la BD
+/home/z/my-project/db/custom.db sobrevivió con LA RUTA y sus categorías.
+
+PENDIENTE AL CERRAR ESTA SESIÓN:
+- ✅ PUSH REALIZADO (2026-12-01): 5fdcddb + fix TS del endpoint /image (regex sin flag /s, Buffer tipado)
+  en main. Tras el deploy de Vercel: probar en producción el orden (drag & drop), la imagen pública,
+  la guía de tallas y el teléfono; Turso crea Category.sortOrder / Event.includesJersey /
+  Event.hasJerseyGuide / Registration.jerseySize solas al primer request.
+- ROTAR el token de GitHub compartido por chat (quedó expuesto en la conversación).
+- URLS: regla de oro — dar SIEMPRE las direcciones de entrada al terminar (ver PROYECTO-ESTADO.md).
+
+== LO ÚLTIMO QUE SE HIZO (2026-11-27 — FLUJO DE COMUNIDAD DE PUNTA A PUNTA) ==
+
+El usuario reportó en producción: /registrarse 404, sin botones de sesión en navbar/portada,
+"Próximos Eventos" sin eventos. Se implementó y verificó:
+
+1. AUTH DE ATLETAS (178db28): modelo User (email único, passwordHash scrypt con sal +
+   constant-time, nombre, role, runnerId @unique → vínculo 1:1 con Runner; la CÉDULA vive
+   solo en Runner). DDL CREATE IF NOT EXISTS + índices añadidos a db.ts Y db-init.ts →
+   Turso crea la tabla sola al primer request (sin migración manual). APIs rate-limited:
+   POST /api/auth/registrarse (cédula obligatoria → busca Runner, vincula, cookie inmediata;
+   409 email/cédula duplicadas), POST /api/auth/iniciar-sesion (correo O cédula — la cédula
+   resuelve vía runner.cedula; error genérico), POST /api/auth/cerrar-sesion,
+   GET|PATCH /api/auth/me (ficha propia + edición por secciones + vincular cédula si no hay
+   vínculo), GET /api/auth/mis-inscripciones (runnerId o cédula en filas legacy
+   recipientCedula/idNumber; agrupa PENDING/APPROVED/REJECTED con dorsal+caja+motivo).
+   Cookie vbr_user_token httpOnly SameSite=Lax secure-prod 30 días; token firmado con
+   AUTH_SECRET || TOKEN_SECRET || fallback dev (roles user/admin NO intercambiables).
+   getDb() explícito en rutas que tocan BD antes de la sesión (6061dbe) y en getSessionUser.
+
+2. PÁGINAS DE USUARIO (033f471): src/app/{iniciar-sesion,registrarse,mi-perfil}/page.tsx
+   (top-level, con Header/Footer propios). /registrarse: cédula con vista previa en vivo
+   vía /api/runners/lookup → banner verde "¡Historial encontrado!"; ?redirect= validado
+   ANTI OPEN-REDIRECT (solo rutas internas). /mi-perfil: menú lateral (tarjeta iniciales +
+   badge "Cédula verificada"), Información Personal (cédula read-only), Información Médica
+   (grupo sanguíneo + alergias), Contacto de Emergencia, Mis Inscripciones agrupadas
+   (Pendientes / Aprobadas con dorsal grande + caja / Rechazadas con motivo), banner
+   "Vincula tu cédula" si la cuenta no tiene Runner.
+
+3. GATE + WIZARD (bbea7c6): /eventos/[slug]/inscribirse/page.tsx (server) llama
+   getSessionUserFromServer() y redirige con redirect() de next/navigation (Next 16
+   NO soporta meta-refresh/NextResponse en gate de server component) a
+   /iniciar-sesion?redirect=/eventos/[slug]/inscribirse. Tras login/registro el usuario
+   VUELVE SOLO al wizard. RegistrationWizard recibió prop sessionRunner (opcional):
+   si hay sesión con Runner vinculado, el Paso 1 nace prellenado con banner verde;
+   "Para otra persona" sigue disponible (inscribir a un tercero).
+
+4. HEADER + PORTADA (d66a34b): Header.tsx con sesión real (fetch /api/auth/me): sin sesión
+   → Iniciar Sesión + Registrarse (con ?redirect= a la página actual); con sesión → chip
+   con nombre + Mi Perfil + Cerrar sesión (desktop y móvil). EventCard CTA ahora dice
+   "Inscribirme". La sección "Próximos Eventos" quedó funcionando (el reporte del usuario
+   era por falta de eventos: se creó uno el 25-nov y /api/events ya lo devuelve).
+
+5. IMPORTADOR (b71a487): scripts/import-runners.ts — CSV UTF-8 (BOM ok), detecta
+   delimitador , o ; ; lotes de 500 con Promise.allSettled; pre-query de existentes por
+   lote y MERGE SIN BORRAR (valor no-vacío del CSV gana; vacío conserva el dato vigente);
+   upsert por cédula normalizada (src/lib/cedula.ts, V-12.345.678 → V12345678) — jamás
+   duplica. Encabezados EXACTOS (plantilla download/plantilla-corredores-vbr.csv):
+   CEDULA,NOMBRE,APELLIDO,FECHA_NACIMIENTO,SEXO,EMAIL,TELEFONO,ESTADO,CIUDAD,DIRECCION,
+   CLUB,TALLA,GRUPO_SANGUINEO,ALERGIAS,EMERGENCIA_NOMBRE,EMERGENCIA_TELEFONO,
+   EMERGENCIA_PARENTESCO (obligatorios CEDULA/NOMBRE/APELLIDO) + alias históricos
+   (FECA DE NAC, FECHA NAC, E MAIL, TEAM). --dry-run. Reporte: leídos/únicos/omitidos/
+   creados/actualizados/errores/total BD. ELIMINADO prisma/import-runners.ts legacy
+   (sobrescribía con vacíos). Uso: npx tsx scripts/import-runners.ts mi.csv [--dry-run];
+   en producción exportar TURSO_DATABASE_URL + TURSO_AUTH_TOKEN.
+
+VERIFICACIÓN LOCAL (build producción + navegador real agent-browser + curl):
+build limpio; /registrarse /iniciar-sesion /mi-perfil 200; gate sin sesión aterriza en
+/iniciar-sesion?redirect=%2Feventos%2F…; registro con V-12.345.678 → banner historial →
+auto-login → /mi-perfil con ficha JUAN PÉREZ + "Cédula verificada · V12345678"; logout
+restaura botones; login por CÉDULA ok; con redirect pendiente vuelve SOLO al wizard;
+wizard prellenado (nombres/email/emergencia de la ficha); importador: crea → re-carga no
+duplica (0 creados/2 actualizados) → merge conserva alergias "Penicilina" con CSV parcial;
+privacidad: /api/auth/me sin sesión 401.
+
+== PENDIENTES DEL USUARIO (no del código) ==
+- Opcional: cargar AUTH_SECRET en Vercel (si no, sesiones comparten secreto con admin,
+  seguro pero aislable). - Cargar RESEND_API_KEY para correos (sin key todo funciona).
+- Cargar los 4.000 corredores con el importador cuando tenga el CSV final.
+- Rotar el token de GitHub que compartió en el chat (buena práctica).
+
+== REGLAS DE ORO ==
+1. SIEMPRE terminar la respuesta con TODAS las URLs de acceso (ver PROYECTO-ESTADO.md).
+2. Privacidad estricta: ningún endpoint público expone PII de otros corredores.
+3. Commits atómicos con mensajes descriptivos + push a main al cierre de cada sesión.
+4. Actualizar PROYECTO-ESTADO.md y SESSION-RESUME.md (AHORA en el repo) al final de
+   cada sesión y commitearlos para que el contexto nunca se pierda.
 ```
+
+---
+
+## 📝 NOTAS TÉCNICAS QUE SALVARON TIEMPO (leer antes de tocar auth/gate)
+
+1. **Gate en server component de Next 16**: usar `redirect("/ruta?redirect=…")` de
+   `next/navigation` — el HTML llega 200 con payload RSC y el navegador navega solo.
+   Un `NextResponse.redirect()` o meta-refresh NO funciona ahí.
+2. **`getDb()` explícito** al inicio de las rutas API que consultan BD antes de validar
+   sesión: el proxy de `db.ts` solo auto-inicia DDL/seed en producción; en dev hay que
+   garantizarlo (pérdida de horas en la reconstrucción anterior).
+3. **Prisma generate**: usar el CLI local (`./node_modules/.bin/prisma generate`).
+   Un `npx prisma` global (v8) no genera cliente v6 y lanza error confuso de contrato.
+4. **Prisma 1:1**: `User.runnerId` DEBE llevar `@unique` o la validación del esquema
+   falla con P1012 al generar cliente.
+5. **Turbopack build**: el gate vive en chunks `server/chunks/ssr/…` — buscar strings
+   del gate ahí, no en `page.js` directo, al auditar builds.
+6. **Prueba local de producción**: `NODE_ENV=production DATABASE_URL=file:/tmp/vzlabike.db
+   ./node_modules/.bin/next start -p 3100` (db.ts fuerza /tmp en prod local; crear
+   esquema antes con `prisma db push` si se quieren datos del importador).
+
+---
+
+## 📝 SESIÓN 2026-12-04 — GENERADOR DE CATEGORÍAS: 4 AJUSTES (Task D)
+
+Pedido del organizador ("para trabajar más rápido y sin errores") sobre `EventFormPage.tsx`
+(el Dialog viejo de la lista de eventos es código muerto — no tocar):
+
+1. **Nombre ↔ Edad sincronizados**: editar el Nombre de una fila con rango claro
+   ("15-18", "Elite 18-24 M", "19+") actualiza minAge/maxAge SOLO. Parser
+   `parseAgeRangeFromName` (exportado) excluye km ("10K", "5-10K") y años
+   ("2024-2025"); edades 0–120; abierto → max 99 (se muestra "19+").
+2. **Clonar por fila**: icono Copia junto a ↑/↓/Eliminar — inserta "… (copia)"
+   DEBAJO del original con los mismos datos, SIN id y SIN lote de dorsales
+   (evita solapes; los dorsales se reparten después).
+3. **Género completo**: Select de fila de 92px → 120px (texto "Masculino" 55px,
+   isClamped=false medido) + encabezado 132px. Masculino/Femenino/Mixto completos.
+4. **Mis plantillas guardadas**: panel ámbar en el módulo de categorías.
+   - Modelo nuevo `CategoryTemplate` (schema.prisma + DDL en db.ts + EXPECTED_COLUMNS).
+     ⚠️ NO usar `prisma db push` en esta BD: intenta DROPEAR `Registration.mtbProfile`
+     (contiene datos) — la migración real es el DDL `CREATE TABLE IF NOT EXISTS` de db.ts
+     (idempotente, ya creada a mano en db/custom.db con libsql client).
+   - API `/api/admin/category-templates` (GET lista + POST crea) y
+     `/api/admin/category-templates/[id]` (DELETE) — `requireAuth`, filas normalizadas
+     (sin ids/lotes; gender→M/F/MIXTO; max<min corregido).
+   - UI: "Guardar pestaña actual como plantilla" (nombre + POST) → chip clickeable con
+     papelera; APLICAR reemplaza SOLO la pestaña activa (aislamiento por distancia),
+     sin dorsales; hint visible. window.confirm antes de borrar plantilla.
+
+Verificación: test-category-sync.ts 20/20 + bib-lots 21/21 + bib-blocks 29/29 +
+free-distances 24/24 + legacy-migration 12/12 + API E2E (401 sin sesión, CRUD,
+validación) + build OK + 9 errores tsc preexistentes (0 nuevos) + navegador real
+(generar→renombrar→sincronización, clonar, guardar/aplicar plantilla, género completo).

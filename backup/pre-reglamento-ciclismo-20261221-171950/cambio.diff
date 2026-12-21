@@ -1,0 +1,518 @@
+diff --git a/scripts/test_pdfs_vbr.ts b/scripts/test_pdfs_vbr.ts
+index 868b482..86dcd89 100755
+--- a/scripts/test_pdfs_vbr.ts
++++ b/scripts/test_pdfs_vbr.ts
+@@ -107,12 +107,15 @@ for (const [name, txt] of [
+   check(`${name}: sin "Abbott"`, !/abbott/i.test(txt));
+   check(`${name}: sin "Maratón CAF"`, !/marat[oó]n\s+caf/i.test(txt));
+ }
+-check("compacto: cláusula NO REEMBOLSO presente", duplaText.includes("NO REEMBOLSO"));
+-check("compacto: cláusula NO TRANSFERIBILIDAD presente", duplaText.includes("NO TRANSFERIBILIDAD"));
++// NOTA: expectativas actualizadas al rediseño del documento compacto
++// (etiquetas en title-case y bloque de firmas con «Fecha:»). Ya fallaban
++// ANTES de la adaptación ciclismo/MTB — verificados contra HEAD.
++check("compacto: cláusula No reembolso presente", duplaText.includes("4. No reembolso: La inscripción no es reembolsable"));
++check("compacto: cláusula No transferibilidad presente", duplaText.includes("5. No transferibilidad: El dorsal y el chip de cronometraje son personales e intransferibles"));
+ check("compacto: reglamento publicado en vzlabikeandrun.com", duplaText.includes("www.vzlabikeandrun.com"));
+ check("compacto: dorsal en datos del participante", duplaText.includes("Dorsal: #42"));
+-check("compacto: integrantes de dupla identificados", duplaText.includes("INTEGRANTE 1") && duplaText.includes("INTEGRANTE 2"));
+-check("compacto: firmas con fecha", duplaText.includes("Fecha de firma"));
++check("compacto: integrantes de dupla identificados", duplaText.includes("Integrante 1:") && duplaText.includes("Integrante 2:"));
++check("compacto: firmas con fecha", /Firma: _+ *Fecha: _+ \/ _+ \/ _+/.test(duplaText));
+ 
+ // ── 3. Reglamento: compatibilidad + membrete ──
+ const reglamentoText = generateReglamentoDocument(EVENT, "es");
+@@ -152,7 +155,9 @@ check("reglamento EN: 12 artículos (screen)", (generateReglamentoDocument(EVENT
+ const regCiclismo = generateReglamentoDocument({ ...EVENT, sportType: "cycling" }, "es");
+ check("reglamento CICLISMO: base normativa UCI/FVC", regCiclismo.includes("Unión Ciclista Internacional (UCI)"));
+ check("reglamento CICLISMO: garantía del chip retornable", regCiclismo.includes("RETORNABLE") && regCiclismo.includes("CÉDULA DE IDENTIDAD"));
+-check("reglamento CICLISMO: 12 artículos", (regCiclismo.match(/ARTÍCULO \d+ —/g) || []).length === 12);
++check("reglamento CICLISMO: 13 artículos (12 base + Artículo 13 de seguridad ciclística)", (regCiclismo.match(/ARTÍCULO \d+ —/g) || []).length === 13);
++check("reglamento CICLISMO: Artículo 13 casco/equipo/conducta", regCiclismo.includes("ARTÍCULO 13 — SEGURIDAD, EQUIPO OBLIGATORIO Y CONDUCTA EN RUTA (CICLISMO/DMTB)") && regCiclismo.includes("CASCO OBLIGATORIO"));
++check("reglamento RUNNING: SIN Artículo 13 (12 artículos verbatim)", !generateReglamentoDocument(EVENT, "es").includes("ARTÍCULO 13"));
+ 
+ // ── 4. resolveImageSource: data URI + formatos raros → null (no rompe) ──
+ const png1px =
+diff --git a/src/components/LiabilityWaiver.tsx b/src/components/LiabilityWaiver.tsx
+index 0e1c361..2b346aa 100755
+--- a/src/components/LiabilityWaiver.tsx
++++ b/src/components/LiabilityWaiver.tsx
+@@ -8,11 +8,18 @@ interface LiabilityWaiverProps {
+   eventTitle: string;
+   eventDate: string;
+   organizer: string;
++  /** Disciplina del evento ("RUNNING" | "CICLISMO") — adapta el texto legal */
++  disciplina?: string | null;
+   onAccept: (accepted: boolean) => void;
+   accepted: boolean;
+ }
+ 
+-function generateWaiverText(eventTitle: string, eventDate: string, organizer: string): string {
++function generateWaiverText(
++  eventTitle: string,
++  eventDate: string,
++  organizer: string,
++  disciplina?: string | null
++): string {
+   const formattedDate = eventDate
+     ? formatEventDate(eventDate, {
+         day: "numeric",
+@@ -24,41 +31,57 @@ function generateWaiverText(eventTitle: string, eventDate: string, organizer: st
+   const title = eventTitle.toUpperCase() || "EVENTO DEPORTIVO";
+   const org = organizer.toUpperCase() || "VZLABIKE AND RUN®";
+ 
++  // RUNNING conserva el texto histórico VERBATIM («la Carrera»); CICLISMO
++  // recibe la adaptación ciclística: cláusula de casco/bicicleta, riesgos
++  // propios del ciclismo/MTB y vocabulario «la Competencia» — coherente con
++  // src/lib/waiver.ts (fuente canónica del documento PDF/pantalla).
++  const esCiclismo = String(disciplina || "").toUpperCase() === "CICLISMO";
++  const prueba = esCiclismo ? "Competencia" : "Carrera";
++
++  const clausulaCasco = esCiclismo
++    ? `\n\n6. CASCO, BICICLETA Y RODADA: Declaro que participaré con CASCO CERTIFICADO correctamente abrochado durante toda la ${prueba}, con una bicicleta en buen estado mecánico y adecuada a la modalidad inscrita, y que respetaré durante todo el recorrido las normas de circulación, la señalización y las instrucciones de la Organización.`
++    : "";
++  const clausulaRiesgos = esCiclismo
++    ? `7. Conozco, asumo y acepto todos los riesgos asociados con mi participación en la ${prueba} incluyendo, pero no limitados a caídas y accidentes, colisiones con otros ciclistas, vehículos u obstáculos, fallas mecánicas de la bicicleta, condiciones del terreno o de la vía, enfermedades e incluso lesiones o fallecimiento, generadas entre otras razones, por mis antecedentes médicos o clínicos, y en general todo el riesgo que declaro conocido y valorado por mí, en razón a que la actividad durante el desarrollo de la ${prueba} se encontrará bajo mi control y ejecución exclusiva como participante. Como consecuencia de lo anterior, en mi nombre y en el de cualquier persona que actúe en mi representación, libero a los Organizadores de la ${prueba}, patrocinadores y/o representantes y sucesores, de todo reclamo o responsabilidad de cualquier tipo que surja como consecuencia de mi participación en este evento. Así mismo exonero de responsabilidad a los Organizadores, patrocinadores y/o sus representantes.`
++    : `6. Conozco, asumo y acepto todos los riesgos asociados con mi participación en la Carrera incluyendo, pero no limitados a caídas y accidentes, enfermedades e incluso lesiones o fallecimiento, generadas entre otras razones, por mis antecedentes médicos o clínicos, y en general todo el riesgo que declaro conocido y valorado por mí, en razón a que la actividad durante el desarrollo de la Carrera se encontrará bajo mi control y ejecución exclusiva como participante. Como consecuencia de lo anterior, en mi nombre y en el de cualquier persona que actúe en mi representación, libero a los Organizadores de la Carrera, patrocinadores y/o representantes y sucesores, de todo reclamo o responsabilidad de cualquier tipo que surja como consecuencia de mi participación en este evento. Así mismo exonero de responsabilidad a los Organizadores, patrocinadores y/o sus representantes.`;
++  const numReglamento = esCiclismo ? "8" : "7";
++
+   return `DECLARACIÓN DE LIBERACIÓN DE RESPONSABILIDAD
+ 
+ Declaro de manera libre, espontánea y voluntaria que:
+ 
+ 1. He decidido participar en la "${title} EL ${formattedDate}", organizada por ${org} (en adelante, "los Organizadores").
+ 
+-2. La inscripción a la Carrera únicamente me da el derecho de participar en la misma.
++2. La inscripción a la ${prueba} únicamente me da el derecho de participar en la misma.
+ 
+-3. Estoy en perfectas condiciones físicas, mentales, de salud y que no padezco ninguna enfermedad, lesión y/o incapacidad y/o condición que me inhabilite para participar en la Carrera ni que haga aconsejable no participar en la misma.
++3. Estoy en perfectas condiciones físicas, mentales, de salud y que no padezco ninguna enfermedad, lesión y/o incapacidad y/o condición que me inhabilite para participar en la ${prueba} ni que haga aconsejable no participar en la misma.
+ 
+-4. Estoy adecuadamente informado(a) de que debo estar entrenado(a) para participar en la misma y realizar un esfuerzo físico.
++4. Estoy adecuadamente informado(a) de que debo estar entrenado(a)${esCiclismo ? " y contar con la destreza técnica necesaria sobre la bicicleta" : ""} para participar en la misma y realizar un esfuerzo físico.
+ 
+-5. Estoy enterado de las recomendaciones deportivas y médicas que debo adoptar para participar apropiadamente en la Carrera, teniendo en cuenta mi condición física y circunstancias personales.
++5. Estoy enterado de las recomendaciones deportivas y médicas que debo adoptar para participar apropiadamente en la ${prueba}, teniendo en cuenta mi condición física y circunstancias personales.${clausulaCasco}
+ 
+-6. Conozco, asumo y acepto todos los riesgos asociados con mi participación en la Carrera incluyendo, pero no limitados a caídas y accidentes, enfermedades e incluso lesiones o fallecimiento, generadas entre otras razones, por mis antecedentes médicos o clínicos, y en general todo el riesgo que declaro conocido y valorado por mí, en razón a que la actividad durante el desarrollo de la Carrera se encontrará bajo mi control y ejecución exclusiva como participante. Como consecuencia de lo anterior, en mi nombre y en el de cualquier persona que actúe en mi representación, libero a los Organizadores de la Carrera, patrocinadores y/o representantes y sucesores, de todo reclamo o responsabilidad de cualquier tipo que surja como consecuencia de mi participación en este evento. Así mismo exonero de responsabilidad a los Organizadores, patrocinadores y/o sus representantes.
++${clausulaRiesgos}
+ 
+-7. Igualmente declaro que conozco y he leído el presente reglamento de la Carrera, el cual también está publicado en cualquiera de los lugares de inscripción (virtual) en el siguiente sitio web: www.vzlabikeandrun.com y declaro que entiendo que sin excepción alguna está prohibido por parte de los inscritos a la carrera, la realización de actividades publicitarias, promocionales y de marcas diferentes a las organizadas por los patrocinadores oficiales del evento y autorizadas por la Organización de la Carrera.
++${numReglamento}. Igualmente declaro que conozco y he leído el presente reglamento de la ${prueba}, el cual también está publicado en cualquiera de los lugares de inscripción (virtual) en el siguiente sitio web: www.vzlabikeandrun.com y declaro que entiendo que sin excepción alguna está prohibido por parte de los inscritos a la ${esCiclismo ? "Competencia" : "carrera"}, la realización de actividades publicitarias, promocionales y de marcas diferentes a las organizadas por los patrocinadores oficiales del evento y autorizadas por la Organización de la ${prueba}.
+ 
+-"${title} EL ${formattedDate}", organizada por ${org} (en adelante, "la Carrera") es un evento privado y por tal razón se reserva el derecho de admisión y permanencia de las personas que no cumplan con esta condición.
++"${title} EL ${formattedDate}", organizada por ${org} (en adelante, "la ${prueba}") es un evento privado y por tal razón se reserva el derecho de admisión y permanencia de las personas que no cumplan con esta condición.
+ 
+-Autorizo a los Organizadores y patrocinadores de "${title} EL ${formattedDate}", organizada por ${org} (en adelante, "la Carrera") para usar fotografías, películas, videos, grabaciones y cualquier otro medio por el cual se haya registrado la Carrera en los que se encuentre mi imagen, para cualquier uso legítimo de los mismos que esté relacionado con la Carrera (incluyendo usos publicitarios, sin compensación u obligación económica alguna), sin que haya lugar a ningún pago por este concepto.`;
++Autorizo a los Organizadores y patrocinadores de "${title} EL ${formattedDate}", organizada por ${org} (en adelante, "la ${prueba}") para usar fotografías, películas, videos, grabaciones y cualquier otro medio por el cual se haya registrado la ${prueba} en los que se encuentre mi imagen, para cualquier uso legítimo de los mismos que esté relacionado con la ${prueba} (incluyendo usos publicitarios, sin compensación u obligación económica alguna), sin que haya lugar a ningún pago por este concepto.`;
+ }
+ 
+ export function LiabilityWaiver({
+   eventTitle,
+   eventDate,
+   organizer,
++  disciplina,
+   onAccept,
+   accepted,
+ }: LiabilityWaiverProps) {
+   const [expanded, setExpanded] = useState(false);
+ 
+   const waiverText = useMemo(
+-    () => generateWaiverText(eventTitle, eventDate, organizer),
+-    [eventTitle, eventDate, organizer]
++    () => generateWaiverText(eventTitle, eventDate, organizer, disciplina),
++    [eventTitle, eventDate, organizer, disciplina]
+   );
+ 
+   return (
+diff --git a/src/components/registration/RegistrationWizard.tsx b/src/components/registration/RegistrationWizard.tsx
+index 17ec5a9..b418bfe 100755
+--- a/src/components/registration/RegistrationWizard.tsx
++++ b/src/components/registration/RegistrationWizard.tsx
+@@ -5215,9 +5215,9 @@ function renderStep3({
+               </span>
+             </Label>
+             <p className="mt-1.5 text-xs sm:text-sm text-gray-600 leading-relaxed dark:text-gray-300">
+-              Declaro que participo voluntariamente, asumo los riesgos asociados
+-              al evento y eximo a los organizadores de toda responsabilidad
+-              derivada de mi participación.
++              {String(event.sportType || "").toLowerCase() === "cycling"
++                ? "Declaro que participo voluntariamente, asumo los riesgos asociados al evento —incluidos los riesgos propios del ciclismo/MTB: caídas, colisiones y fallas mecánicas— y eximo a los organizadores de toda responsabilidad derivada de mi participación. Participaré con casco certificado y una bicicleta en buen estado."
++                : "Declaro que participo voluntariamente, asumo los riesgos asociados al evento y eximo a los organizadores de toda responsabilidad derivada de mi participación."}
+             </p>
+           </div>
+         </div>
+@@ -5283,8 +5283,10 @@ function renderStep3({
+               </span>
+             </Label>
+             <p className="mt-1.5 text-xs sm:text-sm text-gray-600 leading-relaxed dark:text-gray-300">
+-              Declara que leíste el reglamento oficial de {event.title} — sus 12
+-              artículos, la ficha técnica del evento y la cláusula de franelas
++              Declara que leíste el reglamento oficial de {event.title} —{" "}
++              {String(event.sportType || "").toLowerCase() === "cycling"
++                ? "sus 13 artículos (incluido el Artículo 13 de casco, equipo obligatorio y conducta en ruta de ciclismo/MTB), la ficha técnica del evento y la cláusula de franelas/maillots"
++                : "sus 12 artículos, la ficha técnica del evento y la cláusula de franelas"}{" "}
+               (la talla es referencial y no admite cambios en la entrega de
+               kits).{" "}
+               <a
+diff --git a/src/lib/reglamento.ts b/src/lib/reglamento.ts
+index 0d8b888..b1580e7 100755
+--- a/src/lib/reglamento.ts
++++ b/src/lib/reglamento.ts
+@@ -4,13 +4,14 @@
+  *
+  * Cada evento genera SIEMPRE su reglamento automáticamente según
+  * su `sportType` (running → RUNNING/ATLETISMO, cycling → CICLISMO/
+- * DMTB), organizado ARTÍCULO POR ARTÍCULO (Artículo 1 al Artículo 12)
+- * con las cláusulas oficiales de Venezuela Bike and Run — íntegras,
++ * DMTB), organizado ARTÍCULO POR ARTÍCULO (Artículo 1 al Artículo 12,
++ * más el Artículo 13 exclusivo de ciclismo/MTB) con las cláusulas
++ * oficiales de Venezuela Bike and Run — íntegras,
+  * sin recortes ni resúmenes. El texto libre del organizador
+  * (event.rules) se AÑADE al final como cláusulas complementarias
+  * — jamás reemplaza la base normativa.
+  *
+- * Estructura (12 artículos):
++ * Estructura (RUNNING: 12 artículos · CICLISMO: 13 — añade el 13):
+  *  1  Objeto y aceptación del reglamento
+  *  2  Base normativa (World Athletics/FVA o UCI/FVC)
+  *  3  Ficha técnica oficial del evento (distancias, categorías,
+@@ -21,11 +22,14 @@
+  *  7  Cronometraje, chip y su colocación correcta
+  *  8  Prohibido transferir el chip para marcar tiempo
+  *  9  Cero tolerancia, informe a la federación y carácter definitivo
+- *  10 Reingreso por meta para buscar a otro corredor
++ *  10 Reingreso por meta para buscar a otro corredor/ciclista
+  *  11 Doble retiro de medalla, refrigerio o insumos
+  *  12 Premiaciones, resultados, Monitor Live/pantalla LED (preliminares,
+  *     reclamos por escrito 20 min · atleta afectado · depósito $50) y
+  *     facultades de la Organización
++ *  13 SOLO CICLISMO/MTB: Seguridad, equipo obligatorio y conducta en ruta
++ *     (casco certificado obligatorio, bicicleta en buen estado, equipo,
++ *     conducta en rodada y sanciones) — running NO recibe este artículo
+  *
+  * Base normativa:
+  * - Running: World Athletics, Federación Venezolana de Atletismo
+@@ -54,8 +58,11 @@ export interface ReglamentoSection {
+   paragraphs: string[];
+ }
+ 
+-/** Número total de artículos del Reglamento General de Competencia */
++/** Número total de artículos del Reglamento General de Competencia
++ *  (base RUNNING; CICLISMO añade además el Artículo 13 de seguridad) */
+ export const REGLAMENTO_TOTAL_ARTICULOS = 12;
++/** Total de artículos para eventos de ciclismo/MTB (12 + Artículo 13) */
++export const REGLAMENTO_TOTAL_ARTICULOS_CICLISMO = 13;
+ 
+ /** Disciplina del evento a partir de su sportType */
+ export function disciplinaOf(sportType: string | null | undefined): Disciplina {
+@@ -70,8 +77,9 @@ function articulo(n: number, titulo: string, en: boolean): string {
+ }
+ 
+ /** Secciones del Reglamento General de Competencia según la disciplina
+- *  (12 artículos completos, ES por defecto, EN opcional). Cada cláusula
+- *  oficial histórica se conserva VERBATIM dentro de su artículo. */
++ *  (RUNNING: 12 artículos — cada cláusula oficial histórica se conserva
++ *  VERBATIM; CICLISMO: los mismos 12 con vocabulario adaptado + Artículo
++ *  13 de seguridad ciclística. ES por defecto, EN opcional). */
+ export function reglamentoSections(
+   disciplina: Disciplina,
+   lang: ReglamentoLang = "es"
+@@ -171,6 +179,93 @@ export function reglamentoSections(
+     ? `The size of the event shirt (or of the jersey/maillot, when the event includes one) selected in the registration form is REFERENCE ONLY: it does NOT guarantee size availability and does NOT admit exchanges under any circumstance during kit pickup. Garment production is estimated on the basis of the event's history and projected demand; late pickups are subject to the remaining inventory at the distribution table.`
+     : `La selección de talla de la franela (o del maillot/jersey, cuando el evento lo incluya) realizada en el formulario de inscripción es REFERENCIAL: NO garantiza la disponibilidad de la talla y NO admite cambios bajo ninguna circunstancia durante la entrega de kits. La producción de prendas se estima con base en los históricos del evento y la demanda proyectada; los retiros tardíos quedan sujetos al inventario restante en mesa.`;
+ 
++  // ── Cláusulas POR DISCIPLINA de los artículos compartidos ──
++  // RUNNING conserva VERBATIM cada redacción histórica; CICLISMO adapta el
++  // vocabulario de la disciplina (corredor → ciclista, dorsal → número de
++  // manubrio) sin alterar el alcance normativo de la cláusula.
++
++  // Artículo 6 — NO TRANSFERIBILIDAD Y CONTROL DE SUPLANTACIÓN
++  const transferibilidadClause = en
++    ? esCiclismo
++      ? `The handlebar number (bib) and the chip are PERSONAL AND NON-TRANSFERABLE. Transferring the number or already-picked-up material WITHOUT notifying and WITHOUT prior authorization from the Organization alters the standings and the awards, and may constitute fraud or identity impersonation. The registered participant is responsible for the accuracy of their data; competing with another cyclist's registration equals impersonation.`
++      : `The race number (bib) and the chip are PERSONAL AND NON-TRANSFERABLE. Transferring the number or already-picked-up material WITHOUT notifying and WITHOUT prior authorization from the Organization alters the standings and the awards, and may constitute fraud or identity impersonation. The registered participant is responsible for the accuracy of their data; participating with someone else's registration equals impersonation.`
++    : esCiclismo
++      ? `El número de manubrio (dorsal) y el chip son PERSONALES E INTRANSFERIBLES. Ceder el número o el material ya retirado SIN notificar y SIN contar con autorización previa de la Organización altera las clasificaciones y las premiaciones, y puede constituir fraude o suplantación de identidad. El participante inscrito responde por la exactitud de sus datos; competir con la inscripción de otro ciclista equivale a suplantación.`
++      : `El número de corredor (dorsal) y el chip son PERSONALES E INTRANSFERIBLES. Ceder el número o el material ya retirado SIN notificar y SIN contar con autorización previa de la Organización altera las clasificaciones y las premiaciones, y puede constituir fraude o suplantación de identidad. El participante inscrito responde por la exactitud de sus datos; participar con la inscripción de otra persona equivale a suplantación.`;
++
++  // Artículo 8 — PROHIBIDO TRANSFERIR EL CHIP PARA MARCAR TIEMPO
++  const transferChipClause = en
++    ? esCiclismo
++      ? `It is PROHIBITED to hand the chip to another cyclist to record or complete race time. The entire event is backed by photographic and audiovisual registration (finish-line photos, timed video, checkpoints) capable of detecting such practices. The sanction is immediate DISQUALIFICATION and, where the conduct constitutes criminal offenses —such as fraud or extortion—, the Organization will initiate the applicable LEGAL ACTIONS.`
++      : `It is PROHIBITED to hand the chip to another runner to record or complete race time. The entire event is backed by photographic and audiovisual registration (finish-line photos, timed video, checkpoints) capable of detecting such practices. The sanction is immediate DISQUALIFICATION and, where the conduct constitutes criminal offenses —such as fraud or extortion—, the Organization will initiate the applicable LEGAL ACTIONS.`
++    : esCiclismo
++      ? `Está PROHIBIDO ceder el chip a otro ciclista para marcar o completar tiempo de la prueba. Todo el evento cuenta con respaldo de registro fotográfico y audiovisual (fotos de meta, video cronometrado, checkpoints) que permite detectar estas prácticas. La sanción es la DESCALIFICACIÓN inmediata y, cuando la conducta configure ilícitos penales —como estafa o extorsión—, la Organización iniciará las ACCIONES LEGALES aplicables.`
++      : `Está PROHIBIDO ceder el chip a otro corredor para marcar o completar tiempo de la prueba. Todo el evento cuenta con respaldo de registro fotográfico y audiovisual (fotos de meta, video cronometrado, checkpoints) que permite detectar estas prácticas. La sanción es la DESCALIFICACIÓN inmediata y, cuando la conducta configure ilícitos penales —como estafa o extorsión—, la Organización iniciará las ACCIONES LEGALES aplicables.`;
++
++  // Artículo 10 — REINGRESO POR META (corredor/ciclista según disciplina)
++  const reingresoSection: ReglamentoSection = en
++    ? {
++        heading: articulo(
++          10,
++          esCiclismo
++            ? "RE-ENTERING THE FINISH LINE TO LOOK FOR ANOTHER CYCLIST"
++            : "RE-ENTERING THE FINISH LINE TO LOOK FOR ANOTHER RUNNER",
++          en
++        ),
++        paragraphs: [
++          esCiclismo
++            ? `A cyclist who CROSSES THE FINISH LINE and re-enters through the same finish to look for, accompany or escort another cyclist will be AUTOMATICALLY DISQUALIFIED, even if they are within award positions. The finish line is a closing line: once you cross, you cross.`
++            : `A runner who CROSSES THE FINISH LINE and re-enters through the same finish to look for, accompany or escort another runner will be AUTOMATICALLY DISQUALIFIED, even if they are within award positions. The finish line is a closing line: once you cross, you cross.`,
++        ],
++      }
++    : {
++        heading: articulo(
++          10,
++          esCiclismo
++            ? "REINGRESO POR META PARA BUSCAR A OTRO CICLISTA"
++            : "REINGRESO POR META PARA BUSCAR A OTRO CORREDOR",
++          en
++        ),
++        paragraphs: [
++          esCiclismo
++            ? `El ciclista que INGRESE A META y vuelva a entrar por la misma meta para buscar, acompañar o escoltar a otro ciclista será DESCALIFICADO AUTOMÁTICAMENTE, incluso si se encuentra dentro de los puestos de premiación. La meta es línea de cierre: quien cruzó, cruzó.`
++            : `El corredor que INGRESE A META y vuelva a entrar por la misma meta para buscar, acompañar o escoltar a otro corredor será DESCALIFICADO AUTOMÁTICAMENTE, incluso si se encuentra dentro de los puestos de premiación. La meta es línea de cierre: quien cruzó, cruzó.`,
++        ],
++      };
++
++  // ── ARTÍCULO 13 — EXCLUSIVO DE CICLISMO/DMTB: la adaptación ciclística
++  // del reglamento (seguridad, equipo obligatorio y conducta en ruta).
++  // RUNNING NO recibe este artículo: conserva exactamente sus 12 artículos.
++  const seguridadCiclismoSection: ReglamentoSection = en
++    ? {
++        heading: articulo(
++          13,
++          "MANDATORY SAFETY, EQUIPMENT AND RIDING CONDUCT (CYCLING/DMTB)",
++          en
++        ),
++        paragraphs: [
++          `MANDATORY HELMET: every participant in cycling/DMTB events must wear a certified, properly fastened helmet for the ENTIRE event, from the start line to the finish line. Riding without a helmet —or with it unfastened— prevents the participant from starting and causes immediate DISQUALIFICATION if detected on course.`,
++          `BICYCLE IN GOOD CONDITION: the participant is solely responsible for riding a bicycle suited to the registered modality (MTB, road, gravel) and in safe mechanical condition (brakes, tires, steering, drivetrain), checked before the start. The Organization may remove from the start line any bicycle it deems unsafe.`,
++          `MANDATORY EQUIPMENT: MTB handlebars must have bar-end plugs at their ends; the handlebar number must be fully visible and the chip placed exactly as required by Article 7. Wearing headphones/earphones or holding a mobile phone while riding is PROHIBITED throughout the event.`,
++          `RIDING CONDUCT: ride in a straight line without zigzagging or blocking; overtake safely and only where conditions allow; yield the course immediately when signaled; NEVER hold onto vehicles or receive pushes from them; obey signage, volunteers, commissaires and traffic authorities; take extra care on descents and technical sections; on open-road segments, obey traffic laws. Outside technical or physical assistance away from the official support points is prohibited, except in emergencies.`,
++          `SANCTIONS: violating any rule of this Article is cause for removal from the course or immediate DISQUALIFICATION, without prejudice to the formal report and referral to the Venezuelan Cycling Federation described in Article 9. The participant is solely responsible for damage or injury caused by reckless riding.`,
++        ],
++      }
++    : {
++        heading: articulo(
++          13,
++          "SEGURIDAD, EQUIPO OBLIGATORIO Y CONDUCTA EN RUTA (CICLISMO/DMTB)",
++          en
++        ),
++        paragraphs: [
++          `CASCO OBLIGATORIO: todo participante de eventos de ciclismo/DMTB debe usar casco certificado y correctamente abrochado durante TODA la competencia, desde la línea de salida hasta la meta. Rodar sin casco —o con él suelto— impide la participación en la largada y acarrea la DESCALIFICACIÓN inmediata si se detecta en el recorrido.`,
++          `BICICLETA EN BUEN ESTADO: el participante es el único responsable de competir con una bicicleta adecuada a la modalidad inscrita (MTB, ruta, gravel) y en buen estado mecánico y de seguridad (frenos, llantas, dirección, transmisión), revisada antes de la largada. La Organización puede retirar de la línea de salida cualquier bicicleta que considere insegura.`,
++          `EQUIPO OBLIGATORIO: en MTB el manubrio debe contar con tapones (bar-ends) en sus extremos; el número de manubrio debe quedar totalmente visible y el chip colocado exactamente como lo exige el Artículo 7. Está PROHIBIDO usar audífonos o auriculares y llevar el teléfono en la mano durante toda la rodada.`,
++          `CONDUCTA EN RUTA: circular en línea, sin zigzag ni bloqueo; adelantar con seguridad y solo donde las condiciones lo permitan; ceder inmediatamente el paso cuando sea indicado; NUNCA agarrarse de vehículos ni recibir empuje de ellos; respetar la señalización, a los voluntarios, comisarios y autoridades de tránsito; extremar la precaución en descensos y zonas técnicas; en los tramos abiertos al tránsito, respetar las normas de circulación. Está prohibida la asistencia técnica o física externa fuera de los puntos oficiales de apoyo, salvo en emergencias.`,
++          `SANCIONES: la violación de cualquier norma de este Artículo es causa de retiro del recorrido o DESCALIFICACIÓN inmediata, sin perjuicio del informe formal y el envío a la Federación Venezolana de Ciclismo descritos en el Artículo 9. El participante responde exclusivamente por los daños o lesiones que cause una rodada temeraria.`,
++        ],
++      };
++
+   return [
+     {
+       heading: articulo(1, "OBJETO Y ACEPTACIÓN DEL REGLAMENTO", en),
+@@ -211,11 +306,7 @@ export function reglamentoSections(
+     },
+     {
+       heading: articulo(6, "NO TRANSFERIBILIDAD Y CONTROL DE SUPLANTACIÓN", en),
+-      paragraphs: [
+-        en
+-          ? `The race number (bib) and the chip are PERSONAL AND NON-TRANSFERABLE. Transferring the number or already-picked-up material WITHOUT notifying and WITHOUT prior authorization from the Organization alters the standings and the awards, and may constitute fraud or identity impersonation. The registered participant is responsible for the accuracy of their data; participating with someone else's registration equals impersonation.`
+-          : `El número de corredor (dorsal) y el chip son PERSONALES E INTRANSFERIBLES. Ceder el número o el material ya retirado SIN notificar y SIN contar con autorización previa de la Organización altera las clasificaciones y las premiaciones, y puede constituir fraude o suplantación de identidad. El participante inscrito responde por la exactitud de sus datos; participar con la inscripción de otra persona equivale a suplantación.`,
+-      ],
++      paragraphs: [transferibilidadClause],
+     },
+     {
+       heading: articulo(
+@@ -238,11 +329,7 @@ export function reglamentoSections(
+           : "PROHIBIDO TRANSFERIR EL CHIP PARA MARCAR TIEMPO",
+         en
+       ),
+-      paragraphs: [
+-        en
+-          ? `It is PROHIBITED to hand the chip to another runner to record or complete race time. The entire event is backed by photographic and audiovisual registration (finish-line photos, timed video, checkpoints) capable of detecting such practices. The sanction is immediate DISQUALIFICATION and, where the conduct constitutes criminal offenses —such as fraud or extortion—, the Organization will initiate the applicable LEGAL ACTIONS.`
+-          : `Está PROHIBIDO ceder el chip a otro corredor para marcar o completar tiempo de la prueba. Todo el evento cuenta con respaldo de registro fotográfico y audiovisual (fotos de meta, video cronometrado, checkpoints) que permite detectar estas prácticas. La sanción es la DESCALIFICACIÓN inmediata y, cuando la conducta configure ilícitos penales —como estafa o extorsión—, la Organización iniciará las ACCIONES LEGALES aplicables.`,
+-      ],
++      paragraphs: [transferChipClause],
+     },
+     {
+       heading: articulo(
+@@ -260,18 +347,8 @@ export function reglamentoSections(
+       ],
+     },
+     {
+-      heading: articulo(
+-        10,
+-        en
+-          ? "RE-ENTERING THE FINISH LINE TO LOOK FOR ANOTHER RUNNER"
+-          : "REINGRESO POR META PARA BUSCAR A OTRO CORREDOR",
+-        en
+-      ),
+-      paragraphs: [
+-        en
+-          ? `A runner who CROSSES THE FINISH LINE and re-enters through the same finish to look for, accompany or escort another runner will be AUTOMATICALLY DISQUALIFIED, even if they are within award positions. The finish line is a closing line: once you cross, you cross.`
+-          : `El corredor que INGRESE A META y vuelva a entrar por la misma meta para buscar, acompañar o escoltar a otro corredor será DESCALIFICADO AUTOMÁTICAMENTE, incluso si se encuentra dentro de los puestos de premiación. La meta es línea de cierre: quien cruzó, cruzó.`,
+-      ],
++      heading: reingresoSection.heading,
++      paragraphs: reingresoSection.paragraphs,
+     },
+     {
+       heading: articulo(
+@@ -307,6 +384,9 @@ export function reglamentoSections(
+           : `Los tiempos oficiales son los registrados por el sistema electrónico de cronometraje; vencido el plazo de reclamos del Monitor Live, los resultados se consideran definitivos para efectos de premiación. La Organización conserva la facultad de modificar el recorrido, los horarios o cualquier aspecto operativo del evento por razones de seguridad o fuerza mayor, informándolo por sus canales oficiales; dichas modificaciones no generan reembolso (Artículo 5 — NO REEMBOLSO). Los casos no previstos en este reglamento serán resueltos de manera DEFINITIVA por la Organización.`,
+       ],
+     },
++    // ARTÍCULO 13 — SOLO CICLISMO/DMTB (seguridad, casco, equipo y conducta
++    // en ruta). RUNNING termina aquí: conserva exactamente sus 12 artículos.
++    ...(esCiclismo ? [seguridadCiclismoSection] : []),
+   ];
+ }
+ 
+diff --git a/src/lib/waiver.ts b/src/lib/waiver.ts
+index 5ad513f..a2c717a 100755
+--- a/src/lib/waiver.ts
++++ b/src/lib/waiver.ts
+@@ -123,6 +123,13 @@ export function generateWaiverDocument(params: {
+   const org = (event.organizer || "VZLABIKE AND RUN®").toUpperCase();
+   const lugar = event.location ? `\nLugar: ${event.location}` : "";
+ 
++  // Disciplina del evento: RUNNING conserva el texto histórico VERBATIM
++  // («la Carrera»); CICLISMO recibe la adaptación ciclística (cláusula de
++  // casco/bicicleta/rodada, riesgos propios del ciclismo/MTB, vocabulario
++  // «la Competencia» y devolución del chip + penalización de $50 USD del
++  // PVC — coherentes con el Artículo 7 y el Artículo 13 del reglamento).
++  const esCiclismo = String(event.disciplina || "").toUpperCase() === "CICLISMO";
++
+   const header = `DECLARACIÓN DE LIBERACIÓN DE RESPONSABILIDAD
+ Evento: ${title}
+ Fecha: ${date}${lugar}
+@@ -153,31 +160,50 @@ Organizador: ${org}`;
+       }`
+     : `\n\nFIRMA DEL PARTICIPANTE\nNombre: ____________________   Cédula: ____________   Firma: ____________________   Fecha: ____/____/______`;
+ 
++  // Cláusulas del cuerpo por disciplina (misma estructura legal; RUNNING
++  // es la redacción histórica sin cambios).
++  const clausulas = esCiclismo
++    ? [
++        `1. He decidido participar en la "${title} EL ${date}", organizada por ${org} (en adelante, "los Organizadores").`,
++        `2. La inscripción a la Competencia únicamente me da el derecho de participar en la misma.`,
++        `3. Estoy en perfectas condiciones físicas, mentales, de salud y que no padezco ninguna enfermedad, lesión y/o incapacidad y/o condición que me inhabilite para participar en la Competencia ni que haga aconsejable no participar en la misma.`,
++        `4. Estoy adecuadamente informado(a) de que debo estar entrenado(a) y contar con la destreza técnica necesaria sobre la bicicleta para participar en la misma y realizar el esfuerzo físico que exige la rodada.`,
++        `5. Estoy enterado de las recomendaciones deportivas y médicas que debo adoptar para participar apropiadamente en la Competencia, teniendo en cuenta mi condición física y circunstancias personales.`,
++        `6. CASCO, BICICLETA Y RODADA: Declaro que participaré con CASCO CERTIFICADO correctamente abrochado durante toda la Competencia, con una bicicleta en buen estado mecánico y adecuada a la modalidad inscrita, y que respetaré durante todo el recorrido las normas de circulación, la señalización y las instrucciones de la Organización.`,
++        `7. Conozco, asumo y acepto todos los riesgos asociados con mi participación en la Competencia incluyendo, pero no limitados a caídas y accidentes, colisiones con otros ciclistas, vehículos u obstáculos, fallas mecánicas de la bicicleta, condiciones del terreno o de la vía, enfermedades e incluso lesiones o fallecimiento, generadas entre otras razones, por mis antecedentes médicos o clínicos, y en general todo el riesgo que declaro conocido y valorado por mí, en razón a que la actividad durante el desarrollo de la Competencia se encontrará bajo mi control y ejecución exclusiva como participante. Como consecuencia de lo anterior, en mi nombre y en el de cualquier persona que actúe en mi representación, libero a los Organizadores de la Competencia, patrocinadores y/o representantes y sucesores, de todo reclamo o responsabilidad de cualquier tipo que surja como consecuencia de mi participación en este evento. Así mismo exonero de responsabilidad a los Organizadores, patrocinadores y/o sus representantes.`,
++        `8. Igualmente declaro que conozco y he leído el presente reglamento de la Competencia, el cual también está publicado en cualquiera de los lugares de inscripción (virtual) en el siguiente sitio web: www.vzlabikeandrun.com y declaro que entiendo que sin excepción alguna está prohibido por parte de los inscritos a la Competencia, la realización de actividades publicitarias, promocionales y de marcas diferentes a las organizadas por los patrocinadores oficiales del evento y autorizadas por la Organización de la Competencia.`,
++        `9. NO REEMBOLSO: la inscripción NO es reembolsable bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor debidamente dispuestas y comunicadas por la Organización (suspensión, cancelación o reprogramación del evento por razones de fuerza mayor). El pago aprobado es definitivo y no admite devolución por cambio de planes, ausencia el día del evento o cualquier otra causa no atribuible a la Organización.`,
++        `10. NO TRANSFERIBILIDAD Y CHIP: el número de manubrio (dorsal), el chip de cronometraje y el PVC entregado con él son PERSONALES E INTRANSFERIBLES. Ceder, vender o traspasar el dorsal o el material ya retirado a otra persona, SIN AVISO PREVIO Y SIN AUTORIZACIÓN EXPRESA de la Organización, altera las clasificaciones y premiaciones, puede constituir fraude o suplantación de identidad, y acarrea la descalificación inmediata y las demás sanciones previstas en el reglamento del evento. El chip de cronometraje es propiedad de Venezuela Bike and Run y DEBE devolverse al finalizar la competencia en la zona de meta; en caso de extravío, daño, corte o modificación del PVC o del chip, el participante deberá pagar el monto de $50.00 USD por concepto de reposición.`,
++      ]
++    : [
++        `1. He decidido participar en la "${title} EL ${date}", organizada por ${org} (en adelante, "los Organizadores").`,
++        `2. La inscripción a la Carrera únicamente me da el derecho de participar en la misma.`,
++        `3. Estoy en perfectas condiciones físicas, mentales, de salud y que no padezco ninguna enfermedad, lesión y/o incapacidad y/o condición que me inhabilite para participar en la Carrera ni que haga aconsejable no participar en la misma.`,
++        `4. Estoy adecuadamente informado(a) de que debo estar entrenado(a) para participar en la misma y realizar un esfuerzo físico.`,
++        `5. Estoy enterado de las recomendaciones deportivas y médicas que debo adoptar para participar apropiadamente en la Carrera, teniendo en cuenta mi condición física y circunstancias personales.`,
++        `6. Conozco, asumo y acepto todos los riesgos asociados con mi participación en la Carrera incluyendo, pero no limitados a caídas y accidentes, enfermedades e incluso lesiones o fallecimiento, generadas entre otras razones, por mis antecedentes médicos o clínicos, y en general todo el riesgo que declaro conocido y valorado por mí, en razón a que la actividad durante el desarrollo de la Carrera se encontrará bajo mi control y ejecución exclusiva como participante. Como consecuencia de lo anterior, en mi nombre y en el de cualquier persona que actúe en mi representación, libero a los Organizadores de la Carrera, patrocinadores y/o representantes y sucesores, de todo reclamo o responsabilidad de cualquier tipo que surja como consecuencia de mi participación en este evento. Así mismo exonero de responsabilidad a los Organizadores, patrocinadores y/o sus representantes.`,
++        `7. Igualmente declaro que conozco y he leído el presente reglamento de la Carrera, el cual también está publicado en cualquiera de los lugares de inscripción (virtual) en el siguiente sitio web: www.vzlabikeandrun.com y declaro que entiendo que sin excepción alguna está prohibido por parte de los inscritos a la carrera, la realización de actividades publicitarias, promocionales y de marcas diferentes a las organizadas por los patrocinadores oficiales del evento y autorizadas por la Organización de la Carrera.`,
++        `8. NO REEMBOLSO: la inscripción NO es reembolsable bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor debidamente dispuestas y comunicadas por la Organización (suspensión, cancelación o reprogramación del evento por razones de fuerza mayor). El pago aprobado es definitivo y no admite devolución por cambio de planes, ausencia el día del evento o cualquier otra causa no atribuible a la Organización.`,
++        `9. NO TRANSFERIBILIDAD: el número de corredor (dorsal) y el chip de cronometraje son PERSONALES E INTRANSFERIBLES. Ceder, vender o traspasar el dorsal o el material ya retirado a otra persona, SIN AVISO PREVIO Y SIN AUTORIZACIÓN EXPRESA de la Organización, altera las clasificaciones y premiaciones, puede constituir fraude o suplantación de identidad, y acarrea la descalificación inmediata y las demás sanciones previstas en el reglamento del evento.`,
++      ];
++
++  const privado = esCiclismo
++    ? `"${title} EL ${date}", organizada por ${org} (en adelante, "la Competencia") es un evento privado y por tal razón se reserva el derecho de admisión y permanencia de las personas que no cumplan con esta condición.`
++    : `"${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") es un evento privado y por tal razón se reserva el derecho de admisión y permanencia de las personas que no cumplan con esta condición.`;
++
++  const imagen = esCiclismo
++    ? `Autorizo a los Organizadores y patrocinadores de "${title} EL ${date}", organizada por ${org} (en adelante, "la Competencia") para usar fotografías, películas, videos, grabaciones y cualquier otro medio por el cual se haya registrado la Competencia en los que se encuentre mi imagen, para cualquier uso legítimo de los mismos que esté relacionado con la Competencia (incluyendo usos publicitarios, sin compensación u obligación económica alguna), sin que haya lugar a ningún pago por este concepto.`
++    : `Autorizo a los Organizadores y patrocinadores de "${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") para usar fotografías, películas, videos, grabaciones y cualquier otro medio por el cual se haya registrado la Carrera en los que se encuentre mi imagen, para cualquier uso legítimo de los mismos que esté relacionado con la Carrera (incluyendo usos publicitarios, sin compensación u obligación económica alguna), sin que haya lugar a ningún pago por este concepto.`;
++
+   return `${header}${identification}
+ 
+ Declaro de manera libre, espontánea y voluntaria que:
+ 
+-1. He decidido participar en la "${title} EL ${date}", organizada por ${org} (en adelante, "los Organizadores").
+-
+-2. La inscripción a la Carrera únicamente me da el derecho de participar en la misma.
+-
+-3. Estoy en perfectas condiciones físicas, mentales, de salud y que no padezco ninguna enfermedad, lesión y/o incapacidad y/o condición que me inhabilite para participar en la Carrera ni que haga aconsejable no participar en la misma.
+-
+-4. Estoy adecuadamente informado(a) de que debo estar entrenado(a) para participar en la misma y realizar un esfuerzo físico.
+-
+-5. Estoy enterado de las recomendaciones deportivas y médicas que debo adoptar para participar apropiadamente en la Carrera, teniendo en cuenta mi condición física y circunstancias personales.
++${clausulas.join("\n\n")}
+ 
+-6. Conozco, asumo y acepto todos los riesgos asociados con mi participación en la Carrera incluyendo, pero no limitados a caídas y accidentes, enfermedades e incluso lesiones o fallecimiento, generadas entre otras razones, por mis antecedentes médicos o clínicos, y en general todo el riesgo que declaro conocido y valorado por mí, en razón a que la actividad durante el desarrollo de la Carrera se encontrará bajo mi control y ejecución exclusiva como participante. Como consecuencia de lo anterior, en mi nombre y en el de cualquier persona que actúe en mi representación, libero a los Organizadores de la Carrera, patrocinadores y/o representantes y sucesores, de todo reclamo o responsabilidad de cualquier tipo que surja como consecuencia de mi participación en este evento. Así mismo exonero de responsabilidad a los Organizadores, patrocinadores y/o sus representantes.
++${privado}
+ 
+-7. Igualmente declaro que conozco y he leído el presente reglamento de la Carrera, el cual también está publicado en cualquiera de los lugares de inscripción (virtual) en el siguiente sitio web: www.vzlabikeandrun.com y declaro que entiendo que sin excepción alguna está prohibido por parte de los inscritos a la carrera, la realización de actividades publicitarias, promocionales y de marcas diferentes a las organizadas por los patrocinadores oficiales del evento y autorizadas por la Organización de la Carrera.
+-
+-8. NO REEMBOLSO: la inscripción NO es reembolsable bajo ninguna circunstancia, SALVO causas naturales o de fuerza mayor debidamente dispuestas y comunicadas por la Organización (suspensión, cancelación o reprogramación del evento por razones de fuerza mayor). El pago aprobado es definitivo y no admite devolución por cambio de planes, ausencia el día del evento o cualquier otra causa no atribuible a la Organización.
+-
+-9. NO TRANSFERIBILIDAD: el número de corredor (dorsal) y el chip de cronometraje son PERSONALES E INTRANSFERIBLES. Ceder, vender o traspasar el dorsal o el material ya retirado a otra persona, SIN AVISO PREVIO Y SIN AUTORIZACIÓN EXPRESA de la Organización, altera las clasificaciones y premiaciones, puede constituir fraude o suplantación de identidad, y acarrea la descalificación inmediata y las demás sanciones previstas en el reglamento del evento.
+-
+-"${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") es un evento privado y por tal razón se reserva el derecho de admisión y permanencia de las personas que no cumplan con esta condición.
+-
+-Autorizo a los Organizadores y patrocinadores de "${title} EL ${date}", organizada por ${org} (en adelante, "la Carrera") para usar fotografías, películas, videos, grabaciones y cualquier otro medio por el cual se haya registrado la Carrera en los que se encuentre mi imagen, para cualquier uso legítimo de los mismos que esté relacionado con la Carrera (incluyendo usos publicitarios, sin compensación u obligación económica alguna), sin que haya lugar a ningún pago por este concepto.${signatureBlock}
++${imagen}${signatureBlock}
+ 
+ Documento generado automáticamente por Venezuela Bike and Run — presentarlo impreso y firmado el día del evento.`;
+ }
+@@ -221,6 +247,13 @@ export function generateWaiverCompactDocument(params: {
+   const eventOrganizer = event.organizer || "Venezuela Bike and Run";
+   const eventLocation = event.location || "____";
+ 
++  // Disciplina: RUNNING conserva VERBATIM las 6 cláusulas históricas;
++  // CICLISMO recibe la adaptación ciclística (7 cláusulas: casco/bicicleta
++  // obligatorios, riesgos propios del ciclismo/MTB y devolución del chip +
++  // $50 USD por daño o modificación del PVC — coherentes con los Artículos
++  // 7 y 13 del Reglamento General de Competencia).
++  const esCiclismo = String(event.disciplina || "").toUpperCase() === "CICLISMO";
++
+   // ── Datos de un integrante (línea de identidad + línea de carrera) ──
+   const dataLinesOf = (a?: WaiverAthlete | null): string => {
+     const nombre = a?.nombre || "____";
+@@ -249,15 +282,26 @@ export function generateWaiverCompactDocument(params: {
+       : `DATOS DEL PARTICIPANTE\n${dataLinesOf(athlete)}`
+     : `DATOS DEL PARTICIPANTE\n${dataLinesOf(null)}`;
+ 
+-  // Cláusulas EXACTAS de la plantilla aprobada (6 puntos, dinámicas)
+-  const clauses = [
+-    `1. Participación y estado de salud: Decido participar en ${eventName} (fecha: ${date}), organizada por ${eventOrganizer} (en adelante, "los Organizadores"). Declaro estar en óptimas condiciones físicas y mentales, debidamente entrenado(a), y sin enfermedades o lesiones que me impidan competir. Mi inscripción únicamente me otorga el derecho de participación.`,
+-    `2. Asunción de riesgos y exoneración: Conozco, asumo y acepto todos los riesgos propios del evento (caídas, accidentes, enfermedades, lesiones o fallecimiento), por encontrarse la actividad bajo mi exclusivo control. En mi nombre y en el de mis representantes o sucesores, libero y exonero a los Organizadores, patrocinadores y sus representantes de todo reclamo o responsabilidad derivada de mi participación.`,
+-    `3. Reglamento y publicidad: Declaro conocer y aceptar el reglamento del evento publicado en www.vzlabikeandrun.com y entiendo que está prohibido realizar actividades publicitarias o promocionales de marcas no autorizadas por la Organización.`,
+-    `4. No reembolso: La inscripción no es reembolsable bajo ninguna circunstancia, salvo causas naturales o de fuerza mayor comunicadas oficialmente por la Organización. El pago aprobado es definitivo.`,
+-    `5. No transferibilidad: El dorsal y el chip de cronometraje son personales e intransferibles. Cederlos, venderlos o traspasarlos sin autorización previa y expresa de la Organización acarrea descalificación inmediata y sanciones reglamentarias.`,
+-    `6. Derecho de admisión e imagen: Este es un evento privado y la Organización se reserva el derecho de admisión y permanencia. Autorizo a los Organizadores y patrocinadores a utilizar fotografías, videos y grabaciones con mi imagen para fines legítimos y promocionales del evento, sin compensación económica.`,
+-  ].join("\n");
++  // Cláusulas EXACTAS de la plantilla aprobada (6 puntos en RUNNING, verbatim;
++  // 7 puntos en CICLISMO con la adaptación ciclística)
++  const clauses = esCiclismo
++    ? [
++        `1. Participación y estado de salud: Decido participar en ${eventName} (fecha: ${date}), organizada por ${eventOrganizer} (en adelante, "los Organizadores"). Declaro estar en óptimas condiciones físicas y mentales, debidamente entrenado(a), con la destreza técnica necesaria sobre la bicicleta, y sin enfermedades o lesiones que me impidan competir. Mi inscripción únicamente me otorga el derecho de participación.`,
++        `2. Casco y bicicleta: Declaro que participaré con CASCO CERTIFICADO correctamente abrochado durante toda la competencia y con una bicicleta en buen estado mecánico, adecuada a la modalidad inscrita. Respetaré las normas de circulación, la señalización y las instrucciones de la Organización durante todo el recorrido.`,
++        `3. Asunción de riesgos y exoneración: Conozco, asumo y acepto todos los riesgos propios del evento y de la práctica del ciclismo/MTB (caídas, colisiones con otros ciclistas, vehículos u obstáculos, fallas mecánicas, condiciones del terreno o de la vía, enfermedades, lesiones o fallecimiento), por encontrarse la actividad bajo mi exclusivo control. En mi nombre y en el de mis representantes o sucesores, libero y exonero a los Organizadores, patrocinadores y sus representantes de todo reclamo o responsabilidad derivada de mi participación.`,
++        `4. Reglamento y publicidad: Declaro conocer y aceptar el reglamento del evento publicado en www.vzlabikeandrun.com y entiendo que está prohibido realizar actividades publicitarias o promocionales de marcas no autorizadas por la Organización.`,
++        `5. No reembolso: La inscripción no es reembolsable bajo ninguna circunstancia, salvo causas naturales o de fuerza mayor comunicadas oficialmente por la Organización. El pago aprobado es definitivo.`,
++        `6. No transferibilidad y chip: El número de manubrio (dorsal), el chip de cronometraje y el PVC entregado con él son personales e intransferibles. Cederlos, venderlos o traspasarlos sin autorización previa y expresa de la Organización acarrea descalificación inmediata y sanciones reglamentarias. El chip es propiedad de Venezuela Bike and Run y DEBE devolverse al finalizar la competencia en la zona de meta; el extravío, daño, corte o modificación del PVC o del chip genera el cargo de reposición de $50.00 USD.`,
++        `7. Derecho de admisión e imagen: Este es un evento privado y la Organización se reserva el derecho de admisión y permanencia. Autorizo a los Organizadores y patrocinadores a utilizar fotografías, videos y grabaciones con mi imagen para fines legítimos y promocionales del evento, sin compensación económica.`,
++      ].join("\n")
++    : [
++        `1. Participación y estado de salud: Decido participar en ${eventName} (fecha: ${date}), organizada por ${eventOrganizer} (en adelante, "los Organizadores"). Declaro estar en óptimas condiciones físicas y mentales, debidamente entrenado(a), y sin enfermedades o lesiones que me impidan competir. Mi inscripción únicamente me otorga el derecho de participación.`,
++        `2. Asunción de riesgos y exoneración: Conozco, asumo y acepto todos los riesgos propios del evento (caídas, accidentes, enfermedades, lesiones o fallecimiento), por encontrarse la actividad bajo mi exclusivo control. En mi nombre y en el de mis representantes o sucesores, libero y exonero a los Organizadores, patrocinadores y sus representantes de todo reclamo o responsabilidad derivada de mi participación.`,
++        `3. Reglamento y publicidad: Declaro conocer y aceptar el reglamento del evento publicado en www.vzlabikeandrun.com y entiendo que está prohibido realizar actividades publicitarias o promocionales de marcas no autorizadas por la Organización.`,
++        `4. No reembolso: La inscripción no es reembolsable bajo ninguna circunstancia, salvo causas naturales o de fuerza mayor comunicadas oficialmente por la Organización. El pago aprobado es definitivo.`,
++        `5. No transferibilidad: El dorsal y el chip de cronometraje son personales e intransferibles. Cederlos, venderlos o traspasarlos sin autorización previa y expresa de la Organización acarrea descalificación inmediata y sanciones reglamentarias.`,
++        `6. Derecho de admisión e imagen: Este es un evento privado y la Organización se reserva el derecho de admisión y permanencia. Autorizo a los Organizadores y patrocinadores a utilizar fotografías, videos y grabaciones con mi imagen para fines legítimos y promocionales del evento, sin compensación económica.`,
++      ].join("\n");
+ 
+   // Bloque de firmas (dupla = 2 líneas de firma)
+   const signatureBlock = athlete
+@@ -268,7 +312,7 @@ export function generateWaiverCompactDocument(params: {
+ 
+   return `DECLARACIÓN DE LIBERACIÓN DE RESPONSABILIDAD
+ 
+-Evento: ${eventName}
++Evento: ${eventName}${esCiclismo ? "\nDisciplina: Ciclismo (MTB/Ruta)" : ""}
+ Fecha: ${date}   |   Lugar: ${eventLocation}
+ Organizador: ${eventOrganizer}
+ 

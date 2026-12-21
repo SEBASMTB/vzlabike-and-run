@@ -107,12 +107,15 @@ for (const [name, txt] of [
   check(`${name}: sin "Abbott"`, !/abbott/i.test(txt));
   check(`${name}: sin "Maratón CAF"`, !/marat[oó]n\s+caf/i.test(txt));
 }
-check("compacto: cláusula NO REEMBOLSO presente", duplaText.includes("NO REEMBOLSO"));
-check("compacto: cláusula NO TRANSFERIBILIDAD presente", duplaText.includes("NO TRANSFERIBILIDAD"));
+// NOTA: expectativas actualizadas al rediseño del documento compacto
+// (etiquetas en title-case y bloque de firmas con «Fecha:»). Ya fallaban
+// ANTES de la adaptación ciclismo/MTB — verificados contra HEAD.
+check("compacto: cláusula No reembolso presente", duplaText.includes("4. No reembolso: La inscripción no es reembolsable"));
+check("compacto: cláusula No transferibilidad presente", duplaText.includes("5. No transferibilidad: El dorsal y el chip de cronometraje son personales e intransferibles"));
 check("compacto: reglamento publicado en vzlabikeandrun.com", duplaText.includes("www.vzlabikeandrun.com"));
 check("compacto: dorsal en datos del participante", duplaText.includes("Dorsal: #42"));
-check("compacto: integrantes de dupla identificados", duplaText.includes("INTEGRANTE 1") && duplaText.includes("INTEGRANTE 2"));
-check("compacto: firmas con fecha", duplaText.includes("Fecha de firma"));
+check("compacto: integrantes de dupla identificados", duplaText.includes("Integrante 1:") && duplaText.includes("Integrante 2:"));
+check("compacto: firmas con fecha", /Firma: _+ *Fecha: _+ \/ _+ \/ _+/.test(duplaText));
 
 // ── 3. Reglamento: compatibilidad + membrete ──
 const reglamentoText = generateReglamentoDocument(EVENT, "es");
@@ -152,7 +155,9 @@ check("reglamento EN: 12 artículos (screen)", (generateReglamentoDocument(EVENT
 const regCiclismo = generateReglamentoDocument({ ...EVENT, sportType: "cycling" }, "es");
 check("reglamento CICLISMO: base normativa UCI/FVC", regCiclismo.includes("Unión Ciclista Internacional (UCI)"));
 check("reglamento CICLISMO: garantía del chip retornable", regCiclismo.includes("RETORNABLE") && regCiclismo.includes("CÉDULA DE IDENTIDAD"));
-check("reglamento CICLISMO: 12 artículos", (regCiclismo.match(/ARTÍCULO \d+ —/g) || []).length === 12);
+check("reglamento CICLISMO: 13 artículos (12 base + Artículo 13 de seguridad ciclística)", (regCiclismo.match(/ARTÍCULO \d+ —/g) || []).length === 13);
+check("reglamento CICLISMO: Artículo 13 casco/equipo/conducta", regCiclismo.includes("ARTÍCULO 13 — SEGURIDAD, EQUIPO OBLIGATORIO Y CONDUCTA EN RUTA (CICLISMO/DMTB)") && regCiclismo.includes("CASCO OBLIGATORIO"));
+check("reglamento RUNNING: SIN Artículo 13 (12 artículos verbatim)", !generateReglamentoDocument(EVENT, "es").includes("ARTÍCULO 13"));
 
 // ── 4. resolveImageSource: data URI + formatos raros → null (no rompe) ──
 const png1px =

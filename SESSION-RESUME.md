@@ -34,7 +34,65 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO MÁS RECIENTE (2026-12-22 — INSTRUCCIONES DE CRONOMETRAJE CICLISMO/MTB: DEVOLUCIÓN OBLIGATORIA + PENALIZACIÓN $50 POR DAÑO/MODIFICACIÓN DEL PVC) ==
+== LO MÁS RECIENTE (2026-12-22 — REGLAMENTO Y LIBERACIÓN DE RESPONSABILIDAD CICLISMO/MTB: ARTÍCULO 13 DE SEGURIDAD + CLÁUSULAS POR DISCIPLINA; SOLO RAMA CICLISMO) ==
+
+Pedido del usuario (español original): aplicar la adaptación del reglamento y la liberación de
+responsabilidad para Ciclismo / MTB únicamente sobre la rama/flujo de ciclismo, SIN modificar ni
+dañar nada de lo ya funcionando en producción (running, formularios, validaciones de cédula,
+pagos, correos, lotes ni almacenamiento en Blob). Antes del push: verificar que las pruebas de
+regresión de running, pagos y duplicados sigan en verde; commit atómico, git pull --rebase
+origin main, git push origin main y actualizar PROYECTO-ESTADO.md / SESSION-RESUME.md.
+
+IMPLEMENTACIÓN:
+- src/lib/reglamento.ts (fuente única: página pública + PDF + snapshot del wizard): NUEVO
+  ARTÍCULO 13 — SOLO CICLISMO/DMTB (ES+EN) «SEGURIDAD, EQUIPO OBLIGATORIO Y CONDUCTA EN RUTA»:
+  CASCO OBLIGATORIO (certificado y abrochado TODA la competencia; sin casco no se larga y en el
+  recorrido es descalificación inmediata) · BICICLETA EN BUEN ESTADO (responsabilidad del
+  participante: adecuada a la modalidad MTB/ruta/gravel, frenos/llantas/dirección/transmisión
+  revisados; la Organización puede retirar de la salida bicicletas inseguras) · EQUIPO OBLIGATORIO
+  (tapones/bar-ends en MTB, número de manubrio visible y chip según Artículo 7, prohibidos
+  audífonos y teléfono en la mano) · CONDUCTA EN RUTA (en línea sin zigzag ni bloqueo, adelantamiento
+  seguro, ceder el paso, NUNCA agarrarse de vehículos ni recibir empuje, respetar señalización/
+  voluntarios/comisarios/autoridades, precaución en descensos y zonas técnicas, normas de tránsito
+  en tramos abiertos, prohibida asistencia externa fuera de los puntos oficiales salvo emergencias)
+  · SANCIONES (retiro/descalificación + informe a la Federación Venezolana de Ciclismo, Art. 9).
+  Ciclismo pasa a 13 artículos; RUNNING conserva EXACTAMENTE sus 12 (REGLAMENTO_TOTAL_ARTICULOS=12
+  + REGLAMENTO_TOTAL_ARTICULOS_CICLISMO=13). Artículos 6/8/10 con VARIANTES por disciplina:
+  ciclismo «número de manubrio (dorsal)» / «ceder el chip a otro ciclista» / «REINGRESO POR META
+  PARA BUSCAR A OTRO CICLISTA» (frase histórica «quien cruzó, cruzó» conservada); running VERBATIM
+  («corredor», «dorsal»).
+- src/lib/waiver.ts (página /eventos/[slug]/liberacion + PDF /api/events/[slug]/liberacion/pdf +
+  enlaces del correo de aprobación; los 2 llamadores ya pasaban disciplina):
+  COMPACTO — ciclismo: línea «Disciplina: Ciclismo (MTB/Ruta)» + 7 cláusulas (nueva «2. Casco y
+  bicicleta»; riesgos de ciclismo/MTB en la 3 — colisiones/fallas mecánicas/terreno; «6. No
+  transferibilidad y chip» con devolución del chip en la meta y $50.00 USD por daño/modificación
+  del PVC — coherente con el Art. 7; destreza técnica en la 1) · running: sus 6 cláusulas
+  históricas BYTE-IDÉNTICAS a HEAD (comparado programáticamente contra git show HEAD:src/lib/waiver.ts).
+  LARGO — ciclismo: «la Competencia» (sin «la Carrera»), cláusula 6 «CASCO, BICICLETA Y RODADA»,
+  riesgos ciclísticos en la 7, cláusula 10 «NO TRANSFERIBILIDAD Y CHIP» con $50 USD, 10 cláusulas ·
+  running: texto histórico íntegro (9 cláusulas, «la Carrera», sin casco).
+- src/components/LiabilityWaiver.tsx: espejo con prop opcional disciplina (default = texto
+  histórico sin cambios; componente sin llamadores, solo consistencia legal).
+- src/components/registration/RegistrationWizard.tsx (Paso 3, SOLO rama ciclismo): descripción del
+  check de Liberación añade riesgos de rodada + casco/bicicleta; la del Reglamento dice «sus 13
+  artículos (incluido el Artículo 13 de casco, equipo obligatorio y conducta en ruta)»; el texto de
+  running quedó idéntico al anterior.
+- scripts/test_pdfs_vbr.ts: aserción de artículos ciclismo 12→13 + 4 expectativas obsoletas del
+  compacto (que YA fallaban en HEAD antes de esta tarea) realineadas al texto actual.
+
+VERIFICACIÓN: scripts/test_reglamento_liberacion_ciclismo.ts TODOS OK (Art. 13 ES/EN, Art. 6/8/10
+por disciplina, running 12 artículos sin vocabulario ciclismo y con cláusulas históricas, doc 13
+vs 12, compacto/largo ciclismo, running verbatim) · test_cronometraje_ciclismo.ts 48/48 (Art. 7
+de la Tarea D intacto) · test_pdfs_vbr.ts TODO OK · test-rediseno-reglamento.ts OK ·
+test-waiver-pdf.ts OK · test_email_siteurl.ts TODO OK · E2E contra `next start` real:
+reglamento_aceptacion (running) TODO OK (400 sin aceptación / 201 con aceptación + snapshot
+sha256 8490 chars), metodos_pago 19/19 TODO OK, check_cedula 18/18 OK (0 residuos) · tsc 14
+preexistentes (0 nuevos) · next build OK · backup backup/pre-reglamento-ciclismo-* con estado
+previo + diff. NO SE TOCARON: pagos/Cashea, comprobantes/Blob, Turnstile, dorsales, categorías,
+panel admin, auth/rate-limit, check-cedula, correos (solo el contenido disciplinario de los
+documentos que enlazan).
+
+== ANTERIOR (2026-12-22 — INSTRUCCIONES DE CRONOMETRAJE CICLISMO/MTB: DEVOLUCIÓN OBLIGATORIA + PENALIZACIÓN $50 POR DAÑO/MODIFICACIÓN DEL PVC) ==
 
 Pedido del usuario (español original): actualizar las instrucciones de cronometraje para eventos de
 ciclismo/MTB (en la web y en el correo de confirmación) con la guía oficial «Cómo colocar tu chip y
