@@ -1,4 +1,8 @@
 import { db } from "@/lib/db";
+import {
+  cedulaCandidatosNormalizados,
+  sqlNormalizarCedula,
+} from "@/lib/cedula";
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
 import { composeReglamentoEvento } from "@/lib/reglamento-documento";
@@ -327,12 +331,27 @@ export async function POST(
     }
 
     // Check for existing registrations with the same cédula for this event
-    const existingRegs = await db.registration.findMany({
-      where: {
-        eventId: event.id,
-        idNumber: { in: Array.from(uniqueIdNumbers) },
-      },
-    });
+    // — comparación NORMALIZADA en SQL (misma que /register, /register-dupla
+    // y /check-cedula): el valor guardado se compara limpio (mayúsculas, sin
+    // espacios/puntos/guiones) contra los candidatos de cada participante.
+    const grupoCandidatos = [
+      ...new Set(
+        Array.from(uniqueIdNumbers).flatMap((n) =>
+          cedulaCandidatosNormalizados(n)
+        )
+      ),
+    ];
+    let existingRegs: Array<{ idNumber: string }> = [];
+    if (grupoCandidatos.length) {
+      const grupoPlaceholders = grupoCandidatos.map(() => "?").join(", ");
+      existingRegs = (await db.$queryRawUnsafe(
+        `SELECT r.idNumber FROM Registration r
+          WHERE r.eventId = ?
+            AND ${sqlNormalizarCedula("r.idNumber")} IN (${grupoPlaceholders})`,
+        event.id,
+        ...grupoCandidatos
+      )) as Array<{ idNumber: string }>;
+    }
 
     if (existingRegs.length > 0) {
       const dupes = existingRegs.map((r) => r.idNumber).join(", ");

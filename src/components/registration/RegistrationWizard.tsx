@@ -462,6 +462,10 @@ interface ReceiptData {
   partnerFechaNacimiento: string;
   partnerEdad: number | null;
   partnerShirtSize: string;
+  /** Documento canónico del titular (con letra del tipo) — declaración legal */
+  cedulaTitular: string;
+  /** ISO del momento en que el SERVIDOR registró la aceptación (createdAt) */
+  aceptadoEnIso: string;
 }
 
 // ============================================================
@@ -506,6 +510,16 @@ function toDisplayDate(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const y = d.getFullYear();
   return `${day}/${m}/${y}`;
+}
+
+/** ISO → «DD/MM/YYYY · HH:MM» (hora local del atleta) para la DECLARACIÓN
+ *  DE ACEPTACIÓN del recibo — evidencia exacta del momento de la aceptación. */
+function formatoFechaHoraAceptacion(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "—";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${toDisplayDate(d)} · ${hh}:${mm}`;
 }
 
 /** Calculate full years of age from a birth date (edad real de HOY —
@@ -696,6 +710,19 @@ export function RegistrationWizard({
   // Ronda de lookup vigente del INTEGRANTE 2 (misma regla que lookupSeq)
   const partnerLookupSeq = useRef(0);
 
+  // ── Validación TEMPRANA de cédula duplicada (Paso 1, onBlur/debounce) ──
+  // Consulta al servidor en cuanto el usuario escribió su documento si ya
+  // existe una inscripción con esa cédula EN ESTE EVENTO. Si existe, se
+  // muestra la alerta clara INMEDIATAMENTE y se BLOQUEA el avance (el
+  // «Continuar» no pasa de Paso 1) — antes el aviso solo llegaba al final,
+  // después de llenar todo y subir el comprobante.
+  // Estados: idle (sin problema/pendiente) · checking (consultando) ·
+  // dup (BLOQUEA) · error (fallo de red → NO bloquea: el servidor sigue
+  // siendo la autoridad final en el envío).
+  type DupCheckEstado = "idle" | "checking" | "dup" | "error";
+  const [dupCedula, setDupCedula] = useState<DupCheckEstado>("idle");
+  const [dupPartner, setDupPartner] = useState<DupCheckEstado>("idle");
+
   const [bcvRates, setBcvRates] = useState<{
     USD: number | null;
     EUR: number | null;
@@ -829,14 +856,55 @@ export function RegistrationWizard({
     setLookupInfo(null);
     setDuplaMode(false);
     setPartnerLookupInfo(null);
+    setDupCedula("idle");
+    setDupPartner("idle");
     lastLookupCedula.current = "";
     lastPartnerLookupCedula.current = "";
+  };
+
+  /** ── Validación TEMPRANA de cédula duplicada ──
+   *  Consulta al servidor si la cédula ya tiene inscripción en ESTE evento.
+   *  Se dispara onBlur del campo y también dentro del debounce del lookup
+   *  (600 ms tras dejar de escribir). fail-open: si la consulta falla NO
+   *  bloquea — el check del servidor en /register sigue siendo la autoridad.
+   */
+  const verificarDuplicado = async (cedulaRaw: string, quien: "titular" | "partner") => {
+    const setState = quien === "titular" ? setDupCedula : setDupPartner;
+    const trimmed = cedulaRaw.trim();
+    const digits = trimmed.replace(/\D/g, "");
+    if (digits.length < 4) {
+      setState("idle");
+      return;
+    }
+    setState("checking");
+    try {
+      const res = await fetch(
+        `/api/events/${encodeURIComponent(event.slug)}/check-cedula`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cedula: trimmed }),
+        }
+      );
+      const data = (await res.json().catch(() => null)) as
+        | { exists?: boolean }
+        | null;
+      if (!res.ok || !data || typeof data.exists !== "boolean") {
+        setState("error"); // fail-open: no bloquea el flujo
+        return;
+      }
+      setState(data.exists ? "dup" : "idle");
+    } catch {
+      setState("error"); // fail-open: no bloquea el flujo
+    }
   };
 
   /** Cédula: guarda el valor y busca el perfil guardado del atleta (debounce).
    *  En dupla: tampoco se permite repetir el documento del Integrante 2. */
   const handleCedulaChange = (value: string) => {
     update("cedula", value);
+    // Al escribir cambia el documento: el veredicto anterior ya no aplica.
+    setDupCedula("idle");
     if (lookupTimer.current) clearTimeout(lookupTimer.current);
     const trimmed = value.trim();
     const digits = trimmed.replace(/\D/g, "");
@@ -863,6 +931,10 @@ export function RegistrationWizard({
     }
     lookupTimer.current = setTimeout(async () => {
       const key = trimmed.toUpperCase();
+      // Validación temprana de duplicado: SIEMPRE que la cédula está completa,
+      // ANTES del guard del lookup — re-escribir la misma cédula también
+      // re-verifica (el estado se reinició al teclear).
+      verificarDuplicado(trimmed, "titular");
       if (key === lastLookupCedula.current) return;
       lastLookupCedula.current = key;
       const seq = ++lookupSeq.current; // esta ronda solo es válida si sigue siendo la última
@@ -910,6 +982,8 @@ export function RegistrationWizard({
    *  autollenado (no aparece el aviso verde de "Encontrado"). */
   const handlePartnerCedulaChange = (value: string) => {
     update("partnerCedula", value);
+    // Al escribir cambia el documento del integrante 2: reinicia el veredicto.
+    setDupPartner("idle");
     if (partnerLookupTimer.current) clearTimeout(partnerLookupTimer.current);
     const trimmed = value.trim();
     const digits = trimmed.replace(/\D/g, "");
@@ -934,6 +1008,8 @@ export function RegistrationWizard({
     }
     partnerLookupTimer.current = setTimeout(async () => {
       const key = trimmed.toUpperCase();
+      // Validación temprana de duplicado del INTEGRANTE 2 (mismo criterio).
+      verificarDuplicado(trimmed, "partner");
       if (key === lastPartnerLookupCedula.current) return;
       lastPartnerLookupCedula.current = key;
       const seq = ++partnerLookupSeq.current; // solo la última ronda escribe
@@ -1526,6 +1602,15 @@ export function RegistrationWizard({
       // Datos del corredor: identidad + contacto + ubicación + emergencia
       if (!formData.cedula.trim()) newErrors.cedula = "Número de documento requerido";
       else if (formData.cedula.trim().length < 5) newErrors.cedula = "Mínimo 5 caracteres";
+      // Validación temprana de duplicado: si el servidor ya confirmó que esta
+      // cédula tiene inscripción en ESTE evento, el avance está BLOQUEADO —
+      // el aviso llegó en el campo, no al final del formulario.
+      if (
+        !newErrors.cedula &&
+        dupCedula === "dup"
+      )
+        newErrors.cedula =
+          "Ya te encuentras inscrito en este evento con este número de documento. No puedes registrar una segunda inscripción.";
       // Identidad: "Para mí" con sesión exige el documento de la propia
       // sesión — no se puede avanzar con la cédula de otra persona.
       if (sessionIdentityDoc) {
@@ -1566,6 +1651,13 @@ export function RegistrationWizard({
         )
           newErrors.partnerCedula =
             "No puede ser el mismo documento del Participante 1 — la dupla son 2 personas distintas";
+        // Validación temprana de duplicado del INTEGRANTE 2: mismo bloqueo.
+        if (
+          !newErrors.partnerCedula &&
+          dupPartner === "dup"
+        )
+          newErrors.partnerCedula =
+            "Ya se encuentra inscrito en este evento con este número de documento — no puede registrar una segunda inscripción.";
         if (!formData.partnerNombres.trim())
           newErrors.partnerNombres = "Nombres requeridos";
         if (!formData.partnerApellidos.trim())
@@ -1670,6 +1762,36 @@ export function RegistrationWizard({
   // ─── Submit ────────────────────────────────────────────────
 
   const handleSubmit = async () => {
+    // ── Cédula duplicada: último control ANTES de finalizar ──
+    // Si el check temprano confirmó duplicado (o el usuario regresó y cambió
+    // cosas), no se envía nada: regreso al Paso 1 con la alerta visible.
+    if (dupCedula === "dup" || dupPartner === "dup") {
+      setErrors({
+        ...(dupCedula === "dup"
+          ? {
+              cedula:
+                "Ya te encuentras inscrito en este evento con este número de documento. No puedes registrar una segunda inscripción.",
+            }
+          : {}),
+        ...(dupPartner === "dup"
+          ? {
+              partnerCedula:
+                "Ya se encuentra inscrito en este evento con este número de documento — no puede registrar una segunda inscripción.",
+            }
+          : {}),
+      });
+      setCurrentStep(1);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      toast({
+        title: "Ya estás inscrito en este evento",
+        description:
+          "Con este número de documento ya existe una inscripción en este evento — no se permite una segunda.",
+        variant: "destructive",
+      });
+      return;
+    }
     // ── Identidad: último control ANTES de finalizar ──
     // Aunque el Paso 1 ya valida, el corredor pudo regresar y cambiar el
     // documento: si "Para mí" + sesión no coincide con su ficha, se cancela
@@ -1918,6 +2040,15 @@ export function RegistrationWizard({
             return d ? toDisplayDate(d) : formData.partnerFechaNacimiento;
           })()
         : "";
+      // Momento EXACTO de la aceptación: el createdAt que asignó el SERVIDOR
+      // al crear la fila (UTC → hora local del atleta al mostrarlo). Fallback:
+      // reloj del navegador si la respuesta no trajera la fecha.
+      const aceptadoEnIso =
+        String(
+          (duplaMode
+            ? ((regObj.primary as Record<string, unknown>)?.createdAt as string | undefined)
+            : (regObj?.createdAt as string | undefined)) || ""
+        ) || new Date().toISOString();
       setSuccessData({
         registrationId: regId ? String(regId) : undefined,
         categoryName: selectedCategory?.name || "",
@@ -1965,6 +2096,10 @@ export function RegistrationWizard({
         partnerEdad: duplaMode ? partnerAge : null,
         partnerShirtSize:
           duplaMode && showGarmentSection ? formData.partnerShirtSize : "",
+        // Declaración legal del recibo: documento canónico del titular y
+        // fecha/hora exacta de la aceptación (createdAt del servidor).
+        cedulaTitular: idNumberFinal,
+        aceptadoEnIso,
       });
 
       toast({
@@ -2326,6 +2461,59 @@ export function RegistrationWizard({
                 </div>
               </div>
 
+              {/* ── DECLARACIÓN DE ACEPTACIÓN — respaldo legal del registro ── */}
+              <div className="rounded-xl border-2 border-gray-300 bg-white px-5 py-4">
+                <div className="mb-2.5 flex items-center gap-2.5">
+                  <div className="flex size-9 items-center justify-center rounded-lg bg-gray-900 text-white">
+                    <ShieldCheck className="size-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wide text-gray-900">
+                      Declaración de aceptación
+                    </p>
+                    <p className="text-[10px] text-gray-500">
+                      Respaldo legal del registro — conserva este comprobante
+                    </p>
+                  </div>
+                </div>
+                <p className="text-xs leading-relaxed text-gray-700">
+                  <span className="font-bold text-gray-900">
+                    DECLARACIÓN DE ACEPTACIÓN:
+                  </span>{" "}
+                  El participante acepta las condiciones del evento y la
+                  liberación de responsabilidad (Exoneración de
+                  Responsabilidad) declarada al momento del registro.
+                </p>
+                <div className="mt-3 space-y-1.5 border-t border-dashed border-gray-300 pt-3 text-xs">
+                  <div className="flex justify-between gap-3">
+                    <span className="shrink-0 text-gray-500">
+                      Documento del titular
+                    </span>
+                    <span className="text-right font-semibold text-gray-900">
+                      {successData.cedulaTitular || "—"}
+                    </span>
+                  </div>
+                  {successData.isDupla && successData.partnerCedula && (
+                    <div className="flex justify-between gap-3">
+                      <span className="shrink-0 text-gray-500">
+                        Documento integrante 2
+                      </span>
+                      <span className="text-right font-semibold text-gray-900">
+                        {successData.partnerCedula}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-3">
+                    <span className="shrink-0 text-gray-500">
+                      Fecha y hora de la aceptación
+                    </span>
+                    <span className="text-right font-semibold text-gray-900">
+                      {formatoFechaHoraAceptacion(successData.aceptadoEnIso)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
               {/* Aviso de política: NO REEMBOLSABLE */}
               <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3">
                 <p className="text-xs font-semibold text-red-800">
@@ -2457,6 +2645,9 @@ export function RegistrationWizard({
                         partnerLookupInfo,
                         handlePartnerCedulaChange,
                         sessionIdentityDoc,
+                        dupCedula,
+                        dupPartner,
+                        verificarDuplicado,
                       })}
                     {currentStep === 2 &&
                       renderStep2({
@@ -2716,6 +2907,13 @@ interface Step1Props {
   /** Identidad: documento de la sesión cuando NO coincide con el escrito
    *  en modo "Para mí" (null = sin conflicto o sin guard aplicable) */
   sessionIdentityDoc: string | null;
+  /** Validación temprana de cédula duplicada: estado del titular
+   *  (idle · checking · dup = BLOQUEA avance · error = fail-open) */
+  dupCedula: "idle" | "checking" | "dup" | "error";
+  /** Igual, para el INTEGRANTE 2 de la dupla */
+  dupPartner: "idle" | "checking" | "dup" | "error";
+  /** Consulta al servidor si la cédula ya tiene inscripción en este evento */
+  verificarDuplicado: (cedula: string, quien: "titular" | "partner") => void;
 }
 
 function renderStep1({
@@ -2738,6 +2936,9 @@ function renderStep1({
   partnerLookupInfo,
   handlePartnerCedulaChange,
   sessionIdentityDoc,
+  dupCedula,
+  dupPartner,
+  verificarDuplicado,
 }: Step1Props) {
   // ── Inicio limpio: primero la CÉDULA ──
   // El formulario NO despliega los datos personales hasta que hay una cédula
@@ -3034,11 +3235,37 @@ function renderStep1({
           id="cedula"
           value={formData.cedula}
           onChange={(e) => handleCedulaChange(e.target.value)}
+          onBlur={() => verificarDuplicado(formData.cedula, "titular")}
           placeholder={placeholderDocumento(formData.documentType)}
           autoComplete="off"
           aria-invalid={!!errors.cedula}
         />
         <FieldError message={errors.cedula} />
+        {/* Validación temprana de duplicado: consulta al salir del campo
+            (onBlur) y en el debounce del lookup. Si el servidor confirma que
+            esta cédula ya tiene inscripción en ESTE evento → alerta clara y
+            el avance queda BLOQUEADO (validateStep + handleSubmit). */}
+        {dupCedula === "checking" && (
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-gray-500">
+            <VbrLoader className="size-3.5" /> Verificando documento en este evento…
+          </p>
+        )}
+        {dupCedula === "dup" && (
+          <div
+            className="mt-2 flex items-start gap-1.5 rounded-md border border-red-300 bg-red-50 px-2.5 py-2 text-xs text-red-800"
+            role="alert"
+          >
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+            <p className="leading-relaxed">
+              <span className="font-semibold">
+                Ya te encuentras inscrito en este evento con este número de
+                documento.
+              </span>{" "}
+              No puedes registrar una segunda inscripción. Si crees que es un
+              error, contacta a la organización.
+            </p>
+          </div>
+        )}
         {/* Identidad EN VIVO: "Para mí" con sesión iniciada y un documento
             ajeno → aviso claro mientras escribe (antes de intentar avanzar). */}
         {sessionIdentityDoc && (
@@ -3392,11 +3619,34 @@ function renderStep1({
               id="partnerCedula"
               value={formData.partnerCedula}
               onChange={(e) => handlePartnerCedulaChange(e.target.value)}
+              onBlur={() => verificarDuplicado(formData.partnerCedula, "partner")}
               placeholder={placeholderDocumento(formData.partnerDocumentType)}
               autoComplete="off"
               aria-invalid={!!errors.partnerCedula}
             />
             <FieldError message={errors.partnerCedula} />
+            {dupPartner === "checking" && (
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-gray-500">
+                <VbrLoader className="size-3.5" /> Verificando documento en este evento…
+              </p>
+            )}
+            {dupPartner === "dup" && (
+              <div
+                className="mt-2 flex items-start gap-1.5 rounded-md border border-red-300 bg-red-50 px-2.5 py-2 text-xs text-red-800"
+                role="alert"
+              >
+                <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                <p className="leading-relaxed">
+                  <span className="font-semibold">
+                    Ya se encuentra inscrito en este evento con este número de
+                    documento.
+                  </span>{" "}
+                  No puede registrar una segunda inscripción — usa otro
+                  integrante. Si crees que es un error, contacta a la
+                  organización.
+                </p>
+              </div>
+            )}
             {partnerLookupInfo && (
               <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
                 <p className="flex items-center gap-1.5 font-semibold">
@@ -4589,22 +4839,36 @@ function renderStep3({
         </p>
       </div>
 
-      {/* Cuentas de destino de pago del evento */}
-      <div>
-        <div className="mb-3 flex items-center gap-2">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-red-50 text-red-600">
+      {/* ── 1 · DATOS BANCARIOS DEL EVENTO — bloque SOLO INFORMATIVO ──
+          Diferenciado a propósito de «Método de pago» (paso interactivo):
+          fondo crema suave, tarjetas NEUTRAS sin hover ni anillos rojos —
+          NADA aquí se selecciona; el participante solo copia los datos para
+          pagar. Cuando elige método abajo, la cuenta correspondiente se
+          resalta y las demás se OCULTAN. */}
+      <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-4">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="flex size-8 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
             <Landmark className="size-4" />
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <h3 className="text-sm font-bold text-gray-900">
-              ¿Dónde pagar?
+              1. Datos bancarios del evento{" "}
+              <span className="font-semibold text-gray-600">
+                (Realiza tu pago aquí)
+              </span>
             </h3>
             <p className="text-xs text-gray-500">
               {selectedPaymentMethod
-                ? `Cuentas para ${selectedPaymentMethod.label}:`
-                : "Estas son las cuentas del evento — elige tu método abajo y te mostramos la cuenta correspondiente."}
+                ? `Cuenta para pagar con ${selectedPaymentMethod.label}:`
+                : "Copia estos datos y realiza tu pago — después selecciona tu método de pago en el paso 2."}
             </p>
           </div>
+          <Badge
+            variant="outline"
+            className="shrink-0 border-amber-200 bg-white text-[10px] font-semibold text-amber-700"
+          >
+            <Info className="mr-1 size-3" /> Solo información
+          </Badge>
         </div>
 
         {visibleAccounts.length > 0 ? (
@@ -4615,16 +4879,16 @@ function renderStep3({
               return (
                 <div
                   key={`acc-${idx}`}
-                  className={`rounded-xl border p-3 transition-all ${
+                  className={`rounded-lg border p-3 ${
                     isHighlighted
-                      ? "border-red-400 bg-red-50/60 ring-2 ring-red-100"
+                      ? "border-red-300 bg-white ring-1 ring-red-100"
                       : "border-gray-200 bg-white"
                   }`}
                 >
                   <div className="mb-1.5 flex items-center gap-1.5">
                     {(() => {
                       const Icon = PAYMENT_ICONS[acc.method] || CreditCard;
-                      return <Icon className="size-4 text-red-600" />;
+                      return <Icon className="size-4 text-gray-500" />;
                     })()}
                     <span className="text-sm font-bold text-gray-900">
                       {accountLabel(acc)}
@@ -4650,7 +4914,7 @@ function renderStep3({
             })}
           </div>
         ) : (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2.5 text-xs text-amber-800">
             <Info className="mt-0.5 size-3.5 shrink-0" />
             <p className="leading-relaxed">
               El organizador aún no ha cargado las cuentas de pago para este
@@ -4659,24 +4923,37 @@ function renderStep3({
             </p>
           </div>
         )}
+        <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-gray-500">
+          <Info className="mt-0.5 size-3 shrink-0" />
+          Esta sección es informativa: aquí NO se selecciona nada. El método de
+          pago se elige en el paso 2 — al elegirlo, la cuenta que corresponde
+          se resalta automáticamente.
+        </p>
       </div>
 
       <Separator />
 
-      {/* Payment methods */}
+      {/* ── 2 · MÉTODO DE PAGO — paso ACCIÓN (interactivo) ── */}
       <div>
-        <div className="mb-3 flex items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="flex size-8 items-center justify-center rounded-lg bg-red-50 text-red-600">
             <CreditCard className="size-4" />
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <h3 className="text-sm font-bold text-gray-900">
-              Método de pago
+              2. Selecciona cómo pagaste para registrar tu comprobante
             </h3>
             <p className="text-xs text-gray-500">
-              Elige cómo vas a pagar la inscripción.
+              Elige el método que usaste: la opción queda marcada con borde
+              rojo y la cuenta correspondiente se resalta arriba.
             </p>
           </div>
+          <Badge
+            variant="outline"
+            className="shrink-0 border-red-200 bg-red-50 text-[10px] font-semibold text-red-700"
+          >
+            Acción requerida
+          </Badge>
         </div>
 
         <RadioGroup
@@ -4697,7 +4974,7 @@ function renderStep3({
               <label
                 key={m.id}
                 htmlFor={`pay-${m.id}`}
-                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-all ${
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 transition-all ${
                   isSelected
                     ? "border-red-500 bg-red-50/60 ring-2 ring-red-100"
                     : "border-gray-200 bg-white hover:border-gray-300"

@@ -11,7 +11,12 @@ import {
 } from "@/lib/payment-accounts";
 import { requireUser, getSessionUser } from "@/lib/user-auth";
 import { guardarComprobante } from "@/lib/comprobante-storage";
-import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
+import {
+  finalizeDocument,
+  cedulaVariants,
+  cedulaCandidatosNormalizados,
+  sqlNormalizarCedula,
+} from "@/lib/cedula";
 import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { computeTakenByDistance } from "@/lib/distances";
 import { isManualSoldOut, quotaWhere, QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
@@ -417,17 +422,26 @@ export async function POST(
     }
 
     // Check duplicate idNumber (cédula) for the same event — comparación
-    // tolerante por variantes de formato ("12345678" ≈ "V12345678" ≈
-    // "V-12.345.678" son la misma persona)
-    const idVariants = cedulaVariants(idNumber || "");
-    const existingReg = idVariants.length
-      ? await db.registration.findFirst({
-          where: {
-            eventId: event.id,
-            OR: idVariants.map((v) => ({ idNumber: v })),
-          },
-        })
-      : null;
+    // NORMALIZADA en SQL: se limpia el valor guardado (mayúsculas, sin
+    // espacios/puntos/guiones) y se compara contra los candidatos del
+    // documento escrito («V-17.234.567» guardado ≡ «17234567» escrito ≡
+    // «V17234567» canónico — un formato histórico jamás se escapa). Es la
+    // MISMA comparación que usa la validación temprana del wizard
+    // (/check-cedula): una sola definición de «duplicado» en todo el sistema.
+    const candidatos = cedulaCandidatosNormalizados(idNumber || "");
+    let existingReg: unknown | null = null;
+    if (candidatos.length) {
+      const placeholders = candidatos.map(() => "?").join(", ");
+      const rows = (await db.$queryRawUnsafe(
+        `SELECT r.id FROM Registration r
+          WHERE r.eventId = ?
+            AND ${sqlNormalizarCedula("r.idNumber")} IN (${placeholders})
+          LIMIT 1`,
+        event.id,
+        ...candidatos
+      )) as Array<{ id: string }>;
+      existingReg = rows[0] || null;
+    }
     if (existingReg) {
       return NextResponse.json(
         { error: "Ya existe una inscripción con esta cédula de identidad para este evento" },

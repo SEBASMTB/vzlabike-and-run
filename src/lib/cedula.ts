@@ -48,6 +48,45 @@ export function inferDocumentType(docValue: string | null | undefined): string {
 }
 
 /**
+ * Candidatos NORMALIZADOS de una cédula para comparar contra la BD de forma
+ * tolerante INDEPENDIENTE del formato guardado (puntos, guiones, espacios,
+ * con o sin letra): la comparación en SQL se hace sobre el valor guardado
+ * limpiado (UPPER + quitar espacios/puntos/guiones) contra esta lista.
+ *
+ * «V-17.234.567» guardado ≡ «17234567» escrito ≡ «V17234567» canónico.
+ *
+ * - Con letra inicial (V/E/P/otro): solo esa forma normalizada.
+ * - Solo dígitos (5+): la forma pelada + las 3 letras que el sistema aplica
+ *   al guardar (V cédula venezolana, E extranjero, P pasaporte) — así un
+ *   número escrito sin letra encuentra fichas guardadas CON cualquier letra.
+ *
+ * Usada por el check de duplicados del registro (/register, /register-dupla,
+ * /register-group) y por la validación temprana del wizard
+ * (/api/events/[slug]/check-cedula): UNA sola definición de «duplicado».
+ */
+export function cedulaCandidatosNormalizados(
+  value: string | null | undefined
+): string[] {
+  const canon = normalizeCedula(value);
+  if (!canon) return [];
+  const digits = canon.replace(/^[A-Z]/, "");
+  // Con letra (o valor no numérico tipo pasaporte): solo la forma canon.
+  if (/^[A-Z]/.test(canon) || !/^\d{5,}$/.test(digits)) return [canon];
+  return [canon, "V" + digits, "E" + digits, "P" + digits];
+}
+
+/**
+ * Expresión SQL (SQLite/Turso) que NORMALIZA la cédula guardada de la misma
+ * manera que normalizeCedula en JS: mayúsculas + sin espacios/puntos/guiones.
+ * Debe usarse SIEMPRE junto a cedulaCandidatosNormalizados para que ambas
+ * caras de la comparación coincidan. Un solo lugar: si cambia la regla de
+ * normalización, cambia aquí y en normalizeCedula.
+ */
+export function sqlNormalizarCedula(columna: string): string {
+  return `REPLACE(REPLACE(REPLACE(UPPER(TRIM(${columna})),' ',''),'.',''),'-','')`;
+}
+
+/**
  * Variantes de BÚSQUEDA para la CONSULTA pública de inscripción (widget
  * «¿Ya te inscribiste?» del evento): el participante puede escribir SOLO el
  * número ("12345678") sin la letra del tipo de documento. Sobre las variantes

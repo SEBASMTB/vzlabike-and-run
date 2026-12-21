@@ -19,7 +19,12 @@ import {
   parsePaymentMethodsEnabled,
 } from "@/lib/payment-accounts";
 import { requireUser, getSessionUser } from "@/lib/user-auth";
-import { finalizeDocument, cedulaVariants } from "@/lib/cedula";
+import {
+  finalizeDocument,
+  cedulaVariants,
+  cedulaCandidatosNormalizados,
+  sqlNormalizarCedula,
+} from "@/lib/cedula";
 import { guardarComprobante } from "@/lib/comprobante-storage";
 import { computeTakenByDistance } from "@/lib/distances";
 import { isManualSoldOut, quotaWhere, QUOTA_ACTIVE_STATUSES } from "@/lib/quotas";
@@ -482,14 +487,30 @@ export async function POST(
     }
 
     // ── Cédulas sin inscripción previa en ESTE evento ──
-    const existingRegs = await db.registration.findMany({
-      where: { eventId: event.id, idNumber: { in: [cedula1, cedula2] } },
-      select: { idNumber: true },
-    });
+    // Comparación NORMALIZADA en SQL (misma que /register y /check-cedula):
+    // el valor guardado se compara limpio (mayúsculas, sin espacios/puntos/
+    // guiones) contra los candidatos de las 2 cédulas — un formato histórico
+    // punteado («V-12.345.678») jamás se escapa del duplicado.
+    const dupCandidatos = [
+      ...new Set([
+        ...cedulaCandidatosNormalizados(cedula1),
+        ...cedulaCandidatosNormalizados(cedula2),
+      ]),
+    ];
+    let existingRegs: Array<{ idNumber: string }> = [];
+    if (dupCandidatos.length) {
+      const dupPlaceholders = dupCandidatos.map(() => "?").join(", ");
+      existingRegs = (await db.$queryRawUnsafe(
+        `SELECT r.idNumber FROM Registration r
+          WHERE r.eventId = ?
+            AND ${sqlNormalizarCedula("r.idNumber")} IN (${dupPlaceholders})`,
+        event.id,
+        ...dupCandidatos
+      )) as Array<{ idNumber: string }>;
+    }
     if (existingRegs.length > 0) {
       const dupes = existingRegs
         .map((r) => r.idNumber)
-        .filter((c) => c === cedula1 || c === cedula2)
         .join(", ");
       return NextResponse.json(
         {
