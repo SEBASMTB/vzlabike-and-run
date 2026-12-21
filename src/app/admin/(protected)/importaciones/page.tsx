@@ -22,7 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { FileSpreadsheet, Download, UploadCloud, CheckCircle2, AlertTriangle, XCircle, RotateCcw, History, Info, Mail } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
-import { sendNotificationBatch } from "@/lib/notificaciones-cliente";
+import { sendNotificationBatchBlocks } from "@/lib/notificaciones-cliente";
 
 /**
  * Admin → Importaciones — migración masiva de inscritos (Excel/CSV) por
@@ -343,13 +343,15 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
       }
 
       // Envío automático OPCIONAL (casilla «No enviar correos» DESMARCADA):
-      // los correos salen igual con pausa de 1,2 s entre cada envío vía Resend.
+      // los correos salen igual de UNA VEZ con UN clic — el cliente reparte
+      // los ids en bloques pequeños y /notificar-bulk los procesa en cola
+      // server-side con pausa de 0,9 s entre envíos (anti límite de Resend).
       if (!noAutoEmails && insertedIds.length > 0) {
         setProgress({
           done: 0,
           total: insertedIds.length,
         });
-        const mailResult = await sendNotificationBatch(insertedIds, {
+        const mailResult = await sendNotificationBatchBlocks(insertedIds, {
           onProgress: (p) => setProgress({ done: p.done, total: p.total }),
         });
         acum.bibWarnings += mailResult.failed; // conservado en el resumen

@@ -93,3 +93,132 @@ export async function sendNotificationBatch(
 
   return summary;
 }
+
+// ============================================================
+// Envío masivo por BLOQUES server-side (UN SOLO CLIC en el panel)
+// ============================================================
+
+export interface BlockBatchProgress {
+  done: number;
+  total: number;
+  sent: number;
+  failed: number;
+  skippedAlreadySent: number;
+}
+
+export interface BlockBatchSummary {
+  sent: number;
+  failed: number;
+  skippedAlreadySent: number;
+  /** true → el organizador pulsó «Cancelar el resto del lote» */
+  canceled: boolean;
+  errors: Array<{ id: string; error: string }>;
+}
+
+/** Tamaño del bloque que el cliente manda a /notificar-bulk: la ruta procesa
+ *  el bloque EN COLA server-side con pausa de 900 ms entre envíos (anti
+ *  rate-limit de Resend), lejos de cualquier timeout de serverless. */
+export const TAM_BLOQUE_NOTIFICAR = 5;
+
+/** Pausa breve ENTRE bloques (la pausa anti rate-limit ya ocurre server-side
+ *  dentro de cada bloque; esto solo deja respirar entre llamadas). */
+const PAUSA_ENTRE_BLOQUES_MS = 350;
+
+/**
+ * Envía el correo de confirmación a TODAS las inscripciones seleccionadas
+ * con UNA SOLA invocación de alto nivel: reparte los ids en bloques pequeños
+ * (TAM_BLOQUE_NOTIFICAR) y los manda a /api/admin/registrations/notificar-bulk,
+ * que los procesa en cola con pausa. El progreso avanza por fila y los
+ * fallos NO bloquean al resto — quedan listados en el resumen final.
+ */
+export async function sendNotificationBatchBlocks(
+  ids: string[],
+  opts: {
+    onProgress?: (p: BlockBatchProgress) => void;
+    /** Aborta la COLA cuando devuelve false (botón Cancelar): toma efecto
+     *  al terminar el bloque en curso (bloques pequeños ≈ segundos). */
+    shouldContinue?: () => boolean;
+    blockSize?: number;
+  } = {}
+): Promise<BlockBatchSummary> {
+  const blockSize = Math.max(1, opts.blockSize ?? TAM_BLOQUE_NOTIFICAR);
+  const summary: BlockBatchSummary = {
+    sent: 0,
+    failed: 0,
+    skippedAlreadySent: 0,
+    canceled: false,
+    errors: [],
+  };
+
+  let done = 0;
+  for (let start = 0; start < ids.length; start += blockSize) {
+    // Cancelación entre bloques (el bloque en curso termina, el resto no sale)
+    if (opts.shouldContinue && !opts.shouldContinue()) {
+      summary.canceled = true;
+      break;
+    }
+    const bloque = ids.slice(start, start + blockSize);
+    opts.onProgress?.({
+      done,
+      total: ids.length,
+      sent: summary.sent,
+      failed: summary.failed,
+      skippedAlreadySent: summary.skippedAlreadySent,
+    });
+    try {
+      const res = await fetch("/api/admin/registrations/notificar-bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: bloque }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        sent?: number;
+        failed?: number;
+        skipped?: number;
+        error?: string;
+        results?: Array<{ id: string; ok: boolean; error?: string; alreadySent?: boolean }>;
+      } | null;
+      const results = Array.isArray(data?.results) ? data!.results! : null;
+      if (res.ok && results) {
+        for (const r of results) {
+          if (r.ok) summary.sent++;
+          else if (r.alreadySent) summary.skippedAlreadySent++;
+          else {
+            summary.failed++;
+            summary.errors.push({ id: r.id, error: String(r.error || "Error") });
+          }
+        }
+      } else {
+        // Bloque rechazado entero (red/500): esas filas fallan SIN detener
+        // la cola — el resto de los bloques continúa.
+        for (const id of bloque) {
+          summary.failed++;
+          summary.errors.push({
+            id,
+            error: String(data?.error || `HTTP ${res.status}`),
+          });
+        }
+      }
+    } catch (err) {
+      for (const id of bloque) {
+        summary.failed++;
+        summary.errors.push({
+          id,
+          error: err instanceof Error ? err.message : "Error de red",
+        });
+      }
+    }
+    done += bloque.length;
+    opts.onProgress?.({
+      done,
+      total: ids.length,
+      sent: summary.sent,
+      failed: summary.failed,
+      skippedAlreadySent: summary.skippedAlreadySent,
+    });
+    // Pausa breve entre bloques (no después del último)
+    if (start + blockSize < ids.length) await sleep(PAUSA_ENTRE_BLOQUES_MS);
+  }
+
+  return summary;
+}

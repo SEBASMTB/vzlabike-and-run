@@ -34,7 +34,62 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO MÁS RECIENTE (2026-12-22 — REGLAMENTO Y LIBERACIÓN DE RESPONSABILIDAD CICLISMO/MTB: ARTÍCULO 13 DE SEGURIDAD + CLÁUSULAS POR DISCIPLINA; SOLO RAMA CICLISMO) ==
+== LO MÁS RECIENTE (2026-12-22 — PANEL ADMIN: 2 MEJORAS DE USABILIDAD GLOBALES — TABLA ARRIBA / DORSALES COLAPSABLES ABAJO + ENVÍO MASIVO DE CORREOS CON UN SOLO CLIC POR BLOQUES SERVER-SIDE) ==
+
+Pedido del usuario (español original): las dos mejoras de usabilidad del panel admin de
+inscripciones deben ser GLOBALES (aplicables a TODOS los eventos en producción y futuros,
+sin importar si son de running o ciclismo/MTB), sin dañar nada de lo ya funcionando:
+(1) reordenar la vista — tabla de corredores ARRIBA, cajas de «Disposición de los dorsales»
+ABAJO (colapsable si es sencillo) con la barra de acciones por lote primero tras los filtros;
+(2) envío masivo de correos con UN SOLO CLIC — «Seleccionar los siguientes 50 pendientes de
+correo» + «Enviar notificaciones (N)» envía todo de una vez, backend/API en cola o bloques
+pequeños con pausa (rate-limit de Resend), indicador de progreso y resumen final claro
+(enviados/fallados sin bloquear el resto), plantilla según la disciplina del evento.
+Guardar en Git y actualizar PROYECTO-ESTADO.md / SESSION-RESUME.md.
+
+IMPLEMENTACIÓN:
+- Layout (src/app/admin/(protected)/inscripciones/page.tsx): filtros → barra de acciones por
+  lote (al seleccionar) → progreso/resumen del envío → TABLA → «Disposición de los dorsales»
+  al FINAL y COLAPSABLE (cerrada por defecto; encabezado clicable con chevron + badge
+  «N tramos»; expande con el contenido intacto: tramos por categoría, modalidad, caja y
+  ocupación real). Global para todos los eventos.
+- Envío 1 clic: sin window.confirm — «Enviar notificaciones (N)» manda todas; NUEVA API
+  POST /api/admin/registrations/notificar-bulk (máx. 5 ids, pausa 0,9 s entre envíos,
+  dedup de ids, un fallo no detiene el bloque, maxDuration=60); lógica por fila EXTRAÍDA a
+  src/lib/notificar-registro.ts compartida por /notificar y /notificar-bulk (estado por fila
+  ENVIADO/ERROR/SIN_CORREO, anti reenvío alreadySent, activación de cuentas sin contraseña);
+  cliente nuevo sendNotificationBatchBlocks (bloques de 5, progreso por fila, Cancelar entre
+  bloques) → indicador «Enviando correos… X/N · bloques de 5 · pausa 0,9 s» + RESUMEN FINAL
+  PERSISTENTE (enviados · ya enviados omitidos · fallados con nombre+motivo por fila y consejo
+  de reenvío, cerrable con X); importador masivo migrado al mismo motor.
+- Plantilla POR DISCIPLINA (src/lib/email.ts): ImportNotificationEmailData.eventSportType
+  (leído de Event.sportType en el helper) — ciclismo/MTB (esSportCiclismo: cycling/mtb/
+  ciclismo/mtb-ruta) → guía MTB del chip (chip-guia-mtb.jpg del dominio real) + devolución
+  obligatoria + $50.00 USD por daño/modificación del PVC (marcado extraído a
+  chipGuiaCiclismoHTML(), byte-idéntico al correo de aprobación); running y demás → plantilla
+  histórica SIN sección ciclística.
+
+VERIFICACIÓN (todo verde):
+- Unitarios nuevos scripts/test_correos_bulk_usabilidad.ts 72/72 OK (plantilla por disciplina
+  en 9 sportTypes + cliente de bloques con fetch simulado: 5/5/2, fallo mixto, bloque 500 sin
+  detener la cola, cancelación entre bloques).
+- E2E contra next start real: e2e_notificar_bulk.py 24/24 (suite nueva), e2e_importador_masivo
+  83/83, e2e_eliminacion_lotes 41/41, e2e_metodos_pago 19/19, e2e_check_cedula 18/18,
+  e2e_dupla_correos 9/9; test_email_siteurl TODO OK, test_cronometraje_ciclismo 48/48,
+  test_reglamento_liberacion_ciclismo TODO OK, test_pdfs_vbr TODO OK.
+- tsc 14 preexistentes (0 nuevos) · next build OK (notificar + notificar-bulk registradas).
+- Visual en navegador real (Chrome + sesión admin, seed scripts/seed_panel_visual.py): tabla
+  arriba, mapa colapsado abajo («2 tramos», aria-expanded=false), expande con 200–249/Caja 5/
+  «2 asignados · 0 reservados · 48 libres», barra de acciones ARRIBA de la tabla, envío 1 clic
+  sin diálogo → progreso + Cancelar → resumen con detalle por fila y tabla refrescada; BD local
+  restaurada al estado commiteado (0 residuales).
+
+NO SE TOCARON: flujo de pago y 6 métodos/Cashea, comprobantes/storage Blob, Turnstile, wizard
+público, reglamento/liberación, dorsales/categorías, auth/rate-limit, check-cedula, aprobación
+individual/masiva (notify:false intacto).
+
+== ANTERIOR (2026-12-22 — REGLAMENTO Y LIBERACIÓN DE RESPONSABILIDAD CICLISMO/MTB: ARTÍCULO 13 DE SEGURIDAD + CLÁUSULAS POR DISCIPLINA; SOLO RAMA CICLISMO) ==
+== ANTERIOR (2026-12-22 — REGLAMENTO Y LIBERACIÓN DE RESPONSABILIDAD CICLISMO/MTB: ARTÍCULO 13 DE SEGURIDAD + CLÁUSULAS POR DISCIPLINA; SOLO RAMA CICLISMO) ==
 
 Pedido del usuario (español original): aplicar la adaptación del reglamento y la liberación de
 responsabilidad para Ciclismo / MTB únicamente sobre la rama/flujo de ciclismo, SIN modificar ni

@@ -429,30 +429,17 @@ interface ApprovalEmailData {
   siteUrl?: string | null;
 }
 
-// Exportado SOLO para pruebas unitarias (test_email_siteurl): el HTML que
-// recibirá el atleta debe verificar sus enlaces con y sin siteUrl dinámico.
-export function generateApprovalHTML(data: ApprovalEmailData): string {
-  const formattedDate = data.eventDate
-    ? formatEventDate(data.eventDate, {
-        weekday: "long",
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-      })
-    : "";
-  const siteUrl = (data.siteUrl || SITE_URL).replace(/\/+$/, "");
-  // Slug encodeURIComponent: slugs con espacio (ej. «…de-san sebastian»)
-  // romperían el href del correo — el cliente que corta la URL en el espacio.
-  const eventUrl = `${siteUrl}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
-
-  // Disciplina del evento: cycling/MTB → guía oficial de CRONOMETRAJE en
-  // ciclismo (chip RFID en la parte trasera del número de manubrio + cláusula
-  // de devolución obligatoria y penalización de $50 USD por daño o
-  // modificación del PVC). Resto → guía clásica de running (empeine/trenzas).
-  const esCiclismo = esSportCiclismo(data.eventSportType);
-
-  // Bloque de la guía del chip (marcado HTML) según la disciplina del evento.
-  const chipGuiaCiclismo = `
+/**
+ * Bloque de la guía del chip para CICLISMO/MTB (marcado HTML): instrucciones
+ * de cronometraje (chip RFID en la parte trasera del número de manubrio) +
+ * DEVOLUCIÓN OBLIGATORIA y PENALIZACIÓN de $50 USD por daño o modificación
+ * del PVC. Único punto de verdad compartido por el correo de APROBACIÓN
+ * (generateApprovalHTML) y el de CONFIRMACIÓN MASIVA
+ * (generateImportNotificationHTML) — el marcado del correo de aprobación es
+ * byte-idéntico al histórico.
+ */
+function chipGuiaCiclismoHTML(siteUrl: string): string {
+  return `
               <!-- Instrucciones de CRONOMETRAJE (CICLISMO/MTB): chip RFID en el manubrio -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fef2f2; border-radius: 8px; border: 1px solid #fecaca; margin-bottom: 24px;">
                 <tr>
@@ -503,6 +490,34 @@ export function generateApprovalHTML(data: ApprovalEmailData): string {
                   </td>
                 </tr>
               </table>`;
+}
+
+// Exportado SOLO para pruebas unitarias (test_email_siteurl): el HTML que
+// recibirá el atleta debe verificar sus enlaces con y sin siteUrl dinámico.
+export function generateApprovalHTML(data: ApprovalEmailData): string {
+  const formattedDate = data.eventDate
+    ? formatEventDate(data.eventDate, {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      })
+    : "";
+  const siteUrl = (data.siteUrl || SITE_URL).replace(/\/+$/, "");
+  // Slug encodeURIComponent: slugs con espacio (ej. «…de-san sebastian»)
+  // romperían el href del correo — el cliente que corta la URL en el espacio.
+  const eventUrl = `${siteUrl}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
+
+  // Disciplina del evento: cycling/MTB → guía oficial de CRONOMETRAJE en
+  // ciclismo (chip RFID en la parte trasera del número de manubrio + cláusula
+  // de devolución obligatoria y penalización de $50 USD por daño o
+  // modificación del PVC). Resto → guía clásica de running (empeine/trenzas).
+  const esCiclismo = esSportCiclismo(data.eventSportType);
+
+  // Bloque de la guía del chip (marcado HTML) según la disciplina del evento.
+  // MISMO marcado byte-idéntico (extraído a chipGuiaCiclismoHTML, compartido
+  // con el correo de confirmación masiva).
+  const chipGuiaCiclismo = chipGuiaCiclismoHTML(siteUrl);;
 
   // Guía clásica de RUNNING (cláusula histórica del correo, se conserva VERBATIM)
   const chipGuiaRunning = `
@@ -2108,9 +2123,18 @@ export interface ImportNotificationEmailData {
   activationUrl?: string | null;
   /** Origen público real de la petición (siteOriginFromRequest). */
   siteUrl?: string | null;
+  // Disciplina del evento (Event.sportType: "cycling", "running", …):
+  // cycling/mtb/ciclismo/mtb-ruta → el correo de confirmación muestra las
+  // INSTRUCCIONES DE CRONOMETRAJE DE CICLISMO/MTB (chip RFID en la parte
+  // trasera del número de manubrio) + DEVOLUCIÓN OBLIGATORIA y PENALIZACIÓN
+  // de $50 USD por daño o modificación del PVC. Running y demás valores →
+  // plantilla histórica SIN sección ciclística (cero cambios visuales).
+  eventSportType?: string | null;
 }
 
-function generateImportNotificationHTML(data: ImportNotificationEmailData): string {
+// Exportado SOLO para pruebas unitarias (test_email_siteurl / test_correos_bulk):
+// verifica la plantilla por disciplina (ciclismo vs running) y sus enlaces.
+export function generateImportNotificationHTML(data: ImportNotificationEmailData): string {
   const formattedDate = data.eventDate
     ? formatEventDate(data.eventDate, {
         weekday: "long",
@@ -2120,6 +2144,11 @@ function generateImportNotificationHTML(data: ImportNotificationEmailData): stri
       })
     : "";
   const siteUrl = (data.siteUrl || SITE_URL).replace(/\/+$/, "");
+  // PLANTILLA POR DISCIPLINA: eventos de ciclismo/MTB reciben la guía oficial
+  // de cronometraje en ciclismo (chip RFID en el manubrio) + devolución
+  // obligatoria y penalización $50 USD. Running y demás mantienen la
+  // plantilla histórica SIN sección ciclística (cero cambios visuales).
+  const esCiclismo = esSportCiclismo(data.eventSportType);
   const eventUrl = `${siteUrl}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
   const bibText =
     data.bibNumber != null ? `#${data.bibNumber}` : "Se asignará pronto";
@@ -2218,6 +2247,12 @@ function generateImportNotificationHTML(data: ImportNotificationEmailData): stri
                   </td>
                 </tr>
               </table>
+
+              ${
+                esCiclismo
+                  ? chipGuiaCiclismoHTML(siteUrl)
+                  : ""
+              }
 
               ${
                 data.activationUrl

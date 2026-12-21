@@ -7,7 +7,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { Search, Filter, CheckCircle, XCircle, Eye, Download, ChevronLeft, ChevronRight, User, Mail, MailCheck, MailX, Send, Loader2, Phone, CreditCard, Hash, Calendar, MapPin, Tag, Info, FileSpreadsheet, ShieldCheck, Image as ImageIcon, X, Ban, Heart, Droplets, Trash2, Undo2, Users, Landmark, Zap, KeyRound, Pencil, ClipboardList, MessageCircle, Accessibility, Archive } from "lucide-react";
+import { Search, Filter, CheckCircle, XCircle, Eye, Download, ChevronLeft, ChevronRight, ChevronDown, User, Mail, MailCheck, MailX, Send, Loader2, Phone, CreditCard, Hash, Calendar, MapPin, Tag, Info, FileSpreadsheet, ShieldCheck, Image as ImageIcon, X, Ban, Heart, Droplets, Trash2, Undo2, Users, Landmark, Zap, KeyRound, Pencil, ClipboardList, MessageCircle, Accessibility, Archive } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,7 +50,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
-import { sendNotificationBatch } from "@/lib/notificaciones-cliente";
+import { sendNotificationBatchBlocks } from "@/lib/notificaciones-cliente";
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-accounts";
 import {
   bibBoxBloquesRangeLabel,
@@ -357,10 +357,23 @@ export default function AdminInscripcionesPage() {
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [rejectTargetIds, setRejectTargetIds] = useState<string[]>([]);
   const [rejectReason, setRejectReason] = useState("");
-  // ── Envío CONTROLADO de correos de confirmación (lotes de 50, pausa 1,2 s) ──
+  // ── Envío CONTROLADO de correos de confirmación (bloques pequeños con pausa) ──
   const [mailSending, setMailSending] = useState(false);
   const [mailProgress, setMailProgress] = useState<{ done: number; total: number; sent: number; failed: number } | null>(null);
   const mailCancelRef = useRef(false);
+  // Resumen FINAL del envío masivo (persistente hasta cerrarlo): cuántos
+  // salieron bien, cuántos fallaron y el detalle de cada error — los fallos
+  // NUNCA bloquean al resto del lote.
+  const [mailSummary, setMailSummary] = useState<{
+    sent: number;
+    failed: number;
+    skippedAlreadySent: number;
+    canceled: boolean;
+    errors: Array<{ id: string; name?: string; error: string }>;
+  } | null>(null);
+  // «Disposición de los dorsales» COLAPSABLE: por defecto cerrado para no
+  // ocupar espacio vertical — la tabla de corredores es la protagonista.
+  const [bibMapOpen, setBibMapOpen] = useState(false);
 
   // ── Eliminación por lotes según el estado del evento ──
   const [batchOpen, setBatchOpen] = useState(false);
@@ -888,30 +901,29 @@ export default function AdminInscripcionesPage() {
     }
   };
 
-  /** Envía el correo de confirmación a las inscripciones seleccionadas, UNA
-   *  POR UNA con pausa de 1,2 s (anti límite de Resend / anti spam). Cada
-   *  envío actualiza su estado en el servidor (ENVIADO con fecha / ERROR con
-   *  motivo) y la tabla se refresca al terminar — nadie recibe el correo dos
-   *  veces aunque se reintente. */
+  /** Envía el correo de confirmación a TODAS las inscripciones seleccionadas
+   *  con UN SOLO CLIC: sin confirmación intermedia — la selección ya fue
+   *  deliberada, el anti doble envío impide repetir correos y el progreso
+   *  permite cancelar a mitad. El cliente reparte los ids en bloques pequeños
+   *  y /notificar-bulk los procesa EN COLA server-side con pausa de 0,9 s
+   *  entre envíos (anti límite de Resend). Cada envío actualiza su estado en
+   *  el servidor (ENVIADO con fecha / ERROR con motivo) y la tabla se
+   *  refresca al terminar — nadie recibe el correo dos veces aunque se
+   *  reintente. Los fallos NO bloquean al resto: quedan listados en el
+   *  resumen final persistente. */
   const sendNotificationsToSelected = async () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
-    if (
-      !window.confirm(
-        `¿Enviar el correo de confirmación a ${ids.length} inscripción(es)?
-
-Se envía UN correo por atleta con pausa de 1,2 segundos entre envíos (protege el límite de Resend y evita spam). Si una cuenta fue creada sin contraseña, el correo incluye el enlace para activarla creando su contraseña.
-
-Quien ya recibió el correo NO lo recibe de nuevo.`
-      )
-    ) {
-      return;
-    }
     setMailSending(true);
     mailCancelRef.current = false;
+    setMailSummary(null);
     setMailProgress({ done: 0, total: ids.length, sent: 0, failed: 0 });
     try {
-      const result = await sendNotificationBatch(ids, {
+      const nombreDe = (id: string) => {
+        const reg = registrations.find((r) => r.id === id);
+        return reg ? getRunnerName(reg) : undefined;
+      };
+      const result = await sendNotificationBatchBlocks(ids, {
         onProgress: (p) =>
           setMailProgress({
             done: p.done,
@@ -921,8 +933,22 @@ Quien ya recibió el correo NO lo recibe de nuevo.`
           }),
         shouldContinue: () => !mailCancelRef.current,
       });
+      // Resumen FINAL persistente (se cierra con la X o al lanzar otro envío)
+      setMailSummary({
+        sent: result.sent,
+        failed: result.failed,
+        skippedAlreadySent: result.skippedAlreadySent,
+        canceled: result.canceled,
+        errors: result.errors.map((e) => ({
+          id: e.id,
+          name: nombreDe(e.id),
+          error: e.error,
+        })),
+      });
       toast({
-        title: "Envío de notificaciones completado",
+        title: result.canceled
+          ? "Envío cancelado"
+          : "Envío de notificaciones completado",
         description: `${result.sent} correo(s) enviado(s)${
           result.failed ? ` · ${result.failed} con error` : ""
         }${result.skippedAlreadySent ? ` · ${result.skippedAlreadySent} ya enviados antes (omitidos)` : ""}`,
@@ -1742,88 +1768,6 @@ Quien ya recibió el correo NO lo recibe de nuevo.`
         </div>
       </div>
 
-      {/* MAPA DE OCUPACIÓN DE DORSALES del evento seleccionado — los mismos
-          tramos correlativos que configura el generador de categorías: cada
-          tramo (Desde–Hasta) es exclusivo de su categoría y muestra su caja
-          física de entrega y ocupación real (asignados al aprobar, reservados
-          manualmente y libres). Informativo: nunca bloquea la gestión. */}
-      {eventFilter !== "all" && bibTramos.length > 0 && (
-        <div className="rounded-xl border shadow-sm bg-white p-4 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-foreground">
-              Disposición de los dorsales{bibMapEvent ? ` · ${bibMapEvent.title}` : ""}
-            </p>
-            <p className="text-[11px] text-muted-foreground">
-              Cada tramo es exclusivo de su categoría · la caja física se comparte entre tramos consecutivos · el número real se asigna al aprobar
-            </p>
-          </div>
-          {bibMapCuts.length === 0 && (
-            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
-              Sin cortes definidos en este evento: las cajas se numeran por el tamaño de bloque (Caja 1, Caja 2…). Defínelas en el editor del evento (Módulo generador de categorías → Cortes de caja) para controlar el rango exacto de cada una.
-            </p>
-          )}
-          <div className="flex flex-col gap-1.5">
-            {bibTramos.map((t) => {
-              const pct =
-                t.used != null && t.size > 0
-                  ? Math.round((t.used / t.size) * 100)
-                  : null;
-              const assigned =
-                t.used != null && t.reservedCount != null
-                  ? t.used - t.reservedCount
-                  : null;
-              const free = t.used != null ? t.size - t.used : null;
-              return (
-                <div
-                  key={t.id}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/20 px-3 py-1.5 text-xs"
-                >
-                  <span className="font-mono font-bold text-foreground">
-                    {t.start}–{t.end}
-                  </span>
-                  {t.distanceLabel && (
-                    <span className="text-[10px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5">
-                      {t.distanceLabel}
-                    </span>
-                  )}
-                  <span className="font-medium text-foreground min-w-[120px]">
-                    {t.name}
-                  </span>
-                  <span className="text-[11px] font-medium text-orange-700 bg-orange-50 border border-orange-200 rounded px-1.5 py-0.5">
-                    {t.caja}
-                  </span>
-                  {pct != null && assigned != null && t.reservedCount != null ? (
-                    <div className="flex items-center gap-2 ml-auto min-w-[180px]">
-                      <div className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden">
-                        <div
-                          className={cn(
-                            "h-full rounded-full transition-all",
-                            pct >= 90
-                              ? "bg-red-500"
-                              : pct >= 70
-                                ? "bg-amber-500"
-                                : "bg-emerald-500"
-                          )}
-                          style={{ width: `${Math.min(100, pct)}%` }}
-                        />
-                      </div>
-                      <span className="text-[10px] text-muted-foreground whitespace-nowrap">
-                        {assigned} asignados · {t.reservedCount} reservados ·{" "}
-                        {free} libres
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="text-[10px] text-muted-foreground ml-auto">
-                      Cargando ocupación…
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Barra de acciones masivas */}
       {selectedIds.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50/70 px-4 py-3">
@@ -1850,7 +1794,7 @@ Quien ya recibió el correo NO lo recibe de nuevo.`
               disabled={bulkWorking || mailSending}
               className="border-blue-300 text-blue-600 hover:bg-blue-100"
               onClick={sendNotificationsToSelected}
-              title="Envía el correo de confirmación a las seleccionadas, una por una con pausa de 1,2 s (Resend). Quien ya lo recibió no lo recibe de nuevo."
+              title="UN clic: envía el correo de confirmación a TODAS las seleccionadas de una sola vez (bloques pequeños con pausa anti límite de Resend). Si una cuenta fue creada sin contraseña, el correo incluye el enlace para activarla. Quien ya lo recibió no lo recibe de nuevo."
             >
               {mailSending ? (
                 <VbrLoader className="size-4" />
@@ -1904,7 +1848,7 @@ Quien ya recibió el correo NO lo recibe de nuevo.`
               Enviando correos… {mailProgress.done}/{mailProgress.total}
             </span>
             <span className="text-xs text-blue-700">
-              {mailProgress.sent} enviados{mailProgress.failed ? ` · ${mailProgress.failed} con error` : ""} · pausa 1,2 s entre envíos
+              {mailProgress.sent} enviados{mailProgress.failed ? ` · ${mailProgress.failed} con error` : ""} · bloques de 5 · pausa 0,9 s entre envíos
             </span>
             <Button
               size="sm"
@@ -1923,6 +1867,80 @@ Quien ya recibió el correo NO lo recibe de nuevo.`
               style={{ width: `${mailProgress.total ? Math.round((mailProgress.done / mailProgress.total) * 100) : 0}%` }}
             />
           </div>
+        </div>
+      )}
+
+      {/* Resumen FINAL del envío masivo (persistente hasta cerrarlo): cuántos
+          correos salieron bien, cuántos ya estaban enviados y el DETALLE de
+          cada fallo — los fallos nunca bloquearon al resto del lote. */}
+      {!mailSending && mailSummary && (
+        <div
+          className={cn(
+            "rounded-xl border px-4 py-3 space-y-2",
+            mailSummary.failed > 0
+              ? "border-amber-300 bg-amber-50"
+              : "border-emerald-200 bg-emerald-50"
+          )}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            {mailSummary.failed > 0 ? (
+              <MailX className="size-4 text-amber-600" />
+            ) : (
+              <MailCheck className="size-4 text-emerald-600" />
+            )}
+            <span
+              className={cn(
+                "text-sm font-semibold",
+                mailSummary.failed > 0 ? "text-amber-800" : "text-emerald-800"
+              )}
+            >
+              Resumen del envío: {mailSummary.sent} enviado
+              {mailSummary.sent === 1 ? "" : "s"} con éxito
+              {mailSummary.skippedAlreadySent
+                ? ` · ${mailSummary.skippedAlreadySent} ya tenía(n) el correo (omitidos)`
+                : ""}
+              {mailSummary.failed ? ` · ${mailSummary.failed} fallaron` : ""}
+              {mailSummary.canceled
+                ? " · lote cancelado a mitad (el resto quedó pendiente)"
+                : ""}
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ml-auto size-7 p-0"
+              aria-label="Cerrar resumen del envío"
+              onClick={() => setMailSummary(null)}
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
+          {mailSummary.failed > 0 && (
+            <ul className="space-y-1 max-h-40 overflow-y-auto vbr-scroll">
+              {mailSummary.errors.map((e) => (
+                <li
+                  key={e.id}
+                  className="text-xs text-amber-900 bg-amber-100/70 border border-amber-200 rounded px-2 py-1"
+                >
+                  <span className="font-semibold">
+                    {e.name || "Inscripción"}{" "}
+                    <span className="font-mono text-[10px] text-amber-700">
+                      (#{e.id.slice(-6)})
+                    </span>
+                  </span>
+                  {": "}
+                  {e.error}
+                </li>
+              ))}
+            </ul>
+          )}
+          {mailSummary.failed > 0 && (
+            <p className="text-[11px] text-amber-700">
+              Los que fallaron quedaron con estado «Error» en la columna Correo:
+              desmárcalos, vuelve a «Seleccionar los siguientes 50 pendientes de
+              correo» y reenvía — quien ya recibió el correo NO lo recibe de
+              nuevo.
+            </p>
+          )}
         </div>
       )}
 
@@ -2405,6 +2423,111 @@ Quien ya recibió el correo NO lo recibe de nuevo.`
           </>
         )}
       </div>
+
+      {/* MAPA DE OCUPACIÓN DE DORSALES del evento seleccionado — DEBAJO de la
+          tabla de corredores y COLAPSABLE (cerrado por defecto para no ocupar
+          espacio vertical): los mismos tramos correlativos que configura el
+          generador de categorías; cada tramo (Desde–Hasta) es exclusivo de su
+          categoría y muestra su caja física de entrega y ocupación real
+          (asignados al aprobar, reservados manualmente y libres).
+          Informativo: nunca bloquea la gestión. */}
+      {eventFilter !== "all" && bibTramos.length > 0 && (
+        <div className="rounded-xl border shadow-sm bg-white">
+          <button
+            type="button"
+            onClick={() => setBibMapOpen((v) => !v)}
+            className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-left hover:bg-muted/30 transition-colors"
+            aria-expanded={bibMapOpen}
+            title={bibMapOpen ? "Ocultar la disposición de los dorsales" : "Ver la disposición de los dorsales (tramos, cajas y ocupación)"}
+          >
+            <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
+              <ChevronDown
+                className={cn(
+                  "size-4 text-muted-foreground transition-transform",
+                  !bibMapOpen && "-rotate-90"
+                )}
+              />
+              Disposición de los dorsales{bibMapEvent ? ` · ${bibMapEvent.title}` : ""}
+              <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                {bibTramos.length} tramo{bibTramos.length === 1 ? "" : "s"}
+              </Badge>
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              {bibMapOpen
+                ? "Cada tramo es exclusivo de su categoría · la caja física se comparte entre tramos consecutivos · el número real se asigna al aprobar"
+                : "Toca para consultar tramos, cajas y ocupación"}
+            </span>
+          </button>
+          {bibMapOpen && (
+            <div className="px-4 pb-4 space-y-2">
+              {bibMapCuts.length === 0 && (
+                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
+                  Sin cortes definidos en este evento: las cajas se numeran por el tamaño de bloque (Caja 1, Caja 2…). Defínelas en el editor del evento (Módulo generador de categorías → Cortes de caja) para controlar el rango exacto de cada una.
+                </p>
+              )}
+              <div className="flex flex-col gap-1.5">
+                {bibTramos.map((t) => {
+                  const pct =
+                    t.used != null && t.size > 0
+                      ? Math.round((t.used / t.size) * 100)
+                      : null;
+                  const assigned =
+                    t.used != null && t.reservedCount != null
+                      ? t.used - t.reservedCount
+                      : null;
+                  const free = t.used != null ? t.size - t.used : null;
+                  return (
+                    <div
+                      key={t.id}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/20 px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-mono font-bold text-foreground">
+                        {t.start}–{t.end}
+                      </span>
+                      {t.distanceLabel && (
+                        <span className="text-[10px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5">
+                          {t.distanceLabel}
+                        </span>
+                      )}
+                      <span className="font-medium text-foreground min-w-[120px]">
+                        {t.name}
+                      </span>
+                      <span className="text-[11px] font-medium text-orange-700 bg-orange-50 border border-orange-200 rounded px-1.5 py-0.5">
+                        {t.caja}
+                      </span>
+                      {pct != null && assigned != null && t.reservedCount != null ? (
+                        <div className="flex items-center gap-2 ml-auto min-w-[180px]">
+                          <div className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className={cn(
+                                "h-full rounded-full transition-all",
+                                pct >= 90
+                                  ? "bg-red-500"
+                                  : pct >= 70
+                                    ? "bg-amber-500"
+                                    : "bg-emerald-500"
+                              )}
+                              style={{ width: `${Math.min(100, pct)}%` }}
+                            />
+                          </div>
+                          <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                            {assigned} asignados · {t.reservedCount} reservados ·{" "}
+                            {free} libres
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-muted-foreground ml-auto">
+                          Cargando ocupación…
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
         </>
       ) : (
         /* ══════════════════════════════════════════════════════ */

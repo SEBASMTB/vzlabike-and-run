@@ -1,0 +1,795 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { FileSpreadsheet, Download, UploadCloud, CheckCircle2, AlertTriangle, XCircle, RotateCcw, History, Info, Mail } from "lucide-react";
+import { VbrLoader } from "@/components/VbrLoader";
+import { sendNotificationBatch } from "@/lib/notificaciones-cliente";
+
+/**
+ * Admin → Importaciones — migración masiva de inscritos (Excel/CSV) por
+ * evento, SIN exigir cuenta/contraseña a los corredores:
+ *
+ *  1. Se elige el evento y se sube el archivo (o se descarga la plantilla).
+ *  2. VISTA PREVIA: valida fila por fila (obligatorios, duplicados por
+ *     cédula, dorsales repetidos, modalidades contra las pestañas del
+ *     evento) SIN escribir nada en la base de datos.
+ *  3. CONFIRMAR: aplica la carga y la vincula a un LOTE del evento.
+ *  4. HISTORIAL: cada lote puede REVERTIRSE con un clic — borra solo las
+ *     inscripciones de ese lote y libera sus dorsales; jamás toca las
+ *     inscripciones manuales, otros eventos ni otros lotes.
+ */
+
+interface EventOption {
+  id: string;
+  title: string;
+  slug: string;
+}
+
+interface PreviewPlan {
+  edad: number | null;
+  categoryId: string | null;
+  categoryName: string;
+  categoriaDetalle: string;
+  categoriaMode: "especial" | "edad" | "";
+  accountAction: "nueva" | "existente" | "sin-correo";
+}
+
+interface PreviewRow {
+  row: number;
+  data: {
+    firstName: string;
+    lastName: string;
+    idNumber: string;
+    documentType: string;
+    email: string;
+    phone: string;
+    gender: string;
+    dateOfBirth: string;
+    distanceLabel: string;
+    bibNumber: number | null;
+    category: string;
+    shirtSize: string;
+    team: string;
+    estado: string;
+    ciudad: string;
+  };
+  status: "ok" | "error" | "warning";
+  message: string;
+  plan?: PreviewPlan;
+}
+
+interface PreviewResult {
+  event: { id: string; title: string; slug: string; date?: string; ageCalcMode?: string };
+  filename: string;
+  totalRows: number;
+  okCount: number;
+  errorCount: number;
+  warningCount: number;
+  cuentas: { nuevas: number; existentes: number; sinCorreo: number };
+  categoriasPorEdad: number;
+  siguienteDorsalLibre: number;
+  rows: PreviewRow[];
+  unmappedHeaders: string[];
+}
+
+interface ApplySummary {
+  inserted: number;
+  skipped: number;
+  accountsCreated: number;
+  accountsLinked: number;
+  bibWarnings: number;
+}
+
+interface BatchRow {
+  id: string;
+  eventTitle: string;
+  eventSlug: string;
+  filename: string;
+  totalRows: number;
+  insertedRows: number;
+  skippedRows: number;
+  status: string;
+  notes: string;
+  revertedAt: string | null;
+  createdAt: string;
+  currentRows: number;
+}
+
+function downloadPlantilla() {
+  const header = [
+    "Cédula",
+    "Nombre",
+    "Apellido",
+    "Correo",
+    "Teléfono",
+    "Género (M/F)",
+    "Fecha de nacimiento",
+    "Modalidad",
+    "Dorsal",
+    "Categoría",
+    "Talla",
+    "Equipo",
+    "Estado",
+    "Ciudad",
+  ].join(";");
+  const ejemplo = [
+    "V-12345678",
+    "María",
+    "Pérez",
+    "maria@correo.com",
+    "04141234567",
+    "F",
+    "15/03/1990",
+    "21K",
+    "101",
+    "",
+    "S",
+    "Team VBR",
+    "Distrito Capital",
+    "Caracas",
+  ].join(";");
+  const ejemplo2 = [
+    "18234567",
+    "Juan",
+    "Gómez",
+    "",
+    "",
+    "M",
+    "07/11/1985",
+    "21K",
+    "",
+    "",
+    "M",
+    "",
+    "Miranda",
+    "Los Teques",
+  ].join(";");
+  const csv = "\uFEFF" + header + "\n" + ejemplo + "\n" + ejemplo2 + "\n";
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "plantilla-importacion-inscritos.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function ImportacionesPage() {
+  const [events, setEvents] = useState<EventOption[]>([]);
+  const [eventId, setEventId] = useState<string>("");
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [validating, setValidating] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [summary, setSummary] = useState<ApplySummary | null>(null);
+  // Opciones de la carga:
+  // - createUsers: crear la cuenta de usuario del atleta (Importado / Sin contraseña)
+  // - noAutoEmails: NO enviar correos al importar (default ON — se revisa
+  //   primero y se envían después por lotes de 50 desde Inscripciones)
+  // - bibStart: dorsal inicial del correlativo automático (vacío = siguiente libre)
+  const [createUsers, setCreateUsers] = useState(true);
+  const [noAutoEmails, setNoAutoEmails] = useState(true);
+  const [bibStart, setBibStart] = useState<string>("");
+  const [batches, setBatches] = useState<BatchRow[]>([]);
+  const [revertingId, setRevertingId] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const loadEvents = useCallback(async () => {
+    try {
+      const res = await fetch("/api/events?fresh=1");
+      const data = await res.json();
+      // La API devuelve ARRAY PLANO (con o sin ?fresh=1): se acepta ambas
+      // formas {events:[…]} y […] para que el selector nunca quede vacío.
+      const raw: Array<Record<string, unknown>> = Array.isArray(data?.events)
+        ? data.events
+        : Array.isArray(data)
+          ? data
+          : [];
+      const list: EventOption[] = raw.map((e) => ({
+        id: String(e.id),
+        title: String(e.title),
+        slug: String(e.slug),
+      }));
+      setEvents(list);
+    } catch {
+      toast.error("No se pudieron cargar los eventos");
+    }
+  }, []);
+
+  const loadBatches = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/importaciones", { cache: "no-store" });
+      const data = await res.json();
+      setBatches(Array.isArray(data?.batches) ? data.batches : []);
+    } catch {
+      // silencioso: el historial es informativo
+    }
+  }, []);
+
+  useEffect(() => {
+    loadEvents();
+    loadBatches();
+  }, [loadEvents, loadBatches]);
+
+  const validate = async () => {
+    if (!eventId) {
+      toast.error("Primero selecciona el evento");
+      return;
+    }
+    if (!file) {
+      toast.error("Selecciona el archivo Excel o CSV");
+      return;
+    }
+    setValidating(true);
+    setPreview(null);
+    try {
+      const form = new FormData();
+      form.append("eventId", eventId);
+      form.append("file", file);
+      const res = await fetch("/api/admin/importaciones/preview", {
+        method: "POST",
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "No se pudo validar el archivo");
+      setPreview(data);
+      setSummary(null);
+      setBibStart(String(data.siguienteDorsalLibre || ""));
+      toast.success(
+        `Validado: ${data.okCount} listas, ${data.errorCount} con error, ${data.warningCount} con avisos`
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Error al validar");
+    } finally {
+      setValidating(false);
+    }
+  };
+
+  const apply = async () => {
+    if (!eventId || !file || !preview) return;
+    const importables = preview.rows.filter((r) => r.status !== "error");
+    if (importables.length === 0) return;
+    const cuentasTxt = createUsers
+      ? `Se crearán ${preview.cuentas.nuevas} cuentas de usuario sin contraseña (activación por correo).`
+      : "NO se crearán cuentas de usuario.";
+    const correosTxt = noAutoEmails
+      ? "NO se enviarán correos ahora: quedan «Pendiente» para enviarlos por lotes de 50 desde Inscripciones."
+      : "AL TERMINAR se enviarán los correos de confirmación automáticamente (pausa 1,2 s entre cada envío).";
+    if (
+      !window.confirm(
+        `¿Importar ${importables.length} inscripciones al evento seleccionado?
+
+Estado: CONFIRMADO (aprobado) desde el primer momento — suma a los cupos.
+Dorsal inicial: ${bibStart || "automático (siguiente libre)"} — el archivo lo respeta si trae la columna Dorsal.
+Categoría: automática por fecha de nacimiento (la columna del archivo solo manda si coincide con una categoría especial).
+${cuentasTxt}
+${correosTxt}
+
+Podrás revertir este lote completo desde el historial si algo sale mal.`
+      )
+    ) {
+      return;
+    }
+    setApplying(true);
+    setSummary(null);
+    const CHUNK = 25;
+    const chunks: PreviewRow[][] = [];
+    for (let i = 0; i < importables.length; i += CHUNK) {
+      chunks.push(importables.slice(i, i + CHUNK));
+    }
+    setProgress({ done: 0, total: importables.length });
+    try {
+      let batchId = "";
+      const acum: ApplySummary = {
+        inserted: 0,
+        skipped: 0,
+        accountsCreated: 0,
+        accountsLinked: 0,
+        bibWarnings: 0,
+      };
+      const insertedIds: string[] = [];
+      for (let ci = 0; ci < chunks.length; ci++) {
+        const res = await fetch("/api/admin/importaciones/apply", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eventId,
+            batchId,
+            filename: preview.filename,
+            totalRows: preview.totalRows,
+            options: {
+              createUsers,
+              bibStart: bibStart ? Number(bibStart) : null,
+            },
+            rows: chunks[ci].map((r) => ({
+              row: r.row,
+              ...r.data,
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || "Error al importar");
+        batchId = data.batchId || batchId;
+        acum.inserted += data.chunkInserted || 0;
+        acum.skipped += data.chunkSkipped || 0;
+        acum.accountsCreated += data.accountsCreated || 0;
+        acum.accountsLinked += data.accountsLinked || 0;
+        acum.bibWarnings += data.bibWarnings || 0;
+        if (Array.isArray(data.insertedIds)) insertedIds.push(...data.insertedIds);
+        setProgress({
+          done: Math.min((ci + 1) * CHUNK, importables.length),
+          total: importables.length,
+        });
+      }
+
+      // Envío automático OPCIONAL (casilla «No enviar correos» DESMARCADA):
+      // los correos salen igual con pausa de 1,2 s entre cada envío vía Resend.
+      if (!noAutoEmails && insertedIds.length > 0) {
+        setProgress({
+          done: 0,
+          total: insertedIds.length,
+        });
+        const mailResult = await sendNotificationBatch(insertedIds, {
+          onProgress: (p) => setProgress({ done: p.done, total: p.total }),
+        });
+        acum.bibWarnings += mailResult.failed; // conservado en el resumen
+      }
+
+      setSummary(acum);
+      toast.success(
+        `Importación aplicada: ${acum.inserted} inscripciones CONFIRMADAS · ${acum.accountsCreated} cuentas nuevas sin contraseña${
+          acum.skipped ? ` · ${acum.skipped} omitidas` : ""
+        }`,
+        { duration: 8000 }
+      );
+      setPreview(null);
+      setFile(null);
+      setBibStart("");
+      if (inputRef.current) inputRef.current.value = "";
+      await loadBatches();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Error al importar (el lote queda en el historial para revisar/revertir)"
+      );
+      await loadBatches();
+    } finally {
+      setApplying(false);
+      setProgress(null);
+    }
+  };
+
+  const revert = async (batch: BatchRow) => {
+    if (
+      !window.confirm(
+        `¿Revertir el lote "${batch.filename}" del evento ${batch.eventTitle}?\n\nSe ELIMINARÁN las ${batch.currentRows} inscripciones creadas por este lote y sus dorsales quedarán libres.\n\nLas inscripciones manuales, de otros eventos y de otros lotes NO se tocan.`
+      )
+    ) {
+      return;
+    }
+    setRevertingId(batch.id);
+    try {
+      const res = await fetch("/api/admin/importaciones/revert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ batchId: batch.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Error al revertir");
+      toast.success(`Lote revertido: ${data.reverted} inscripciones eliminadas, dorsales liberados`);
+      await loadBatches();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Error al revertir");
+    } finally {
+      setRevertingId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Encabezado */}
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+          <FileSpreadsheet className="size-6 text-red-500" />
+          Importaciones masivas
+        </h1>
+        <p className="text-sm text-gray-500 mt-1">
+          Carga las inscripciones desde Excel/CSV sin que los corredores
+          necesiten cuenta ni contraseña. Todo queda por lote, reversible.
+        </p>
+      </div>
+
+      {/* Paso 1-2: evento + archivo + validar */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">1 · Cargar archivo</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Evento destino</Label>
+              <Select value={eventId} onValueChange={setEventId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecciona el evento…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {events.map((e) => (
+                    <SelectItem key={e.id} value={e.id}>
+                      {e.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Archivo Excel / CSV</Label>
+              <Input
+                ref={inputRef}
+                type="file"
+                accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] || null);
+                  setPreview(null);
+                }}
+                className="cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={validate}
+              disabled={validating || !eventId || !file}
+              className="gradient-primary text-white"
+            >
+              {validating ? (
+                <VbrLoader className="size-4 mr-2" />
+              ) : (
+                <UploadCloud className="size-4 mr-2" />
+              )}
+              Validar archivo (vista previa)
+            </Button>
+            <Button variant="outline" onClick={downloadPlantilla}>
+              <Download className="size-4 mr-2" />
+              Descargar plantilla CSV
+            </Button>
+          </div>
+
+          {/* Opciones de la carga masiva */}
+          <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-3">
+            <p className="text-xs font-semibold text-gray-700 uppercase tracking-wide">
+              Opciones de la carga
+            </p>
+            <div className="grid sm:grid-cols-3 gap-3">
+              <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={createUsers}
+                  onChange={(e) => setCreateUsers(e.target.checked)}
+                  className="size-4 mt-0.5 accent-red-600"
+                />
+                <span>
+                  <strong>Crear cuentas de usuario</strong> sin contraseña
+                  (estado «Importado»: se activan por correo o «¿Olvidaste tu
+                  contraseña?»)
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={noAutoEmails}
+                  onChange={(e) => setNoAutoEmails(e.target.checked)}
+                  className="size-4 mt-0.5 accent-red-600"
+                />
+                <span>
+                  <strong>No enviar correos automáticamente al importar</strong>
+                  (recomendado: revisa primero y envía luego por lotes de 50)
+                </span>
+              </label>
+              <div className="space-y-1">
+                <Label className="text-xs">Dorsal inicial (correlativo)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={bibStart}
+                  onChange={(e) => setBibStart(e.target.value)}
+                  placeholder="Automático (siguiente libre)"
+                  className="h-9"
+                />
+                <p className="text-[10px] text-gray-400">
+                  Si el archivo trae columna Dorsal, se respeta esa.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg bg-blue-50 border border-blue-100 p-3 text-xs text-blue-900 flex gap-2">
+            <Info className="size-4 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p>
+                Los encabezados se reconocen automáticamente: Cédula,
+                Nombre, Apellido, Correo, Teléfono, Género, Fecha de
+                nacimiento, Modalidad, Dorsal, Categoría, Talla, Equipo,
+                Estado, Ciudad. Sin ceros a la izquierda ni puntos:
+                «V-0012.345.678» y «12345678» son la misma cédula.
+              </p>
+              <p>
+                Se omiten (sin duplicar) las cédulas ya inscritas en el
+                evento y no se crean cuentas repetidas por correo. La
+                CATEGORÍA se calcula sola con la fecha de nacimiento dentro
+                de los rangos del evento (la columna Categoría del archivo
+                solo manda si coincide con una categoría especial: Élite,
+                Silla de Ruedas, Caminata…). Los inscritos quedan
+                CONFIRMADOS desde el primer momento (suman a los cupos).
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Paso 3: vista previa / confirmar */}
+      {preview && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">
+              2 · Vista previa — {preview.filename}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <Badge className="bg-green-100 text-green-700 border border-green-200 hover:bg-green-100">
+                <CheckCircle2 className="size-3 mr-1" /> {preview.okCount} listas
+              </Badge>
+              {preview.errorCount > 0 && (
+                <Badge className="bg-red-100 text-red-700 border border-red-200 hover:bg-red-100">
+                  <XCircle className="size-3 mr-1" /> {preview.errorCount} con error (se omiten)
+                </Badge>
+              )}
+              {preview.warningCount > 0 && (
+                <Badge className="bg-amber-100 text-amber-700 border border-amber-200 hover:bg-amber-100">
+                  <AlertTriangle className="size-3 mr-1" /> {preview.warningCount} con avisos
+                </Badge>
+              )}
+              <span className="text-xs text-gray-500 self-center">
+                {preview.totalRows} filas leídas · destino: {preview.event.title}
+              </span>
+            </div>
+
+            {preview.unmappedHeaders.length > 0 && (
+              <p className="text-xs text-amber-700">
+                Columnas no reconocidas (se ignoran):{" "}
+                {preview.unmappedHeaders.join(", ")}
+              </p>
+            )}
+
+            <div className="border rounded-lg overflow-x-auto max-h-96 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-gray-50 sticky top-0">
+                  <tr>
+                    <th className="px-2 py-2 text-left">Fila</th>
+                    <th className="px-2 py-2 text-left">Cédula</th>
+                    <th className="px-2 py-2 text-left">Nombre</th>
+                    <th className="px-2 py-2 text-left">Modalidad</th>
+                    <th className="px-2 py-2 text-left">Edad</th>
+                    <th className="px-2 py-2 text-left">Categoría (auto)</th>
+                    <th className="px-2 py-2 text-left">Cuenta</th>
+                    <th className="px-2 py-2 text-left">Dorsal</th>
+                    <th className="px-2 py-2 text-left">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {preview.rows.map((r) => (
+                    <tr key={r.row} className={r.status === "error" ? "bg-red-50/60" : r.status === "warning" ? "bg-amber-50/50" : ""}>
+                      <td className="px-2 py-1.5">{r.row}</td>
+                      <td className="px-2 py-1.5 font-mono">
+                        {r.data.documentType === "PASAPORTE" ? r.data.idNumber : r.data.idNumber}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {r.data.firstName} {r.data.lastName}
+                      </td>
+                      <td className="px-2 py-1.5">{r.data.distanceLabel || "—"}</td>
+                      <td className="px-2 py-1.5">{r.plan?.edad ?? "—"}</td>
+                      <td className="px-2 py-1.5">
+                        {r.plan?.categoryName ? (
+                          <span
+                            title={r.plan.categoriaDetalle}
+                            className={r.plan.categoriaMode === "especial" ? "text-purple-700 font-medium" : "text-gray-700"}
+                          >
+                            {r.plan.categoryName}
+                            {r.plan.categoriaMode === "especial" && " ✦"}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400" title={r.plan?.categoriaDetalle || ""}>—</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {r.plan?.accountAction === "nueva" ? (
+                          <span className="text-blue-700" title="Se crea sin contraseña; el atleta la activa por correo">Nueva sin clave</span>
+                        ) : r.plan?.accountAction === "existente" ? (
+                          <span className="text-gray-500" title="Ya tiene cuenta: no se duplica">Ya tiene</span>
+                        ) : (
+                          <span className="text-gray-400">Sin correo</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {r.data.bibNumber !== null ? r.data.bibNumber : <span className="text-gray-400">auto</span>}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {r.status === "ok" ? (
+                          <span className="text-green-700 font-medium">Lista</span>
+                        ) : r.status === "warning" ? (
+                          <span className="text-amber-700 font-medium" title={r.message}>
+                            Aviso
+                          </span>
+                        ) : (
+                          <span className="text-red-700 font-medium" title={r.message}>
+                            {r.message || "Error"}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {progress && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
+                <div className="flex items-center gap-2 text-sm text-blue-900">
+                  <VbrLoader className="size-4" />
+                  {progress.done < (preview.totalRows || 0) || !applying
+                    ? `Procesando ${progress.done}/${progress.total}…`
+                    : `Procesando ${progress.done}/${progress.total}…`}
+                </div>
+                <div className="mt-2 h-2 rounded-full bg-blue-100 overflow-hidden">
+                  <div
+                    className="h-full bg-blue-600 transition-all"
+                    style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {summary && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 flex flex-wrap gap-x-6 gap-y-1">
+                <span><strong>{summary.inserted}</strong> inscripciones confirmadas</span>
+                <span><strong>{summary.accountsCreated}</strong> cuentas nuevas sin contraseña</span>
+                {summary.accountsLinked > 0 && <span><strong>{summary.accountsLinked}</strong> cuentas vinculadas</span>}
+                {summary.skipped > 0 && <span className="text-amber-700"><strong>{summary.skipped}</strong> omitidas</span>}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={apply} disabled={applying || preview.okCount + preview.warningCount === 0} className="gradient-primary text-white">
+                {applying ? (
+                  <>
+                    <VbrLoader className="size-4 mr-2" />
+                    Importando… (por lotes de 25, no cierres la pestaña)
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="size-4 mr-2" />
+                    Confirmar e importar {preview.okCount + preview.warningCount} inscripciones
+                  </>
+                )}
+              </Button>
+              {!noAutoEmails && !applying && (
+                <span className="text-xs text-amber-700 flex items-center gap-1">
+                  <Mail className="size-3.5" />
+                  Al confirmar se enviarán los correos automáticamente (pausa 1,2 s entre envíos)
+                </span>
+              )}
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setPreview(null);
+                  setFile(null);
+                  if (inputRef.current) inputRef.current.value = "";
+                }}
+              >
+                Cancelar
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Historial de lotes */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base flex items-center gap-2">
+            <History className="size-4 text-gray-500" />
+            Historial de lotes importados
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {batches.length === 0 ? (
+            <p className="text-sm text-gray-500 py-4 text-center">
+              Aún no hay importaciones registradas.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {batches.map((b) => (
+                <div key={b.id} className="border rounded-lg p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold">
+                        {b.filename}{" "}
+                        <span className="font-normal text-gray-500">
+                          → {b.eventTitle}
+                        </span>
+                      </p>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        {new Date(b.createdAt).toLocaleString("es-VE")} ·{" "}
+                        {b.status === "APPLIED" ? (
+                          <>
+                            {b.currentRows} inscripciones activas del lote
+                            {b.skippedRows > 0 && ` · ${b.skippedRows} omitidas`}
+                          </>
+                        ) : (
+                          <span className="text-orange-600">
+                            REVERTIDO{" "}
+                            {b.revertedAt &&
+                              `(${new Date(b.revertedAt).toLocaleString("es-VE")})`}
+                          </span>
+                        )}
+                      </p>
+                      {b.notes && (
+                        <p className="text-[11px] text-gray-400 mt-1 max-w-xl break-words">
+                          {b.notes}
+                        </p>
+                      )}
+                    </div>
+                    {b.status === "APPLIED" && b.currentRows > 0 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-red-600 hover:bg-red-50 shrink-0"
+                        onClick={() => revert(b)}
+                        disabled={revertingId === b.id}
+                      >
+                        {revertingId === b.id ? (
+                          <VbrLoader className="size-3.5 mr-1" />
+                        ) : (
+                          <RotateCcw className="size-3.5 mr-1" />
+                        )}
+                        Revertir lote
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <Separator className="my-4" />
+          <p className="text-xs text-gray-400">
+            Revertir un lote SOLO elimina las inscripciones creadas por esa
+            carga (por evento) y libera sus dorsales. Nunca borra la tabla
+            general, ni inscripciones manuales o públicas, ni otros eventos.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
