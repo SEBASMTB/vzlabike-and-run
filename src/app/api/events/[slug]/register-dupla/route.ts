@@ -958,65 +958,134 @@ export async function POST(
     }
 
     // ── Correos: pre-registro a CADA integrante + copia al organizador ──
+    // REGLA DE ENVÍO INDIVIDUAL (dupla):
+    //  - Integrante 1 (titular): recibo SIEMPRE que su correo sea válido.
+    //  - Integrante 2: recibo SOLO si su correo es válido Y DISTINTO del 1 —
+    //    si ambos comparten buzón sale UN solo recibo (sin duplicar correos).
+    //  - Cada recibo muestra el MONTO INDIVIDUAL exacto de ese corredor (lo
+    //    que eligió: kit/maillot propio) con tasa BCV y conversión a Bs, más
+    //    una caja que aclara el TOTAL REAL pagado por la dupla (suma de las
+    //    2 filas congeladas — no 2× un solo monto).
+    // FIABILIDAD: los 3 envíos van en callbacks after() SEPARADOS (si uno
+    // falla no bloquea a los demás) y las funciones de envío reintentan
+    // automáticamente rate-limit/fallos transitorios de Resend (email.ts).
     const distLabel = registrationA.distanceLabel || event.distance;
     const eventDateIso = event.date.toISOString();
+
+    const EMAIL_VALIDO_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    const email1 = String(registrationA.email || "").trim();
+    const email2 = String(registrationB.email || "").trim();
+    const enviarA1 = EMAIL_VALIDO_RE.test(email1);
+    const enviarA2 =
+      EMAIL_VALIDO_RE.test(email2) &&
+      email2.toLowerCase() !== email1.toLowerCase(); // exige distinto del 1
+    if (email1 && !enviarA1) {
+      console.warn(
+        `[API register-dupla] Correo integrante 1 inválido — recibo no enviado (${email1.slice(0, 60)})`
+      );
+    }
+    if (email2 && EMAIL_VALIDO_RE.test(email2) && !enviarA2) {
+      console.warn(
+        "[API register-dupla] Ambos integrantes comparten el mismo correo — se envía UN solo recibo (integrante 1)"
+      );
+    } else if (email2 && !EMAIL_VALIDO_RE.test(email2)) {
+      console.warn(
+        `[API register-dupla] Correo integrante 2 inválido — recibo no enviado (${email2.slice(0, 60)})`
+      );
+    }
+
+    // Totales REALES de la dupla (suma de las 2 filas congeladas, NO 2×)
+    const totalDupla =
+      (registrationA.totalAmount || 0) + (registrationB.totalAmount || 0);
+    const totalDuplaBs =
+      (registrationA.totalAmountBs || 0) + (registrationB.totalAmountBs || 0);
+    const duplaContext = {
+      totalDupla,
+      totalDuplaBs,
+      currency: amounts1.currency,
+    };
+
+    // Kit/maillot elegido por CADA integrante (lo que diferencia sus montos).
+    // Mismo criterio del cobro server-side: solo OPTIONAL con talla + precio
+    // añade dinero; INCLUDED lo trae; NONE sin maillot no tiene kit.
+    const garmentLabel = event.includesJersey ? "maillot" : "franela";
+    const kitLabelDe = (m: DuplaMember): string | undefined => {
+      const opcion = String(event.hasShirtOption || "");
+      if (event.includesJersey) {
+        if (opcion === "OPTIONAL") {
+          if (m.shirtSize && shirtExtraFor(m) > 0) {
+            return `Con maillot (talla ${m.shirtSize}, +$${Number(event.shirtPrice).toFixed(2)} incluidos en tu monto)`;
+          }
+          return "Sin maillot";
+        }
+        return m.shirtSize
+          ? `Maillot incluido (talla ${m.shirtSize})`
+          : "Maillot incluido";
+      }
+      if (opcion === "OPTIONAL") {
+        if (m.shirtSize && shirtExtraFor(m) > 0) {
+          return `Con franela (talla ${m.shirtSize}, +$${Number(event.shirtPrice).toFixed(2)} incluidos en tu monto)`;
+        }
+        return "Sin franela";
+      }
+      if (opcion === "INCLUDED") {
+        return m.shirtSize
+          ? `Franela incluida (talla ${m.shirtSize})`
+          : "Franela incluida";
+      }
+      return undefined; // NONE sin maillot: sin concepto de kit
+    };
+    const kitLabel1 = kitLabelDe(member);
+    const kitLabel2 = kitLabelDe(partner);
+
+    // Banco EMISOR/ORIGEN del pago compartido (sale en el recibo de cada
+    // integrante, como en /register)
+    const bancoEmisor = ["movil", "zelle", "divisas"].includes(
+      String(paymentMethod || "")
+    )
+      ? String(paymentBank || "").trim() || undefined
+      : undefined;
+
+    // Recibo individual de un integrante: sus datos + SU monto congelado +
+    // contexto de dupla (nota de recibo individual + total real de la dupla)
+    const datosRecibo = (reg: typeof registrationA, kitNote?: string) => ({
+      firstName: reg.firstName,
+      lastName: reg.lastName,
+      email: reg.email,
+      eventTitle: event.title,
+      eventDate: eventDateIso,
+      eventLocation: event.location,
+      eventDistance: distLabel,
+      category: categoryName,
+      paymentMethod: paymentMethod,
+      paymentBank: bancoEmisor,
+      distanceLabel: distLabel || undefined,
+      totalAmount: reg.totalAmount || undefined,
+      currency: reg.currency || undefined,
+      bcvRate: reg.bcvRate || undefined,
+      totalAmountBs: reg.totalAmountBs || undefined,
+      kitNote,
+      duplaContext,
+    });
 
     // Correos con after(): se ejecutan DESPUÉS de responder sin que el freeze
     // del lambda de Vercel los mate (un .catch() sin await muere a mitad del
     // envío — por eso no llegaban los correos de pre-inscripción).
-    after(() =>
-      sendPreRegistrationEmail({
-      firstName: registrationA.firstName,
-      lastName: registrationA.lastName,
-      email: registrationA.email,
-      eventTitle: event.title,
-      eventDate: eventDateIso,
-      eventLocation: event.location,
-      eventDistance: distLabel,
-      category: categoryName,
-      paymentMethod: paymentMethod,
-      // Banco emisor/de origen (Pago Móvil, Zelle y Divisas) — sale en el
-      // comprobante de cada integrante
-      paymentBank:
-        ["movil", "zelle", "divisas"].includes(String(paymentMethod || ""))
-          ? String(paymentBank || "").trim()
-          : undefined,
-      distanceLabel: distLabel || undefined,
-      totalAmount: registrationA.totalAmount || undefined,
-      currency: registrationA.currency || undefined,
-      bcvRate: registrationA.bcvRate || undefined,
-      totalAmountBs: registrationA.totalAmountBs || undefined,
-      }).catch((e) =>
-        console.error("[API register-dupla] email integrante 1:", e)
-      )
-    );
+    if (enviarA1) {
+      after(() =>
+        sendPreRegistrationEmail(datosRecibo(registrationA, kitLabel1)).catch(
+          (e) => console.error("[API register-dupla] email integrante 1:", e)
+        )
+      );
+    }
 
-    after(() =>
-      sendPreRegistrationEmail({
-      firstName: registrationB.firstName,
-      lastName: registrationB.lastName,
-      email: registrationB.email,
-      eventTitle: event.title,
-      eventDate: eventDateIso,
-      eventLocation: event.location,
-      eventDistance: distLabel,
-      category: categoryName,
-      paymentMethod: paymentMethod,
-      // Banco emisor/de origen (Pago Móvil, Zelle y Divisas) — sale en el
-      // comprobante de cada integrante
-      paymentBank:
-        ["movil", "zelle", "divisas"].includes(String(paymentMethod || ""))
-          ? String(paymentBank || "").trim()
-          : undefined,
-      distanceLabel: distLabel || undefined,
-      totalAmount: registrationB.totalAmount || undefined,
-      currency: registrationB.currency || undefined,
-      bcvRate: registrationB.bcvRate || undefined,
-      totalAmountBs: registrationB.totalAmountBs || undefined,
-      }).catch((e) =>
-        console.error("[API register-dupla] email integrante 2:", e)
-      )
-    );
+    if (enviarA2) {
+      after(() =>
+        sendPreRegistrationEmail(datosRecibo(registrationB, kitLabel2)).catch(
+          (e) => console.error("[API register-dupla] email integrante 2:", e)
+        )
+      );
+    }
 
     after(() =>
       sendOrganizerNotificationEmail({
@@ -1026,6 +1095,10 @@ export async function POST(
       eventDistance: event.distance,
       notificationEmails: (event as { notificationEmails?: string })
         .notificationEmails || "",
+      // Copia del organizador: tabla con AMBOS integrantes, opción/kit y
+      // MONTO INDIVIDUAL de cada uno en su fila, y al pie el Total declarado
+      // (suma real de ambos montos — la plantilla nunca asume 2×).
+      isDupla: true,
       participants: [
         {
           firstName: registrationA.firstName,
@@ -1036,6 +1109,7 @@ export async function POST(
           gender: registrationA.gender,
           dateOfBirth: registrationA.dateOfBirth,
           shirtSize: registrationA.shirtSize ?? undefined,
+          kitLabel: kitLabel1,
           category: registrationA.category,
           team: registrationA.team,
           estado: registrationA.estado,
@@ -1056,6 +1130,7 @@ export async function POST(
           gender: registrationB.gender,
           dateOfBirth: registrationB.dateOfBirth,
           shirtSize: registrationB.shirtSize ?? undefined,
+          kitLabel: kitLabel2,
           category: registrationB.category,
           team: registrationB.team,
           estado: registrationB.estado,

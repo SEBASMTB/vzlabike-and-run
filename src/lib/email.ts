@@ -31,6 +31,17 @@ interface EmailRegistrationData {
   currency?: string;   // 'USD' | 'EUR'
   bcvRate?: number;
   totalAmountBs?: number;
+  // CONTEXTO DUPLA (opcional): cuando la inscripción es en dupla, cada correo
+  // muestra el MONTO INDIVIDUAL del integrante y aclara el total real pagado
+  // por la dupla (suma de las 2 filas congeladas — no 2× un solo monto).
+  duplaContext?: {
+    totalDupla: number;
+    totalDuplaBs: number;
+    currency?: string;
+  };
+  // Opción de kit/maillot elegida por ESTE integrante (afecta su monto
+  // individual: «Con maillot (talla M, +$7.00…)» / «Sin maillot»)
+  kitNote?: string;
 }
 
 /** Etiqueta de la divisa para correos (USD default, EUR, COP) */
@@ -39,7 +50,9 @@ function currencySymbol(currency?: string): string {
   return c === "EUR" ? "EUR" : c === "COP" ? "COP" : "USD";
 }
 
-function generatePreRegistrationHTML(data: EmailRegistrationData): string {
+// Exportado SOLO para pruebas unitarias (test-correos-dupla): el HTML del
+// recibo individual debe verificarse con contexto dupla y kit.
+export function generatePreRegistrationHTML(data: EmailRegistrationData): string {
   const formattedDate = formatEventDate(data.eventDate, {
     weekday: "long",
     year: "numeric",
@@ -73,6 +86,39 @@ function generatePreRegistrationHTML(data: EmailRegistrationData): string {
                         </td>
                       </tr>`
       : "";
+
+  // Fila de kit/maillot (opción elegida por ESTE integrante — lo que puede
+  // diferenciar su monto del de su compañero de dupla)
+  const kitRow = data.kitNote
+    ? `<tr>
+                        <td style="padding: 8px 0; border-bottom: 1px solid #e2e8f0;">
+                          <span style="color: #888888; font-size: 13px;">OPCIÓN DE KIT</span><br>
+                          <span style="color: #333333; font-size: 15px; font-weight: 600;">${data.kitNote}</span>
+                        </td>
+                      </tr>`
+    : "";
+
+  // Caja de contexto DUPLA: este recibo es individual + total real de la dupla
+  const duplaBox = (() => {
+    if (!data.duplaContext) return "";
+    const curD = currencySymbol(data.duplaContext.currency || data.currency);
+    const simboloD = curD === "EUR" ? "€" : "$";
+    const bsD =
+      typeof data.duplaContext.totalDuplaBs === "number" &&
+      data.duplaContext.totalDuplaBs > 0
+        ? ` (Bs. ${fmtBs(data.duplaContext.totalDuplaBs)})`
+        : "";
+    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 16px 20px;">
+                    <p style="margin: 0; color: #3730a3; font-size: 14px; line-height: 1.6;">
+                      <strong>Este recibo corresponde a tu inscripción individual dentro de la dupla.</strong><br>
+                      Total pagado por la dupla: <strong>${simboloD}${data.duplaContext.totalDupla.toFixed(2)} ${curD}</strong>${bsD}.
+                    </p>
+                  </td>
+                </tr>
+              </table>`;
+  })();
 
   return `
 <!DOCTYPE html>
@@ -152,6 +198,7 @@ function generatePreRegistrationHTML(data: EmailRegistrationData): string {
                         </td>
                       </tr>
                       ${amountRow}
+                      ${kitRow}
                       <tr>
                         <td style="padding: 8px 0;">
                           <span style="color: #888888; font-size: 13px;">METODO DE PAGO</span><br>
@@ -168,6 +215,8 @@ function generatePreRegistrationHTML(data: EmailRegistrationData): string {
                   </td>
                 </tr>
               </table>
+
+              ${duplaBox}
 
               <!-- Important Notice -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fffbeb; border-radius: 8px; border: 1px solid #fbbf24; margin-bottom: 24px;">
@@ -223,6 +272,96 @@ function generatePreRegistrationHTML(data: EmailRegistrationData): string {
 </html>`;
 }
 
+// ============================================================
+// REINTENTOS TOLERANTES PARA RESEND (rate-limit / fallos transitorios)
+// Los envíos NO pueden romper el flujo de inscripción y SÍ deben resistir
+// un 429 puntual o un fallo de red: se reintenta SOLO ante errores
+// transitorios con espera exponencial; los errores permanentes (API key
+// inválida, dirección rechazada, validación, cuota) NO se reintentan.
+// ============================================================
+
+type ResendErrorShape = {
+  name?: string;
+  message?: string;
+  statusCode?: number | null;
+};
+type ResendSendOutcome = { error: ResendErrorShape | null };
+
+/** ¿El error es transitorio (merece reintento)? 429/5xx/red SÍ; validación, API key o cuota NO. */
+function esErrorTransitorioResend(
+  err?: ResendErrorShape | null,
+  thrown?: unknown
+): boolean {
+  const partes = [
+    err?.name || "",
+    err?.message || "",
+    err?.statusCode != null ? String(err.statusCode) : "",
+    thrown
+      ? String((thrown as { message?: string; code?: string })?.message || thrown)
+      : "",
+    thrown ? String((thrown as { code?: string })?.code || "") : "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  return /rate.?limit|too many requests|\b429\b|internal_server_error|application_error|\b500\b|\b502\b|\b503\b|\b504\b|bad gateway|service unavailable|gateway timeout|fetch failed|failed to fetch|network|econnreset|etimedout|eai_again|econnrefused|ehostunreach|socket hang up|timeout/.test(
+    partes
+  );
+}
+
+const ESPERA_REINTENTO_MS = [1000, 3000, 7000];
+
+/**
+ * Ejecuta un envío a Resend con reintentos ante errores TRANSITORIOS
+ * (rate limit 429, sobrecarga 5xx, fallo de red puntual). Devuelve el error
+ * final — null si el envío salió bien. JAMÁS lanza.
+ * Exportado SOLO para pruebas unitarias (test-correos-dupla).
+ */
+export async function enviarConReintentosResend(
+  etiqueta: string,
+  intentar: () => Promise<ResendSendOutcome>,
+  intentosMax = 3
+): Promise<ResendErrorShape | null> {
+  for (let intento = 1; intento <= intentosMax; intento++) {
+    let resultado: ResendSendOutcome;
+    try {
+      resultado = await intentar();
+    } catch (thrown) {
+      // Excepción de red SIN respuesta del proveedor
+      const transitorio = esErrorTransitorioResend(null, thrown);
+      console.error(
+        `[email] ${etiqueta}: intento ${intento}/${intentosMax} falló${transitorio ? " (transitorio — se reintenta)" : ""}:`,
+        String((thrown as { message?: string })?.message || thrown).slice(
+          0,
+          180
+        )
+      );
+      if (!transitorio || intento === intentosMax) {
+        return { name: "network_error", message: String(thrown).slice(0, 200) };
+      }
+      await new Promise((r) =>
+        setTimeout(
+          r,
+          ESPERA_REINTENTO_MS[Math.min(intento - 1, ESPERA_REINTENTO_MS.length - 1)]
+        )
+      );
+      continue;
+    }
+    if (!resultado.error) return null; // éxito
+    const transitorio = esErrorTransitorioResend(resultado.error);
+    console.error(
+      `[email] ${etiqueta}: intento ${intento}/${intentosMax} rechazado${transitorio ? " (transitorio — se reintenta)" : ""}: ${resultado.error.name || "error"} ${String(resultado.error.message || "").slice(0, 140)}${resultado.error.statusCode != null ? ` (HTTP ${resultado.error.statusCode})` : ""}`
+    );
+    if (!transitorio || intento === intentosMax) return resultado.error;
+    await new Promise((r) =>
+      setTimeout(
+        r,
+        ESPERA_REINTENTO_MS[Math.min(intento - 1, ESPERA_REINTENTO_MS.length - 1)]
+      )
+    );
+  }
+  return null;
+}
+
 export async function sendPreRegistrationEmail(data: EmailRegistrationData): Promise<boolean> {
   try {
     if (!process.env.RESEND_API_KEY) {
@@ -231,12 +370,16 @@ export async function sendPreRegistrationEmail(data: EmailRegistrationData): Pro
     }
 
     const resend = new Resend(process.env.RESEND_API_KEY);
-    const { error } = await resend.emails.send({
-      from: `${FROM_NAME} <${FROM_EMAIL}>`,
-      to: [data.email],
-      subject: `Pre-Registro Confirmado - ${data.eventTitle}`,
-      html: generatePreRegistrationHTML(data),
-    });
+    const error = await enviarConReintentosResend(
+      `pre-registro → ${data.email}`,
+      () =>
+        resend.emails.send({
+          from: `${FROM_NAME} <${FROM_EMAIL}>`,
+          to: [data.email],
+          subject: `Pre-Registro Confirmado - ${data.eventTitle}`,
+          html: generatePreRegistrationHTML(data),
+        }) as unknown as Promise<ResendSendOutcome>
+    );
     if (error) {
       console.error(`Resend rechazó el pre-registro a ${data.email}:`, error);
       return false;
@@ -878,10 +1021,17 @@ interface OrganizerNotificationData {
     currency?: string;
     bcvRate?: number;
     registrationType?: string;
+    // Opción de kit/maillot de ESTE integrante («Con maillot (talla M)…» /
+    // «Sin maillot» / «Franela incluida (talla M)») — va en su propia fila
+    kitLabel?: string;
   }>;
+  /** true si la inscripción vino del flujo DUPLA (2 integrantes, pago conjunto) */
+  isDupla?: boolean;
 }
 
-function generateOrganizerHTML(data: OrganizerNotificationData): string {
+// Exportado SOLO para pruebas unitarias (test-correos-dupla): la copia al
+// organizador en dupla debe verificar montos por fila y total real.
+export function generateOrganizerHTML(data: OrganizerNotificationData): string {
   const formattedDate = data.eventDate
     ? formatEventDate(data.eventDate, {
         weekday: "long",
@@ -897,6 +1047,25 @@ function generateOrganizerHTML(data: OrganizerNotificationData): string {
     pago_movil: "Pago Móvil",
     transferencia: "Transferencia Bancaria",
     efectivo: "Efectivo",
+    cashea: "Cashea (cuotas)",
+  };
+
+  const fmtBsO = (n: number) =>
+    n.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // Monto INDIVIDUAL de cada integrante en su propia fila (divisa + Bs a la
+  // tasa congelada); en dupla NUNCA se asume 2× un mismo monto.
+  const montoCellDe = (
+    p: OrganizerNotificationData["participants"][number]
+  ): string => {
+    if (typeof p.totalAmount !== "number" || p.totalAmount <= 0) return "-";
+    const cur = currencySymbol(p.currency);
+    const simbolo = cur === "EUR" ? "€" : "$";
+    const bs =
+      typeof p.totalAmountBs === "number" && p.totalAmountBs > 0
+        ? `<br><span style="font-size:11px;color:#666;">Bs. ${fmtBsO(p.totalAmountBs)}</span>`
+        : "";
+    return `${simbolo}${p.totalAmount.toFixed(2)} ${cur}${bs}`;
   };
 
   const rows = data.participants
@@ -906,7 +1075,8 @@ function generateOrganizerHTML(data: OrganizerNotificationData): string {
         <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#111;">${p.firstName} ${p.lastName}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.idNumber || "-"}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.category || "-"}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.shirtSize || "-"}${p.jerseySize ? ` / Jersey ${p.jerseySize}` : ""}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.kitLabel || `${p.shirtSize || "-"}${p.jerseySize ? ` / Jersey ${p.jerseySize}` : ""}`}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${montoCellDe(p)}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.phone || p.email || "-"}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${paymentLabels[p.paymentMethod || ""] || p.paymentMethod || "-"}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;color:#333;">${p.paymentRef || "-"}</td>
@@ -996,6 +1166,7 @@ function generateOrganizerHTML(data: OrganizerNotificationData): string {
                     ${data.eventLocation ? `<strong>Lugar:</strong> ${data.eventLocation}<br>` : ""}
                     ${data.eventDistance ? `<strong>Distancia:</strong> ${data.eventDistance}<br>` : ""}
                     ${data.isGroup ? `<strong>Tipo:</strong> Inscripción grupal (${data.participants.length} participantes)${data.responsibleName ? ` — Responsable: ${data.responsibleName}` : ""}` : ""}
+                    ${data.isDupla ? `<strong>Tipo:</strong> Inscripción en DUPLA (2 integrantes — pago conjunto)<br>` : ""}
                   </td>
                 </tr>
               </table>
@@ -1010,7 +1181,8 @@ function generateOrganizerHTML(data: OrganizerNotificationData): string {
                   <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Atleta</th>
                   <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Cédula</th>
                   <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Categoría</th>
-                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Talla</th>
+                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Kit / Talla</th>
+                  <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Monto</th>
                   <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Contacto</th>
                   <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Pago</th>
                   <th align="left" style="padding:8px 10px;font-size:12px;color:#fff;">Ref.</th>
@@ -1025,7 +1197,8 @@ function generateOrganizerHTML(data: OrganizerNotificationData): string {
           <tr>
             <td style="padding: 0 40px 8px 40px;">
               <p style="margin:0;font-size:14px;color:#111;">
-                <strong>Total declarado:</strong> ${totalUsd > 0 ? `$${totalUsd.toFixed(2)} USD` : ""}${totalUsd > 0 && totalEur > 0 ? " + " : ""}${totalEur > 0 ? `€${totalEur.toFixed(2)} EUR` : ""}${totalBs > 0 ? ` / Bs. ${totalBs.toFixed(2)}` : ""}
+                <strong>Total declarado:</strong> ${totalUsd > 0 ? `$${totalUsd.toFixed(2)} USD` : ""}${totalUsd > 0 && totalEur > 0 ? " + " : ""}${totalEur > 0 ? `€${totalEur.toFixed(2)} EUR` : ""}${totalBs > 0 ? ` / Bs. ${fmtBsO(totalBs)}` : ""}
+                ${data.isDupla ? `<span style="font-size:12px;color:#777;"> (suma real de los montos individuales de los 2 integrantes — no es el doble de un solo monto)</span>` : ""}
               </p>
               ${rateNote ? `<p style="margin:4px 0 0 0;font-size:12px;color:#777;">${rateNote}</p>` : ""}
             </td>
@@ -1090,15 +1263,19 @@ export async function sendOrganizerNotificationEmail(
     }
 
     const resend = new Resend(process.env.RESEND_API_KEY);
-    const { error } = await resend.emails.send({
-      from: `${FROM_NAME} <${FROM_EMAIL}>`,
-      to,
-      subject:
-        data.participants.length > 1
-          ? `Nuevas inscripciones (${data.participants.length}) — ${data.eventTitle}`
-          : `Nueva inscripción: ${data.participants[0]?.firstName || ""} ${data.participants[0]?.lastName || ""} — ${data.eventTitle}`,
-      html: generateOrganizerHTML(data),
-    });
+    const error = await enviarConReintentosResend(
+      `copia organizador (${to.join(", ")})`,
+      () =>
+        resend.emails.send({
+          from: `${FROM_NAME} <${FROM_EMAIL}>`,
+          to,
+          subject:
+            data.participants.length > 1
+              ? `Nuevas inscripciones (${data.participants.length}) — ${data.eventTitle}`
+              : `Nueva inscripción: ${data.participants[0]?.firstName || ""} ${data.participants[0]?.lastName || ""} — ${data.eventTitle}`,
+          html: generateOrganizerHTML(data),
+        }) as unknown as Promise<ResendSendOutcome>
+    );
 
     if (error) {
       console.error(

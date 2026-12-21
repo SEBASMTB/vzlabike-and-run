@@ -23,7 +23,9 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
   pero se PERDIÓ por reciclado del sandbox SIN push. Esta reconstrucción final está
   verificada E2E con navegador real y PUESTA EN main.
 - Deploy Vercel: https://vzlabike-and-run.vercel.app
-- Admin: https://vzlabike-and-run.vercel.app/admin/login (pass: vzlabike2024)
+- Admin: https://vzlabike-and-run.vercel.app/admin/login — la contraseña vive SOLO en la
+  variable de entorno ADMIN_PASSWORD de Vercel (NO está en el repo; rotada 2026-12-21 —
+  la antigua vzlabike2024 ya no sirve).
 - Base de datos: Turso (libsql://vzlabikeandrun-vbrresult.aws-us-west-2.turso.io)
 - Sandbox sin credenciales GitHub: para push el usuario debe pasar un token
   (usarlo SOLO en el comando git push y recomendar rotarlo; jamás escribirlo en archivos).
@@ -32,7 +34,58 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO MÁS RECIENTE (2026-12-04 — CATEGORÍA DISCAPACIDAD POR DISTANCIA, Task B) ==
+== LO MÁS RECIENTE (2026-12-21 — CORREOS DE DUPLA: RECIBO INDIVIDUAL POR INTEGRANTE + ORGANIZADOR CON MONTOS REALES + REINTENTOS RESEND) ==
+
+Pedido del usuario (español original): en /api/register-dupla y en los correos de confirmación de
+Dupla (Mixta y Familiar): (1) correo individual para CADA integrante con el MONTO INDIVIDUAL exacto
+de lo que eligió ese corredor (kit/maillot propio) + tasa BCV + conversión a Bs, y debajo la nota
+«Este recibo corresponde a tu inscripción individual dentro de la dupla. Total pagado por la dupla:
+$XX.XX USD (Bs. XX)»; (2) copia para el organizador con la tabla de ambos integrantes indicando
+opción/kit y monto individual de cada uno en su fila, y al pie el Total declarado (suma real de
+ambos montos, NO 2×); (3) los 3 envíos (integrante 1, integrante 2 y organizador) independientes y
+tolerantes a fallos/rate-limit. Guardar todo en Git y no dañar nada.
+
+IMPLEMENTACIÓN:
+- src/lib/email.ts: EmailRegistrationData.duplaContext { totalDupla, totalDuplaBs, currency } +
+  kitNote → caja azul «Este recibo corresponde a tu inscripción individual dentro de la dupla» +
+  fila «OPCIÓN DE KIT»; OrganizerNotificationData.isDupla + participant.kitLabel → columnas
+  «Kit / Talla» y «Monto» por fila + «Tipo: Inscripción en DUPLA» + Total declarado con aclaración
+  «suma real… no es el doble»; cashea etiquetado «Cashea (cuotas)»; export de
+  generatePreRegistrationHTML/generateOrganizerHTML SOLO para tests (patrón generateApprovalHTML).
+- register-dupla/route.ts: validación de emails (integrante 1 válido → recibo; integrante 2 solo
+  si válido Y distinto; mismo buzón → 1 solo recibo con log); kitLabelDe() (maillot/franela ×
+  OPTIONAL con precio/INCLUDED/NONE); duplaContext con la suma real de las 2 filas congeladas;
+  los 3 after() separados conservados (independientes por diseño).
+- Reintentos: enviarConReintentosResend (3 intentos, espera 1s/3s/7s; SOLO transitorios:
+  429/rate_limit_exceeded, 5xx, fetch/ECONNRESET/timeout; NO reintenta validación/API key/cuota)
+  dentro de sendPreRegistrationEmail + sendOrganizerNotificationEmail (beneficia también /register
+  y /register-group); jamás lanza.
+
+VERIFICACIÓN: test-correos-dupla.ts 30/30 (unitarios de HTML y reintentos) · test-dupla-ciclo.ts
+REPARADO y ampliado 33/33 (scripts/polyfill-next-als.ts para after() fuera del runtime — Next
+busca globalThis.AsyncLocalStorage; shim encola correos; reglamentoAccepted que el test viejo no
+enviaba; montos individuales 17/10 con kit OPTIONAL $7 y combinado 27; 3 correos con emails
+distintos / 2 con email compartido) · e2e_dupla_correos.py 11/11 contra `next start` real (201,
+montos, respuesta <6s, correo inválido no rompe, logs confirman after() independientes) ·
+e2e_metodos_pago 18 funcionales OK (1 FAIL de higiene por residuos de suites interrumpidas —
+limpiados con scripts/limpiar-residuos-test.ts; BD local 0 residuos) · tsc 13 preexistentes (0
+nuevos) · next build OK · seed-dupla-correos.ts (—limpiar).
+
+CONTEXTO 2026-12-20/21 (ya en producción): storage Blob verificado modo=blob en los 3 eventos,
+BD 0 base64, aislamiento de borrado (607d645, scripts/verify_blob_produccion.py) · 3 MEJORAS
+GLOBALES del wizard (d02a4ec): «1. Datos bancarios del evento (Realiza tu pago aquí)» bloque
+informativo crema vs «2. Selecciona cómo pagaste…» interactivo (borde en la opción elegida, cuenta
+resaltada «Tu método»), DECLARACIÓN DE ACEPTACIÓN en el recibo final (sello+documento+fecha/hora
+del createdAt del servidor), validación temprana de cédula duplicada via POST /api/events/[slug]/
+check-cedula (comparación normalizada compartida src/lib/cedula.ts; wizard consulta onBlur/debounce
+y BLOQUEA el avance) — 18/18 en producción con scripts/verify_produccion_mejoras.py · bun.lock
+sincronizado con @vercel/blob@3.0.0 (dae3105).
+
+PENDIENTE: decisión de activar Cashea en San Sebastián / La Ruta de la Campaña + datos de cuenta
+Cashea por evento (PUT parcial listo en /api/admin/events/[id]) · dominio del remitente verificado
+en Resend para FROM_EMAIL · usuario debe revocar el PAT entregado por chat y rotar ADMIN_PASSWORD.
+
+== ANTERIOR (2026-12-04 — CATEGORÍA DISCAPACIDAD POR DISTANCIA, Task B) ==
 
 Pedido: categoría Discapacidad (personas con discapacidad) activable por distancia desde el admin,
 casilla en el formulario público, identificable en inscritos y conservando la edad/fecha de
