@@ -36,12 +36,48 @@ export function accountLabel(acc: PaymentAccount): string {
   return PAYMENT_METHOD_LABELS[acc.method] || acc.method || "Cuenta";
 }
 
+/**
+ * Línea "Banco:" limpia — SIN el número de cuenta pegado al nombre.
+ * Dato legacy del editor antiguo podía guardar "Banesco 0134-0123…" (o solo
+ * el número) en `banco`; como justo debajo aparece la línea "Cuenta:", se
+ * recorta cualquier aparición de la cuenta (tal cual o solo-dígitos, con o
+ * sin guiones) y si no queda nada con sentido (vacío o puros dígitos) no se
+ * pinta la línea — el banco real nunca compite con su propio número.
+ */
+function bancoLineSinCuenta(banco: string, cuenta: string): string | null {
+  const b = (banco || "").trim();
+  if (!b) return null;
+  const c = (cuenta || "").trim();
+  let out = b;
+  if (c) {
+    out = out.split(c).join(" ");
+    const cDigits = c.replace(/\D/g, "");
+    // misma cuenta en otro formato (con/sin guiones, espacios o puntos)
+    if (cDigits.length >= 4) out = out.split(cDigits).join(" ");
+  }
+  out = out
+    .replace(/\s{2,}/g, " ")
+    .replace(/[\s:;\-–—,]+$/g, "")
+    .trim();
+  if (!out) return null;
+  // Lo que quedó sigue siendo solo el número (dígitos con separadores) →
+  // no lo repitas como "Banco:"
+  if (/^[\d\s.\-–—]+$/.test(out)) return null;
+  return out;
+}
+
 /** Líneas de detalle que se muestran de una cuenta (solo las que tienen datos) */
 export function accountLines(acc: PaymentAccount): string[] {
   const lines: string[] = [];
-  if (acc.banco?.trim()) lines.push(`Banco: ${acc.banco.trim()}`);
+  // El teléfono es EXCLUSIVO del Pago Móvil (Bs): jamás se hereda ni se
+  // vincula a Transferencia Bancaria Nacional ni a ningún otro método —
+  // ni siquiera si el JSON legacy de la cuenta trae el campo poblado.
+  const isMovil = acc.method === "movil";
+  const bancoLimpio = bancoLineSinCuenta(acc.banco || "", acc.cuenta || "");
+  if (bancoLimpio) lines.push(`Banco: ${bancoLimpio}`);
   if (acc.cuenta?.trim()) lines.push(`Cuenta: ${acc.cuenta.trim()}`);
-  if (acc.telefono?.trim()) lines.push(`Teléfono: ${acc.telefono.trim()}`);
+  if (isMovil && acc.telefono?.trim())
+    lines.push(`Teléfono: ${acc.telefono.trim()}`);
   if (acc.cedula?.trim()) lines.push(`Cédula/RIF: ${acc.cedula.trim()}`);
   if (acc.correo?.trim()) lines.push(`Correo: ${acc.correo.trim()}`);
   if (acc.wallet?.trim()) lines.push(`Wallet/ID: ${acc.wallet.trim()}`);
@@ -161,19 +197,29 @@ export function parsePaymentAccounts(
   if (!Array.isArray(arr)) return [];
   return arr
     .filter((a): a is Record<string, unknown> => !!a && typeof a === "object")
-    .map((a) => ({
-      method: String(a.method ?? "otro"),
-      label: a.label ? String(a.label) : undefined,
-      banco: a.banco ? String(a.banco) : undefined,
-      telefono: a.telefono ? String(a.telefono) : undefined,
-      cedula: a.cedula ? String(a.cedula) : undefined,
-      correo: a.correo ? String(a.correo) : undefined,
-      wallet: a.wallet ? String(a.wallet) : undefined,
-      cuenta: a.cuenta ? String(a.cuenta) : undefined,
-      comercio: a.comercio ? String(a.comercio) : undefined,
-      enlacePago: a.enlacePago ? String(a.enlacePago) : undefined,
-      notas: a.notas ? String(a.notas) : undefined,
-    }))
+    .map((a) => {
+      const method = String(a.method ?? "otro");
+      // SANEAMIENTO: el teléfono vive SOLO en las cuentas de Pago Móvil —
+      // en transferencia nacional (Banesco/Provincial…) y demás métodos se
+      // descarta aunque el JSON legacy lo traiga (dato heredado del editor
+      // antiguo / cambio de método sin limpieza). Nunca se muestra ni se
+      // reenvía al público fuera del Pago Móvil.
+      const telefono =
+        method === "movil" && a.telefono ? String(a.telefono) : undefined;
+      return {
+        method,
+        label: a.label ? String(a.label) : undefined,
+        banco: a.banco ? String(a.banco) : undefined,
+        telefono,
+        cedula: a.cedula ? String(a.cedula) : undefined,
+        correo: a.correo ? String(a.correo) : undefined,
+        wallet: a.wallet ? String(a.wallet) : undefined,
+        cuenta: a.cuenta ? String(a.cuenta) : undefined,
+        comercio: a.comercio ? String(a.comercio) : undefined,
+        enlacePago: a.enlacePago ? String(a.enlacePago) : undefined,
+        notas: a.notas ? String(a.notas) : undefined,
+      };
+    })
     .filter((a) => accountLines(a).length > 0 || a.method);
 }
 

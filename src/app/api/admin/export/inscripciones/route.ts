@@ -97,7 +97,7 @@ export async function GET(request: NextRequest) {
     const rows = await db.$queryRawUnsafe(
       `SELECT r.id, r.firstName, r.lastName, r.email, r.phone, r.idNumber,
               r.gender, r.dateOfBirth, r.shirtSize, r.hasShirt, r.status,
-              r.createdAt, r.paymentMethod, r.paymentRef,
+              r.createdAt, r.paymentMethod, r.paymentRef, r.paymentBank,
               r.totalAmount, r.totalAmountBs, r.bcvRate,
               r.bibNumber, r.bibBoxLabel, r.rejectReason, r.category, r.team, r.club,
               r.estado, r.ciudad,
@@ -152,6 +152,7 @@ export async function GET(request: NextRequest) {
       "Parentesco",
       "Método de Pago",
       "Referencia",
+      "Banco Emisor",
       "Monto (USD)",
       "Monto (Bs)",
       "Tasa BCV",
@@ -201,6 +202,9 @@ export async function GET(request: NextRequest) {
         r.emergRelation || "",
         r.paymentMethod || "",
         r.paymentRef || "",
+        // Banco emisor/de origen del pago (Pago Móvil, Transferencia
+        // Nacional, Zelle y Divisas) — vacío en los demás métodos
+        r.paymentBank || "",
         typeof r.totalAmount === "number" ? r.totalAmount : 0,
         typeof r.totalAmountBs === "number" ? r.totalAmountBs : 0,
         typeof r.bcvRate === "number" && r.bcvRate > 0 ? r.bcvRate : "",
@@ -225,7 +229,7 @@ export async function GET(request: NextRequest) {
       // Fecha de nacimiento y fecha de inscripción como texto (evita
       // que Excel las reinterprete como fechas seriales)
       row.getCell(7).numFmt = "@";
-      row.getCell(26).numFmt = "@";
+      row.getCell(27).numFmt = "@";
     }
 
     // Ancho automático (tope 34) y encabezado congelado

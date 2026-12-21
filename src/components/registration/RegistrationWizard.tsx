@@ -1708,6 +1708,14 @@ export function RegistrationWizard({
       // Banco EMISOR: obligatorio para Pago Móvil (desde qué banco pagó)
       if (formData.paymentMethod === "movil" && !formData.paymentBank.trim())
         newErrors.paymentBank = "Selecciona el banco emisor del Pago Móvil";
+      // Banco EMISOR de la TRANSFERENCIA NACIONAL (Bs): obligatorio — desde
+      // qué banco realizó la transferencia el participante (conciliación).
+      if (
+        formData.paymentMethod === "transferencia" &&
+        !formData.paymentBank.trim()
+      )
+        newErrors.paymentBank =
+          "Selecciona el banco desde el que realizaste la transferencia";
       // Banco de ORIGEN: obligatorio para Zelle y Depósito en Divisas —
       // permite al organizador conciliar el pago aunque la referencia falle.
       if (
@@ -2069,11 +2077,14 @@ export function RegistrationWizard({
             : effectiveCurrency,
         paymentMethodLabel: selectedPaymentMethod?.label || formData.paymentMethod,
         paymentRef: formData.paymentRef.trim(),
-        // Banco emisor/de origen (Pago Móvil, Zelle y Divisas) — sale en el
-        // comprobante de éxito
-        paymentBank: ["movil", "zelle", "divisas"].includes(
-          formData.paymentMethod
-        )
+        // Banco emisor/de origen (Pago Móvil, Transferencia Nacional, Zelle
+        // y Divisas) — sale en el comprobante de éxito
+        paymentBank: [
+          "movil",
+          "transferencia",
+          "zelle",
+          "divisas",
+        ].includes(formData.paymentMethod)
           ? formData.paymentBank.trim()
           : "",
         email: formData.email.trim(),
@@ -5067,6 +5078,32 @@ function renderStep3({
                 <Info className="mt-0.5 size-3 shrink-0" />
                 Necesitamos saber desde qué banco hiciste el Pago Móvil para
                 conciliar tu pago más rápido.
+              </p>
+            </div>
+          )}
+
+          {/* BANCO EMISOR (Transferencia Bancaria Nacional Bs): desde qué
+              banco nacional hizo la transferencia el participante. MISMA
+              lista buscable de bancos venezolanos del Pago Móvil (nombre o
+              código interbancario). Obligatorio: sin el banco emisor la
+              conciliación falla aunque la referencia sea correcta. */}
+          {formData.paymentMethod === "transferencia" && (
+            <div>
+              <Label className="mb-1.5 block">
+                <Landmark className="size-3.5" /> Banco emisor de la
+                transferencia (desde donde transferiste)
+                <RequiredMark />
+              </Label>
+              <BancoEmisorSelector
+                value={formData.paymentBank}
+                onChange={(v) => update("paymentBank", v)}
+                invalid={!!errors.paymentBank}
+              />
+              <FieldError message={errors.paymentBank} />
+              <p className="mt-1.5 flex items-start gap-1 text-[11px] text-gray-400">
+                <Info className="mt-0.5 size-3 shrink-0" />
+                Indica desde qué banco hiciste la transferencia nacional —
+                lo usamos para conciliar tu pago más rápido.
               </p>
             </div>
           )}

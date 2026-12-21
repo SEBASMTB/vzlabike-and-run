@@ -807,10 +807,12 @@ export async function POST(
       emergRelation: emergRelation || "",
       emergencyContact: emergencyContact || "",
       emergencyPhone: emergencyPhone || "",
-      // Banco EMISOR/ORIGEN del pago compartido (Pago Móvil, Zelle y
-      // Divisas)
+      // Banco EMISOR/ORIGEN del pago compartido (Pago Móvil, Transferencia
+      // Nacional, Zelle y Divisas)
       paymentBank:
-        ["movil", "zelle", "divisas"].includes(String(paymentMethod || ""))
+        ["movil", "transferencia", "zelle", "divisas"].includes(
+          String(paymentMethod || "")
+        )
           ? String(paymentBank || "").trim()
           : "",
     };
@@ -1040,9 +1042,12 @@ export async function POST(
 
     // Banco EMISOR/ORIGEN del pago compartido (sale en el recibo de cada
     // integrante, como en /register)
-    const bancoEmisor = ["movil", "zelle", "divisas"].includes(
-      String(paymentMethod || "")
-    )
+    const bancoEmisor = [
+      "movil",
+      "transferencia",
+      "zelle",
+      "divisas",
+    ].includes(String(paymentMethod || ""))
       ? String(paymentBank || "").trim() || undefined
       : undefined;
 

@@ -6853,6 +6853,27 @@ const ACCOUNT_METHODS = [
   "otro",
 ] as const;
 
+/**
+ * Campos RELEVANTES por método de cuenta. Al cambiar el método de una
+ * cuenta en el editor se conservan SOLO estos (+ etiqueta y notas cuando
+ * aplican) y todo lo demás se descarta: el teléfono afiliado del Pago
+ * Móvil jamás sobrevive a un cambio de método (p. ej. a Transferencia
+ * Nacional) y el número de cuenta no se cuela en Zelle — sin datos
+ * heredados ni cruzados entre métodos.
+ */
+const ACCOUNT_FIELDS_BY_METHOD: Record<string, string[]> = {
+  movil: ["banco", "telefono", "cedula"],
+  transferencia: ["banco", "cuenta", "cedula"],
+  zelle: ["correo", "cedula"],
+  binance: ["wallet"],
+  divisas: ["banco", "cuenta"],
+  cashea: ["comercio", "enlacePago"],
+  otro: ["notas"],
+};
+
+/** Métodos cuyo editor muestra el campo de notas (los demás lo pierden al cambiar) */
+const ACCOUNT_METHODS_CON_NOTAS = new Set(["movil", "cashea", "otro"]);
+
 /** Campos que se muestran según el método de la cuenta */
 function accountFieldsFor(method: string): Array<{
   key: keyof PaymentAccount;
@@ -6925,6 +6946,32 @@ function PaymentAccountsEditor({
     onChange(JSON.stringify(next));
   };
 
+  /**
+   * Cambio de MÉTODO de una cuenta: conserva únicamente la etiqueta, las
+   * notas (solo en métodos que las editan) y los campos relevantes del
+   * NUEVO método — borra el resto para que ningún dato del método anterior
+   * (p. ej. el teléfono del Pago Móvil) viaje oculto dentro del JSON.
+   */
+  const switchAccountMethod = (idx: number, method: string) => {
+    const acc = accounts[idx];
+    if (!acc || (acc.method || "otro") === method) return;
+    const keep = new Set(ACCOUNT_FIELDS_BY_METHOD[method] || ["notas"]);
+    const keepNotas = ACCOUNT_METHODS_CON_NOTAS.has(method);
+    const next = accounts.map((a, i) => {
+      if (i !== idx) return a;
+      const clean = { method, label: a.label } as PaymentAccount;
+      for (const k of keep) {
+        const v = (a as unknown as Record<string, unknown>)[k];
+        if (typeof v === "string" && v.trim()) {
+          (clean as unknown as Record<string, unknown>)[k] = v.trim();
+        }
+      }
+      if (keepNotas && a.notas?.trim()) clean.notas = a.notas.trim();
+      return clean;
+    });
+    onChange(JSON.stringify(next));
+  };
+
   const removeAccount = (idx: number) => {
     onChange(JSON.stringify(accounts.filter((_, i) => i !== idx)));
   };
@@ -6957,7 +7004,7 @@ function PaymentAccountsEditor({
                 <Label className="text-xs">Método</Label>
                 <Select
                   value={acc.method || "otro"}
-                  onValueChange={(v) => updateAccount(idx, { method: v })}
+                  onValueChange={(v) => switchAccountMethod(idx, v)}
                 >
                   <SelectTrigger className="h-8 text-sm">
                     <SelectValue />

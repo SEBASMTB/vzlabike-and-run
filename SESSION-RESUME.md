@@ -34,7 +34,76 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO MÁS RECIENTE (2026-12-22 — PANEL ADMIN: 2 MEJORAS DE USABILIDAD GLOBALES — TABLA ARRIBA / DORSALES COLAPSABLES ABAJO + ENVÍO MASIVO DE CORREOS CON UN SOLO CLIC POR BLOQUES SERVER-SIDE) ==
+== LO MÁS RECIENTE (2026-12-22 — PAGO TRANSFERENCIA NACIONAL Bs: TELÉFONO SOLO EN PAGO MÓVIL + BANCO EMISOR OBLIGATORIO EN LA TRANSFERENCIA — GLOBAL RUNNING Y CICLISMO/MTB) ==
+
+Pedido del usuario (español original): corregir el formulario de inscripción (sección de pago)
+para eventos con Transferencia Bancaria Nacional (Bs) sin dañar nada de lo funcionando:
+(1) NO mostrar teléfono en Transferencia Nacional — las tarjetas Banesco/Provincial mostraban
+«Teléfono: 04145487191» aunque ese dato no está agregado para transferencias en el panel;
+separar campos: el teléfono se muestra ÚNICAMENTE en Pago Móvil (Bs), nunca heredado; de paso
+limpiar la línea «Banco:» cuando repite el número de cuenta al lado del nombre (justo abajo
+está «Cuenta:»). (2) Selector de banco emisor OBLIGATORIO en el paso 2 al elegir Transferencia
+Bancaria Nacional — debajo de «Número de referencia» y junto/antes del comprobante — con TODA
+la lista de bancos nacionales de Venezuela; el banco queda guardado en la inscripción, visible
+en el panel administrativo y en reportes/exportaciones. (3) Verificación global running y
+ciclismo/MTB. Guardar en Git y actualizar PROYECTO-ESTADO.md / SESSION-RESUME.md.
+
+IMPLEMENTACIÓN:
+- src/lib/payment-accounts.ts: (a) accountLines() pinta «Teléfono:» SOLO con method === "movil"
+  — jamás en transferencia/zelle/binance/divisas/cashea/otro aunque el JSON legacy lo traiga;
+  (b) línea «Banco:» LIMPIA: bancoLineSinCuenta() recorta del nombre del banco cualquier
+  aparición de la cuenta (exacta o solo-dígitos con/sin guiones) y si tras recortar queda puro
+  número o vacío, la línea no se pinta (el número ya no se repite con «Cuenta:»); banco limpio
+  o cuenta ausente → línea intacta; (c) parsePaymentAccounts() DESCARTA telefono de toda
+  cuenta no-móvil (el público jamás lo recibe; BD sin tocar). Solo se usa en el wizard
+  (visualización) — el editor admin parsea su propio JSON para poder editar.
+- RegistrationWizard.tsx: al elegir «Transferencia Bancaria Nacional (Bs)» aparece «Banco
+  emisor de la transferencia (desde donde transferiste)*» (BancoEmisorSelector reutilizado:
+  26 bancos venezolanos activos con código SCCE + «Otro banco (no listado)», buscable por
+  nombre o código) debajo de «Número de referencia» y ANTES del comprobante; validación
+  «Selecciona el banco desde el que realizaste la transferencia»; el radio de método ya
+  limpiaba paymentBank al cambiar (un banco del Pago Móvil no se cuela); recibo de éxito
+  incluye el banco emisor.
+- Persistencia: POST /api/events/[slug]/register y /register-dupla guardan paymentBank
+  también para "transferencia" (lista ["movil","transferencia","zelle","divisas"]; misma
+  columna Registration.paymentBank — SIN migraciones); recibo de dupla con banco emisor en el
+  correo de cada integrante; panel admin /admin/inscripciones ya lo mostraba (bajo el método);
+  exportación Excel /api/admin/export/inscripciones estrena columna «Banco Emisor» justo tras
+  «Referencia» (SELECT + encabezado + valor; índice texto «Fecha de Inscripción» 26→27).
+- EventFormPage.tsx (editor admin de cuentas): al CAMBIAR el método de una cuenta se conservan
+  SOLO etiqueta + notas (móvil/cashea/otro) + campos relevantes del NUEVO método
+  (ACCOUNT_FIELDS_BY_METHOD) — el teléfono del Pago Móvil no sobrevive a un cambio a
+  Transferencia Nacional ni el número de cuenta se cuela en Zelle (sin datos heredados).
+
+VERIFICACIÓN:
+- Unitarios nuevos scripts/test_cuentas_pago_campos.ts 26/26 TODO OK (teléfono ausente en 6
+  métodos no-móvil y presente en móvil; parse sanea el JSON legacy exacto del bug;
+  línea Banco recortada en 4 formatos + banco=puro número omitido + banco sin Cuenta:
+  conservado; regresión móvil/zelle/binance/cashea/transferencia intactas).
+- E2E nuevo scripts/e2e_transferencia_banco.py 31/31 TODO OK contra dev real (seed
+  scripts/seed-transferencia-banco.ts con las cuentas legacy EXACTAS del bug): registro
+  transferencia con «0134 - Banesco» → BD lo guarda; Pago Móvil conserva el suyo; dupla
+  guarda el banco en AMBAS filas; panel admin expone paymentBank; export Excel con «Banco
+  Emisor» tras «Referencia» y valores correctos; guard anti-cédula-duplicada dispara al
+  repetir persona (correcto); limpieza 0 residuales.
+- Visual en navegador real (Chrome + cookie de corredor): tarjetas «Transferencia Banesco» y
+  «Provincial» SIN «Teléfono» y con «Banco:» limpio + «Cuenta:» intacta; «Pago Móvil Banesco»
+  SÍ con «Teléfono: 0424-776.61.48»; combobox buscable bajo la referencia con opciones
+  «0102 Banco de Venezuela»… «0134 Banesco»; avanzar sin banco bloquea con el mensaje; elegir
+  Banesco llena «0134 - Banesco»; envío completo con comprobante y waivers → recibo
+  «¡Inscripción Registrada!» con «Banco emisor: 0134 - Banesco» y BD paymentBank='0134 -
+  Banesco'; editor admin: ciclo móvil→transferencia→móvil deja «Teléfono afiliado» VACÍO
+  (dato limpiado, sin guardar).
+- REGRESIÓN TODO VERDE: e2e_metodos_pago 19/19, e2e_check_cedula 18/18, e2e_notificar_bulk
+  24/24, test_email_siteurl TODO OK, test_cuentas_pago_campos 26/26; tsc 14 preexistentes
+  (0 nuevos); next build OK (/api/admin/export/inscripciones registrada).
+
+NO SE TOCARON: los 6 métodos/Cashea y tarjetas móviles, comprobantes/storage Blob, Turnstile,
+wizard pasos 1-2, reglamento/liberación, dorsales/categorías/lotización, correos de
+aprobación/notificación (paymentBank solo se rellena si existe), auth/rate-limit,
+check-cedula, aprobación individual/masiva.
+
+== ANTERIOR (2026-12-22 — PANEL ADMIN: 2 MEJORAS DE USABILIDAD GLOBALES — TABLA ARRIBA / DORSALES COLAPSABLES ABAJO + ENVÍO MASIVO DE CORREOS CON UN SOLO CLIC POR BLOQUES SERVER-SIDE) ==
 
 Pedido del usuario (español original): las dos mejoras de usabilidad del panel admin de
 inscripciones deben ser GLOBALES (aplicables a TODOS los eventos en producción y futuros,
