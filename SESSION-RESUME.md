@@ -101,6 +101,15 @@ siguen siendo RUNNING (histórico intacto). NOTA DE DATOS PRODUCCIÓN: el evento
 PASTORA tiene sportType=running correcto (distancias CARRERA 10K + CAMINATA 5K) — el flujo
 ciclismo/Artículo 13 aplica cuando el organizador configure un evento MTB/Ciclismo.
 
+FIX COLATERAL (33b973b, bug PREEXISTENTE hallado al verificar): los params de PÁGINAS en Next 16
+viajan SIN decodificar (%20 literal) mientras los API handlers sí llegan decodificados — la
+página /eventos/{slug}/liberacion decía «Evento no encontrado» para slugs con espacio (San
+Sebastián) aunque los API resolvieran. Fallback decodeURIComponent en liberacion/page.tsx y en
+loadWaiverContext (waiver-doc.ts; repara también el PDF firmado); sin cambio para slugs sin
+espacio. Verificación solo-lectura en producción 19/19 TODO OK con
+scripts/verify_produccion_ciclismo_legal.py (running 12 artículos verbatim + liberación histórica
++ bundle con textos ciclísticos del wizard; sin crear ni tocar datos).
+
 == ANTERIOR (2026-12-22 — INSTRUCCIONES DE CRONOMETRAJE CICLISMO/MTB: DEVOLUCIÓN OBLIGATORIA + PENALIZACIÓN $50 POR DAÑO/MODIFICACIÓN DEL PVC) ==
 
 Pedido del usuario (español original): actualizar las instrucciones de cronometraje para eventos de
