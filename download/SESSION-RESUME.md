@@ -92,6 +92,15 @@ previo + diff. NO SE TOCARON: pagos/Cashea, comprobantes/Blob, Turnstile, dorsal
 panel admin, auth/rate-limit, check-cedula, correos (solo el contenido disciplinario de los
 documentos que enlazan).
 
+MAPEO POR DISCIPLINA (fix 6033da9): el flujo ciclismo solo disparaba con sportType="cycling"
+exacto, pero el panel ofrece MTB ("mtb") y Ciclismo ("ciclismo") — nuevo esSportCiclismo() en
+reglamento.ts con el mismo criterio que clubesParaDisciplina (ciclismo/mtb/mtb-ruta/cycling),
+adoptado por disciplinaOf, disciplinaLabel (waiver-doc), el gate del correo (mtb/ciclismo → guía
+MTB + devolución/$50) y los textos del wizard; running/trail/atletismo/triatlon/multi/vacío
+siguen siendo RUNNING (histórico intacto). NOTA DE DATOS PRODUCCIÓN: el evento real DIVINA
+PASTORA tiene sportType=running correcto (distancias CARRERA 10K + CAMINATA 5K) — el flujo
+ciclismo/Artículo 13 aplica cuando el organizador configure un evento MTB/Ciclismo.
+
 == ANTERIOR (2026-12-22 — INSTRUCCIONES DE CRONOMETRAJE CICLISMO/MTB: DEVOLUCIÓN OBLIGATORIA + PENALIZACIÓN $50 POR DAÑO/MODIFICACIÓN DEL PVC) ==
 
 Pedido del usuario (español original): actualizar las instrucciones de cronometraje para eventos de
