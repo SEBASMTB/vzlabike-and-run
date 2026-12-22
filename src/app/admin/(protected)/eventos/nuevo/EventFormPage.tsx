@@ -53,6 +53,12 @@ import {
   normalizePaymentMethodsEnabled,
 } from "@/lib/payment-accounts";
 import {
+  SHIRT_SIZES_MASTER,
+  parseShirtSizesEnabled,
+  serializeShirtSizesEnabled,
+  fallbackShirtSizeValues,
+} from "@/lib/shirt-sizes";
+import {
   getCategoryPresets,
   type CategoryPreset,
   type CategoryOption,
@@ -208,6 +214,10 @@ interface EventFormData {
   /** Métodos y pasarelas habilitados PARA ESTE EVENTO (selección manual del
       organizador): JSON array de ids. "" = sin selección explícita (legado) */
   paymentMethodsEnabled: string;
+  /** Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6 · Kit):
+      JSON canónico del catálogo maestro; "" = sin configuración (legado →
+      el público usa el fallback clásico franela XS–XXL / maillot XS–3XL) */
+  shirtSizesEnabled: string;
   bibBoxSize: string;          // Capacidad de cada caja física — CONFIGURABLE por evento: presets (10/20/100/150/200/300) o VALOR LIBRE (ej. 120); nunca quemada a 100/150
   bibBoxCuts: string;          // CORTES DE CAJA definidos por el organizador (Desde/Hasta por caja): JSON [{start,end}] → Caja 1 = 1–150, Caja 2 = 151–300…; "[]" = derivar por tamaño de bloque
   includesJersey: boolean;     // El evento incluye maillot/jersey (Ajuste FIT)
@@ -274,6 +284,7 @@ const defaultFormData: EventFormData = {
   sponsorsLogos: "[]",
   paymentAccounts: "[]",
   paymentMethodsEnabled: "",
+  shirtSizesEnabled: "",
   bibBoxSize: "100",
   bibBoxCuts: "[]",
   includesJersey: false,
@@ -617,7 +628,17 @@ export default function EventFormPage({
       mode === "edit" && storedMethods.length === 0
         ? normalizePaymentMethodsEnabled([...ENABLED_PAYMENT_METHOD_IDS])
         : normalizePaymentMethodsEnabled(storedMethods);
-    return { ...base, kitGarment, paymentMethodsEnabled };
+    return {
+      ...base,
+      kitGarment,
+      paymentMethodsEnabled,
+      // Tallas habilitadas del evento: se respeta el valor guardado TAL
+      // CUAL — "" (legado sin configuración) NO se prellena con el catálogo
+      // porque el fallback clásico depende del tipo de prenda (franela
+      // XS–XXL / maillot XS–3XL); fijar tallas aquí sería UNA decisión del
+      // organizador, no un autollenado silencioso.
+      shirtSizesEnabled: String(base.shirtSizesEnabled || ""),
+    };
   });
   const [categories, setCategories] = useState<CategoryRow[]>(
     () => withGuaranteedDiscapacidadRows(initialCategories || [], initialDistances || [])
@@ -2352,6 +2373,11 @@ export default function EventFormPage({
         // el API valida y persiste (un evento que cobra exige ≥1 método)
         paymentMethodsEnabled: normalizePaymentMethodsEnabled(
           formData.paymentMethodsEnabled
+        ),
+        // Tallas habilitadas POR EVENTO (Módulo 6 · Kit): JSON canónico del
+        // catálogo maestro; "" = sin configuración → fallback clásico público
+        shirtSizesEnabled: serializeShirtSizesEnabled(
+          formData.shirtSizesEnabled
         ),
         bibBoxSize: parseInt(formData.bibBoxSize) || 100,
         // Cortes de caja definidos por el organizador (Desde/Hasta por caja):
@@ -5578,6 +5604,143 @@ export default function EventFormPage({
                     </SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+            )}
+
+            {/* ── TALLAS HABILITADAS POR EVENTO (Módulo 6 · Kit): selección
+                MANUAL del organizador — el formulario público muestra SOLO
+                estas tallas. Sin selección = evento legado → el público usa
+                el catálogo clásico (franela XS–XXL / maillot XS–3XL) sin
+                fallar. Compatibilidad retroactiva: inscripciones antiguas con
+                SS/XXL/XXXL siguen siendo legibles en panel y exportaciones. */}
+            {formData.kitGarment !== "ninguna" && (
+              <div className="space-y-2">
+                <Label className="flex items-center gap-1.5">
+                  <Shirt className="size-3.5" /> Tallas habilitadas para este
+                  evento
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Marca ÚNICAMENTE las tallas disponibles en ESTE evento — el
+                  formulario público mostrará solo estas (ej. solo talla 4,
+                  adulto S · M · L, S–3XL o infantiles 4–14). Si no marcas
+                  ninguna, el público usa el catálogo clásico{" "}
+                  {fallbackShirtSizeValues(formData.kitGarment === "maillot").join(" · ")}{" "}
+                  (compatibilidad con eventos viejos).
+                </p>
+                {(() => {
+                  const selectedSizes = parseShirtSizesEnabled(
+                    formData.shirtSizesEnabled
+                  );
+                  const toggleSize = (v: string) => {
+                    const next = selectedSizes.includes(v)
+                      ? selectedSizes.filter((s) => s !== v)
+                      : [...selectedSizes, v];
+                    updateField(
+                      "shirtSizesEnabled",
+                      serializeShirtSizesEnabled(next)
+                    );
+                  };
+                  const preset = (values: string[]) =>
+                    updateField(
+                      "shirtSizesEnabled",
+                      serializeShirtSizesEnabled(values)
+                    );
+                  return (
+                    <>
+                      {/* Presets rápidos con los ejemplos del organizador */}
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => preset(["S", "M", "L"])}
+                        >
+                          S · M · L
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() =>
+                            preset(["XS", "S", "M", "L", "XL", "2XL", "3XL"])
+                          }
+                        >
+                          Adulto XS–3XL
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() =>
+                            preset(["4", "6", "8", "10", "12", "14"])
+                          }
+                        >
+                          Infantil 4–14
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() =>
+                            preset(SHIRT_SIZES_MASTER.map((s) => s.value))
+                          }
+                        >
+                          Todo el catálogo
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs text-muted-foreground"
+                          onClick={() => updateField("shirtSizesEnabled", "")}
+                        >
+                          Limpiar (catálogo clásico)
+                        </Button>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+                        {SHIRT_SIZES_MASTER.map((t) => {
+                          const isOn = selectedSizes.includes(t.value);
+                          const accent =
+                            formData.kitGarment === "maillot"
+                              ? "border-indigo-300 bg-indigo-50/60 ring-1 ring-indigo-100"
+                              : "border-red-300 bg-red-50/60 ring-1 ring-red-100";
+                          return (
+                            <label
+                              key={t.value}
+                              className={cn(
+                                "flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-colors",
+                                isOn
+                                  ? accent
+                                  : "border-gray-200 bg-white hover:bg-gray-50"
+                              )}
+                            >
+                              <Checkbox
+                                checked={isOn}
+                                onCheckedChange={() => toggleSize(t.value)}
+                                className="sr-only"
+                              />
+                              <span className="text-sm font-bold text-gray-900">
+                                {t.label}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground">
+                                {t.sub}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] font-medium text-muted-foreground">
+                        {selectedSizes.length > 0
+                          ? `${selectedSizes.length} talla(s) activa(s) para este evento: ${selectedSizes.join(" · ")}`
+                          : "Sin selección explícita — el público verá el catálogo clásico (compatibilidad con eventos viejos)"}
+                      </p>
+                    </>
+                  );
+                })()}
               </div>
             )}
 

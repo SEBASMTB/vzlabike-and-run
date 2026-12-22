@@ -91,6 +91,18 @@ export async function GET(request: NextRequest) {
         `(r.firstName LIKE '%${term}%' OR r.lastName LIKE '%${term}%' OR r.idNumber LIKE '%${term}%' OR r.email LIKE '%${term}%' OR CAST(r.bibNumber AS TEXT) LIKE '%${term}%')`
       );
     }
+    // Filtro por TALLA (mismo criterio que el listado del panel): coincidencia
+    // exacta del valor guardado — también con tallas legadas SS/XXL/XXXL;
+    // "__sin_talla__" filtra filas sin talla.
+    const shirtSize = searchParams.get("shirtSize");
+    if (shirtSize) {
+      if (shirtSize === "__sin_talla__") {
+        whereParts.push(`COALESCE(r.shirtSize, '') = ''`);
+      } else {
+        const talla = shirtSize.trim().replace(/'/g, "''");
+        whereParts.push(`r.shirtSize = '${talla}'`);
+      }
+    }
 
     const whereClause = whereParts.join(" AND ");
 

@@ -12,6 +12,7 @@ import {
   parsePaymentMethodsEnabled,
   eventPayloadChargesMoney,
 } from "@/lib/payment-accounts";
+import { serializeShirtSizesEnabled } from "@/lib/shirt-sizes";
 import { normalizeCronograma } from "@/lib/cronograma";
 import { normalizeRouteMaps } from "@/lib/route-maps";
 import { validateDistancesPayload } from "@/lib/distances";
@@ -134,6 +135,12 @@ export async function GET(request: NextRequest) {
                 hasShirtOption, shirtPrice, categoryInterval, ageCalcMode,
                 organizer, maxParticipants, requiresFederationLicense,
                 published,
+                -- Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6):
+                -- el panel (filtro de tallas / inscripción rápida) necesita
+                -- la configuración del evento; "" = legado sin configurar
+                COALESCE("shirtSizesEnabled", '') AS "shirtSizesEnabled",
+                -- Prenda maillot/jersey: define el fallback clásico de tallas
+                COALESCE("includesJersey", 0) AS "includesJersey",
                 -- Interruptor manual «Cupos agotados» (panel lo alterna con PUT)
                 COALESCE("soldOutManual", 0) AS soldOutManual,
                 (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
@@ -261,6 +268,8 @@ export async function POST(request: NextRequest) {
       // Métodos y pasarelas de pago habilitados PARA ESTE EVENTO (selección
       // manual del organizador): JSON array de ids
       paymentMethodsEnabled,
+      // Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6 · Kit)
+      shirtSizesEnabled,
       // Cortes de caja definidos por el organizador (Desde/Hasta por caja)
       bibBoxCuts,
       includesJersey, hasJerseyGuide,
@@ -373,6 +382,9 @@ export async function POST(request: NextRequest) {
         paymentMethodsEnabled: normalizePaymentMethodsEnabled(
           paymentMethodsEnabled
         ),
+        // Tallas habilitadas POR EVENTO: JSON canónico del catálogo maestro
+        // ("" = sin configuración → el público usa el fallback clásico)
+        shirtSizesEnabled: serializeShirtSizesEnabled(shirtSizesEnabled),
         // Tamaño del bloque de cajas físicas (100 o 150)
         bibBoxSize: bibBoxSize != null && Number(bibBoxSize) > 0 ? Number(bibBoxSize) : 100,
         // Cortes de caja definidos por el organizador (JSON canónico validado;

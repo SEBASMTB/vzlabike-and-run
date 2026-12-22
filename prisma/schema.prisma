@@ -197,6 +197,15 @@ model Event {
   // sin ninguno.
   paymentMethodsEnabled String @default("")
 
+  // --- Tallas de franela/prenda habilitadas PARA ESTE EVENTO ---
+  // Selección MANUAL del organizador en el panel (Módulo 6 · Kit): JSON
+  // array con valores del catálogo maestro (4,6,8,10,12,14 + XS,S,M,L,XL,
+  // 2XL,3XL). "" (vacío) = evento LEGADO sin configuración → el formulario
+  // público usa el fallback clásico (franela XS–XXL, maillot XS–3XL) sin
+  // fallar. Tallas legadas SS/XXL/XXXL de inscripciones anteriores siguen
+  // siendo válidas al leer/filtrar/exportar (compatibilidad retroactiva).
+  shirtSizesEnabled String @default("")
+
   // --- Cajas físicas de entrega de kits (tamaño del bloque: 100 o 150) ---
   // Dorsal 5 con caja 100 → "Caja 1–99"; dorsal 150 con caja 100 → "Caja 100–199"
   bibBoxSize     Int     @default(100)

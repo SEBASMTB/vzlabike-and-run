@@ -36,7 +36,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { TALLAS_FRANELA, PARENTESCOS, PAISES_RESIDENCIA, CODIGOS_TELEFONO, CODIGO_DEFAULT, codigoParaPais, splitTelefono, joinTelefono, TIPOS_DOCUMENTO, placeholderDocumento } from "@/lib/venezuela-data";
+import { PARENTESCOS, PAISES_RESIDENCIA, CODIGOS_TELEFONO, CODIGO_DEFAULT, codigoParaPais, splitTelefono, joinTelefono, TIPOS_DOCUMENTO, placeholderDocumento } from "@/lib/venezuela-data";
+import { shirtSizeProfileOptions } from "@/lib/shirt-sizes";
 import { inferDocumentType } from "@/lib/cedula";
 import { useToast } from "@/hooks/use-toast";
 
@@ -1262,8 +1263,8 @@ export default function UsuariosPage() {
                       onChange={(e) => setField("tallaFranela", e.target.value)}
                     >
                       <option value="">Sin talla</option>
-                      {TALLAS_FRANELA.map((t) => (
-                        <option key={t.value} value={t.value}>{t.label}</option>
+                      {shirtSizeProfileOptions(form.tallaFranela).map((t) => (
+                        <option key={t.value} value={t.value}>{t.sub ? `${t.label} — ${t.sub}` : t.label}</option>
                       ))}
                     </select>
                   </div>

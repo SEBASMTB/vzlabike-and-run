@@ -9,6 +9,7 @@ import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { shirtSizeValuesForEvent } from "@/lib/shirt-sizes";
 import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
 import { parsePaymentMethodsEnabled } from "@/lib/payment-accounts";
 import { requireUser } from "@/lib/user-auth";
@@ -173,6 +174,31 @@ export async function POST(
           },
           { status: 400 }
         );
+      }
+    }
+
+    // ── Tallas habilitadas POR EVENTO (Módulo 6 · Kit) — mismo guard que
+    // /register, aplicado a CADA participante del grupo: el formulario
+    // muestra solo las tallas habilitadas y aquí se refuerza server-side;
+    // evento legado sin configuración → fallback clásico sin fallar.
+    {
+      const garmentActive = !!event.includesJersey || !!event.hasShirt;
+      if (garmentActive) {
+        const allowedSizes = shirtSizeValuesForEvent(
+          event,
+          !!event.includesJersey
+        );
+        for (const p of participants) {
+          if (!p.shirtSize) continue;
+          if (!allowedSizes.includes(String(p.shirtSize).trim().toUpperCase())) {
+            return NextResponse.json(
+              {
+                error: `${p.firstName || p.idNumber || "Participante"}: la talla «${p.shirtSize}» no está disponible para este evento. Tallas habilitadas: ${allowedSizes.join(", ")}`,
+              },
+              { status: 400 }
+            );
+          }
+        }
       }
     }
 

@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { sortShirtSizeValues } from "@/lib/shirt-sizes";
 
 export async function GET(request: NextRequest) {
   try {
@@ -53,6 +54,22 @@ export async function GET(request: NextRequest) {
     if (search) {
       const term = search.trim().replace(/'/g, "''");
       whereParts.push(`(r.firstName LIKE '%${term}%' OR r.lastName LIKE '%${term}%' OR r.idNumber LIKE '%${term}%' OR r.email LIKE '%${term}%' OR CAST(r.bibNumber AS TEXT) LIKE '%${term}%')`);
+    }
+
+    // ── FILTRO POR TALLA de franela/prenda del evento ──
+    // Coincidencia EXACTA del valor guardado (también con tallas legadas
+    // SS/XXL/XXXL de inscripciones antiguas — nunca se reescriben en BD).
+    // El valor "__sin_talla__" filtra filas SIN talla ("" / NULL).
+    // Los conteos por talla se calculan ANTES de aplicar este filtro (con
+    // el resto de filtros activos) para poblar el selector del panel.
+    const shirtSizeFilter = searchParams.get("shirtSize");
+    if (shirtSizeFilter) {
+      if (shirtSizeFilter === "__sin_talla__") {
+        whereParts.push(`COALESCE(r.shirtSize, '') = ''`);
+      } else {
+        const talla = shirtSizeFilter.trim().replace(/'/g, "''");
+        whereParts.push(`r.shirtSize = '${talla}'`);
+      }
     }
 
     // FILTRO por estado del correo de confirmación masiva (lotes de 50):
@@ -153,6 +170,37 @@ export async function GET(request: NextRequest) {
 
     const total = Number(countResult[0]?.count || 0);
 
+    // ── CONTEOS POR TALLA (para el selector del panel): agrupamiento con
+    // los filtros activos EXCEPTO la talla — el número junto a cada talla
+    // refleja cuántas inscripciones vería el organizador al elegirla.
+    // Solo con evento seleccionado: sin evento los conteos mezclan eventos
+    // con catálogos distintos y confundirían más de lo que ayudan.
+    let tallaCounts: Array<{ talla: string; count: number }> = [];
+    if (eventId) {
+      try {
+        const baseParts = whereParts.filter(
+          (p) => !p.startsWith(`r.shirtSize =`) && !p.startsWith(`COALESCE(r.shirtSize`)
+        );
+        const countRows = await db.$queryRawUnsafe(
+          `SELECT COALESCE(r.shirtSize, '') AS talla, COUNT(*) AS n
+           FROM Registration r
+           WHERE ${baseParts.join(" AND ")}
+           GROUP BY COALESCE(r.shirtSize, '')`
+        ) as any[];
+        tallaCounts = countRows
+          .map((row) => ({ talla: String(row.talla || ""), count: Number(row.n || 0) }))
+          .filter((row) => row.talla !== "");
+        // Orden canónico del catálogo (maestro → legado → desconocidas)
+        tallaCounts.sort(
+          (a, b) =>
+            sortShirtSizeValues([a.talla, b.talla]).indexOf(a.talla) -
+            sortShirtSizeValues([a.talla, b.talla]).indexOf(b.talla)
+        );
+      } catch {
+        tallaCounts = []; // nunca rompe la lista principal por los conteos
+      }
+    }
+
     return NextResponse.json({
       registrations,
       pagination: {
@@ -161,6 +209,7 @@ export async function GET(request: NextRequest) {
         total,
         totalPages: Math.ceil(total / limit),
       },
+      tallaCounts,
     });
   } catch (error) {
     return NextResponse.json(

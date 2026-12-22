@@ -42,7 +42,6 @@ import {
   CLUB_OPCIONES_ESPECIALES,
   clubesParaDisciplina,
   type ClubDeportivo,
-  TALLAS_FRANELA,
   METODOS_PAGO,
   PAISES_RESIDENCIA,
   CODIGOS_TELEFONO,
@@ -54,6 +53,11 @@ import {
   placeholderDocumento,
   type MetodoPago,
 } from "@/lib/venezuela-data";
+import {
+  shirtSizeOptionsForEvent,
+  shirtSizeValuesForEvent,
+  type ShirtSizeOption,
+} from "@/lib/shirt-sizes";
 import { finalizeDocument, inferDocumentType } from "@/lib/cedula";
 import {
   accountLabel,
@@ -113,6 +117,11 @@ interface RegEvent {
       organizador): JSON array de ids. "" = sin selección explícita (eventos
       legados) → el wizard muestra el catálogo completo, como siempre */
   paymentMethodsEnabled?: string;
+  /** Tallas de franela/prenda habilitadas PARA ESTE EVENTO (selección manual
+      del organizador, Módulo 6 · Kit): JSON array del catálogo maestro.
+      "" = evento legado sin configuración → fallback clásico sin fallar
+      (franela XS–XXL, maillot XS–3XL) */
+  shirtSizesEnabled?: string;
   /** Pestañas de distancia (vacío = modo clásico sin distancias) */
   distances?: RegDistance[];
   /** Regla de cálculo de la EDAD DE COMPETENCIA del evento:
@@ -598,7 +607,10 @@ function mapClubToForm(
  *  guardado que no aplica para ESTA carrera cae en «Otro club (especificar)»). */
 function runnerLookupToForm(
   runner: RunnerProfile,
-  clubesPermitidos?: ClubDeportivo[]
+  clubesPermitidos?: ClubDeportivo[],
+  // Tallas habilitadas del evento: el autollenado SOLO propone la talla
+  // guardada del perfil si ESTE evento la ofrece (catálogo por evento)
+  tallasPermitidas: string[] = shirtSizeValuesForEvent(null, false)
 ): Partial<RegFormData> {
   const clubMap = mapClubToForm(runner.team || "", clubesPermitidos);
   // Código telefónico: si el teléfono guardado trae prefijo "+" se extrae;
@@ -630,8 +642,7 @@ function runnerLookupToForm(
     club: clubMap.club,
     clubOtro: clubMap.clubOtro,
     shirtSize:
-      runner.tallaFranela &&
-      TALLAS_FRANELA.some((t) => t.value === runner.tallaFranela)
+      runner.tallaFranela && tallasPermitidas.includes(runner.tallaFranela)
         ? runner.tallaFranela
         : "",
   };
@@ -639,7 +650,9 @@ function runnerLookupToForm(
 
 /** Perfil guardado → campos del INTEGRANTE 2 de la dupla */
 function runnerLookupToPartnerForm(
-  runner: RunnerProfile
+  runner: RunnerProfile,
+  // Tallas habilitadas del evento (mismo criterio que el titular)
+  tallasPermitidas: string[] = shirtSizeValuesForEvent(null, false)
 ): Partial<RegFormData> {
   return {
     partnerNombres: runner.nombres || "",
@@ -654,8 +667,7 @@ function runnerLookupToPartnerForm(
     partnerGenero:
       runner.genero === "F" ? "F" : runner.genero === "M" ? "M" : "",
     partnerShirtSize:
-      runner.tallaFranela &&
-      TALLAS_FRANELA.some((t) => t.value === runner.tallaFranela)
+      runner.tallaFranela && tallasPermitidas.includes(runner.tallaFranela)
         ? runner.tallaFranela
         : "",
   };
@@ -844,7 +856,12 @@ export function RegistrationWizard({
         registrationType: "self",
         distanceId: d.distanceId,
         cedula: sessionRunner.cedula || "",
-        ...runnerLookupToForm(sessionRunner, clubesEvento),
+        ...runnerLookupToForm(
+          sessionRunner,
+          clubesEvento,
+          // Autollenado de talla solo con tallas habilitadas de ESTE evento
+          shirtSizeValuesForEvent(event, !!event.includesJersey)
+        ),
       }));
     } else {
       setFormData((d) => ({
@@ -947,7 +964,15 @@ export function RegistrationWizard({
         if (!res.ok) return;
         const data = await res.json();
         if (data?.found && data.runner) {
-          setFormData((d) => ({ ...d, ...runnerLookupToForm(data.runner, clubesEvento) }));
+          setFormData((d) => ({
+            ...d,
+            ...runnerLookupToForm(
+              data.runner,
+              clubesEvento,
+              // Autollenado de talla solo con tallas habilitadas de ESTE evento
+              shirtSizeValuesForEvent(event, !!event.includesJersey)
+            ),
+          }));
           setLookupInfo({
             nombre: `${data.runner.nombres} ${data.runner.apellidos}`.trim(),
           });
@@ -1022,7 +1047,14 @@ export function RegistrationWizard({
         if (!res.ok) return;
         const data = await res.json();
         if (data?.found && data.runner) {
-          setFormData((d) => ({ ...d, ...runnerLookupToPartnerForm(data.runner) }));
+          setFormData((d) => ({
+            ...d,
+            ...runnerLookupToPartnerForm(
+              data.runner,
+              // Autollenado de talla del integrante 2 con las tallas del evento
+              shirtSizeValuesForEvent(event, !!event.includesJersey)
+            ),
+          }));
           setPartnerLookupInfo({
             nombre: `${data.runner.nombres} ${data.runner.apellidos}`.trim(),
           });
@@ -3944,6 +3976,11 @@ function renderStep2({
     formData.club === CLUB_OPCIONES_ESPECIALES[0] ||
     formData.club === CLUB_OPCIONES_ESPECIALES[1];
   const clubOtroObligatorio = formData.club === CLUB_OPCIONES_ESPECIALES[0];
+  // ── TALLAS HABILITADAS DEL EVENTO (Módulo 6 · Kit): el selector público
+  // muestra ÚNICAMENTE las tallas que el organizador activó para ESTE evento
+  // (catálogo por evento); un evento legado sin configuración recibe el
+  // fallback clásico (franela XS–XXL / maillot XS–3XL) sin fallar.
+  const eventShirtSizes = shirtSizeOptionsForEvent(event, garmentIsMaillot);
   // Texto de la prenda ÚNICA según su configuración (Módulo 6): incluida sin
   // declinar u opcional con «No deseo ($0)»; el precio por prenda solo se
   // menciona cuando el organizador configuró uno.
@@ -4305,11 +4342,8 @@ function renderStep2({
               onChange={(v) => update("shirtSize", v)}
               optional={garmentOptional}
               idPrefix="shirt"
-              sizes={
-                garmentIsMaillot
-                  ? ["XS", "S", "M", "L", "XL", "2XL", "3XL"]
-                  : undefined
-              }
+              sizes={eventShirtSizes}
+              accent={garmentIsMaillot ? "indigo" : "red"}
             />
             {garmentIsMaillot && <JerseyGuideDialog />}
           </div>
@@ -4345,11 +4379,8 @@ function renderStep2({
                 onChange={(v) => update("partnerShirtSize", v)}
                 optional={garmentOptional}
                 idPrefix="pshirt"
-                sizes={
-                  garmentIsMaillot
-                    ? ["XS", "S", "M", "L", "XL", "2XL", "3XL"]
-                    : undefined
-                }
+                sizes={eventShirtSizes}
+                accent={garmentIsMaillot ? "indigo" : "red"}
               />
             </div>
           )}
@@ -4399,12 +4430,15 @@ function AvisoPoliticaTallas({ esMaillot }: { esMaillot?: boolean }) {
 }
 
 /**
- * Botones de talla de la prenda ÚNICA del kit (Módulo 6): por defecto las de
- * la franela (XS–XXL con su medida) y, con `sizes`, una lista simple
- * (maillot/jersey XS–3XL). Cuando la prenda es OPCIONAL en el módulo 6 ·
- * Configuración del kit, ANTES de las tallas aparece el botón “No deseo
- * ($0)” (seleccionado por defecto): solo se suma el precio por prenda si el
- * corredor elige una talla — válido para titular e integrante 2 de la dupla.
+ * Botones de talla de la prenda ÚNICA del kit (Módulo 6): las opciones son
+ * SIEMPRE las tallas habilitadas del EVENTO (shirtSizeOptionsForEvent) — con
+ * configuración explícita solo se muestran esas (catálogo por evento) y los
+ * eventos legados sin configuración reciben el fallback clásico (franela
+ * XS–XXL con su medida, maillot/jersey XS–3XL) — nunca falla. Cuando la
+ * prenda es OPCIONAL en el módulo 6 · Configuración del kit, ANTES de las
+ * tallas aparece el botón “No deseo ($0)” (seleccionado por defecto): solo
+ * se suma el precio por prenda si el corredor elige una talla — válido para
+ * titular e integrante 2 de la dupla.
  */
 function ShirtSizeButtons({
   value,
@@ -4412,21 +4446,30 @@ function ShirtSizeButtons({
   optional,
   idPrefix,
   sizes,
+  accent = "red",
 }: {
   value: string;
   onChange: (v: string) => void;
   optional: boolean;
   idPrefix: string;
-  /** Lista de tallas simple (maillot/jersey); por defecto TALLAS_FRANELA */
-  sizes?: string[];
+  /** Opciones de talla habilitadas del evento (valor + texto pequeño) */
+  sizes: ShirtSizeOption[];
+  /** Color del acento de selección: franela=red · maillot/jersey=indigo */
+  accent?: "red" | "indigo";
 }) {
+  const gridCls =
+    sizes.length + (optional ? 1 : 0) > 7
+      ? "grid-cols-4 sm:grid-cols-8"
+      : "grid-cols-3 sm:grid-cols-7";
+  const selCls =
+    accent === "indigo"
+      ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100"
+      : "border-red-500 bg-red-50 ring-2 ring-red-100";
   return (
     <RadioGroup
       value={value || (optional ? "NONE" : "")}
       onValueChange={(v) => onChange(v === "NONE" ? "" : v)}
-      className={`grid gap-2 ${
-        sizes ? "grid-cols-4 sm:grid-cols-8" : "grid-cols-3 sm:grid-cols-7"
-      }`}
+      className={`grid gap-2 ${gridCls}`}
     >
       {optional && (
         <label
@@ -4442,54 +4485,30 @@ function ShirtSizeButtons({
           <span className="text-[10px] font-semibold text-emerald-600">$0</span>
         </label>
       )}
-      {sizes
-        ? sizes.map((s) => {
-            const isSelected = value === s;
-            return (
-              <label
-                key={s}
-                htmlFor={`${idPrefix}-${s}`}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
-                  isSelected
-                    ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-100"
-                    : "border-gray-200 bg-white hover:border-gray-300"
-                }`}
-              >
-                <RadioGroupItem
-                  value={s}
-                  id={`${idPrefix}-${s}`}
-                  className="sr-only"
-                />
-                <span className="text-sm font-bold text-gray-900">{s}</span>
-              </label>
-            );
-          })
-        : TALLAS_FRANELA.map((t) => {
-            const isSelected = value === t.value;
-            return (
-              <label
-                key={t.value}
-                htmlFor={`${idPrefix}-${t.value}`}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
-                  isSelected
-                    ? "border-red-500 bg-red-50 ring-2 ring-red-100"
-                    : "border-gray-200 bg-white hover:border-gray-300"
-                }`}
-              >
-                <RadioGroupItem
-                  value={t.value}
-                  id={`${idPrefix}-${t.value}`}
-                  className="sr-only"
-                />
-                <span className="text-sm font-bold text-gray-900">
-                  {t.value}
-                </span>
-                <span className="text-[10px] text-gray-400">
-                  {t.label.split("—")[1]?.trim()}
-                </span>
-              </label>
-            );
-          })}
+      {sizes.map((t) => {
+        const isSelected = value === t.value;
+        return (
+          <label
+            key={t.value}
+            htmlFor={`${idPrefix}-${t.value}`}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border p-2 text-center transition-all ${
+              isSelected
+                ? selCls
+                : "border-gray-200 bg-white hover:border-gray-300"
+            }`}
+          >
+            <RadioGroupItem
+              value={t.value}
+              id={`${idPrefix}-${t.value}`}
+              className="sr-only"
+            />
+            <span className="text-sm font-bold text-gray-900">{t.label}</span>
+            {t.sub && (
+              <span className="text-[10px] text-gray-400">{t.sub}</span>
+            )}
+          </label>
+        );
+      })}
     </RadioGroup>
   );
 }

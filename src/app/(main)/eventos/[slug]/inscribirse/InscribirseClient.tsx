@@ -382,6 +382,10 @@ export function InscribirseClient({ slug }: InscribirseClientProps) {
     // aceptara un único método (bug reportado: solo Pago Móvil activo y el
     // público veía las 5). La API pública ya sirve la columna completa.
     paymentMethodsEnabled: event.paymentMethodsEnabled,
+    // Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6 · Kit):
+    // sin esta línea el wizard recibía undefined y caía al fallback —
+    // la API pública ya sirve la columna completa.
+    shirtSizesEnabled: event.shirtSizesEnabled,
     // Regla de cálculo de la edad de competencia (Año Calendario por
     // defecto): el wizard la usa para mostrar la edad que rige categorías
     // y bloqueos — la MISMA regla que aplica el backend al registrar.

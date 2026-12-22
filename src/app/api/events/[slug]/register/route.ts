@@ -5,6 +5,7 @@ import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
+import { shirtSizeValuesForEvent } from "@/lib/shirt-sizes";
 import {
   normalizePaymentRef,
   parsePaymentMethodsEnabled,
@@ -263,6 +264,31 @@ export async function POST(
           },
           { status: 400 }
         );
+      }
+    }
+
+    // ── Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6 · Kit) ──
+    // El formulario público muestra SOLO las tallas habilitadas; aquí se
+    // refuerza server-side (petición armada a mano / página vieja abierta
+    // durante un cambio del panel). Evento legado sin configuración →
+    // fallback clásico (franela XS–XXL, maillot XS–3XL) — el mismo criterio
+    // de la UI. Solo se valida con la prenda activa y talla enviada: una
+    // talla vacía sigue la regla incluida/opcional de siempre.
+    {
+      const garmentActive = !!event.includesJersey || !!event.hasShirt;
+      if (garmentActive && shirtSize) {
+        const allowedSizes = shirtSizeValuesForEvent(
+          event,
+          !!event.includesJersey
+        );
+        if (!allowedSizes.includes(String(shirtSize).trim().toUpperCase())) {
+          return NextResponse.json(
+            {
+              error: `La talla «${shirtSize}» no está disponible para este evento. Tallas habilitadas: ${allowedSizes.join(", ")}`,
+            },
+            { status: 400 }
+          );
+        }
       }
     }
 

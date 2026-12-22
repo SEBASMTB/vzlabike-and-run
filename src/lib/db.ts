@@ -267,6 +267,13 @@ CREATE TABLE IF NOT EXISTS "Event" (
     -- (movil|transferencia|divisas|zelle|binance). "" = sin selección
     -- explícita (eventos legados) → el público ve todos, como siempre.
     "paymentMethodsEnabled" TEXT NOT NULL DEFAULT '',
+    -- Tallas de franela/prenda habilitadas PARA ESTE EVENTO (selección manual
+    -- del organizador, Módulo 6 · Kit): JSON array del catálogo maestro
+    -- (4,6,8,10,12,14 + XS,S,M,L,XL,2XL,3XL). "" = evento legado sin
+    -- configuración → fallback clásico (franela XS–XXL, maillot XS–3XL)
+    -- sin fallar. Tallas legadas SS/XXL/XXXL de inscripciones antiguas
+    -- siguen siendo válidas al leer/filtrar/exportar.
+    "shirtSizesEnabled" TEXT NOT NULL DEFAULT '',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -684,6 +691,12 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // producción al primer acceso — sin la columna, Prisma cae con
     // "no such column".
     paymentMethodsEnabled: "TEXT NOT NULL DEFAULT ''",
+    // Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6 · Kit):
+    // JSON array del catálogo maestro. OBLIGATORIA aquí: esta es la
+    // migración que SÍ corre en producción (Turso) al primer acceso —
+    // sin la columna, Prisma cae con "no such column" (lección kitCaja).
+    // "" = evento legado → fallback clásico sin fallar.
+    shirtSizesEnabled: "TEXT NOT NULL DEFAULT ''",
     // Tamaño del bloque de cajas físicas de entrega (100 o 150)
     bibBoxSize: 'INTEGER NOT NULL DEFAULT 100',
     // Cortes de caja definidos por el organizador (Desde/Hasta por caja):

@@ -137,6 +137,9 @@ export async function POST(
           // manual): parte de la configuración — el clon nace con la misma
           // selección que el original
           paymentMethodsEnabled: source.paymentMethodsEnabled,
+          // Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6):
+          // parte de la configuración del kit — el clon nace igual al original
+          shirtSizesEnabled: source.shirtSizesEnabled,
           requiresFederationLicense: source.requiresFederationLicense,
           includesJersey: source.includesJersey,
           hasJerseyGuide: source.hasJerseyGuide,

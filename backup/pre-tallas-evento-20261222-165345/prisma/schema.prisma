@@ -1,0 +1,723 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// FASE 1: Modelos para sistema de cronometraje deportivo
+// Estándar: World Athletics, UCI, World Triathlon
+// Compatible con ChuckScore / IPICO
+// ============================================================
+
+/// Corredor/Atleta — Registro único por cédula (identificación nacional)
+/// Un corredor puede tener múltiples inscripciones en diferentes eventos
+model Runner {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // --- Identificación ---
+  cedula          String   @unique
+  // Tipo de documento de identidad: 'CEDULA' | 'PASAPORTE'. La cédula única
+  // guarda el número (venezolano o pasaporte internacional).
+  documentType    String   @default("CEDULA")
+  nombres         String
+  apellidos       String
+  fechaNacimiento DateTime
+  genero          String   // 'M' o 'F'
+
+  // --- Contacto & Domicilio ---
+  email    String?
+  telefono String?
+  pais     String   @default("Venezuela")
+  estado   String?
+  ciudad   String?
+  direccion String?
+
+  // --- Datos Deportivos ---
+  team              String?
+  tallaFranela      String?
+  licenciaFederativa String?
+
+  // --- Ficha Médica Internacional ---
+  grupoSanguineo              String?
+  contactoEmergenciaNombre    String?
+  contactoEmergenciaTelefono  String?
+  contactoEmergenciaParentesco String?
+  alergiasCondiciones         String?
+
+  // --- Relaciones ---
+  registrations Registration[]
+  user          User?
+}
+
+/// Usuario de la comunidad — Cuenta de acceso de la comunidad VBR.
+/// Un usuario puede estar vinculado a un Runner por cédula: al registrarse
+/// con su cédula, si existe en Runner se vincula automáticamente para
+/// desplegar su historial y su ficha personal en "Mi Perfil".
+model User {
+  id           String   @id @default(cuid())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // --- Identificación de la cuenta ---
+  email        String   @unique
+  passwordHash String   // scrypt: salt:hash (hex)
+  nombre       String   @default("") // Nombre a mostrar en la interfaz
+  role         String   @default("user") // user | admin (futuro)
+
+  // --- Verificación de correo electrónico ---
+  // DEFAULT true = las cuentas ANTERIORES a la verificación siguen entrando
+  // sin cambios; el registro público (/api/auth/registrarse) crea la cuenta
+  // con false y exige confirmar por correo antes de iniciar sesión.
+  emailVerified Boolean  @default(true)
+
+  // --- Restricción de cuenta (panel Usuarios: bloquear/desbloquear) ---
+  // true = login/registro rechazados con mensaje claro al usuario.
+  // DEFAULT false = cuentas existentes sin cambio de comportamiento.
+  blocked       Boolean  @default(false)
+  blockedReason String?
+
+  // --- Vinculación con el historial deportivo ---
+  runnerId String? @unique
+  runner   Runner? @relation(fields: [runnerId], references: [id], onDelete: SetNull)
+
+  // --- Recuperación de contraseña ("¿Olvidaste tu contraseña?") ---
+  passwordResetTokens PasswordResetToken[]
+
+  // --- Verificación de correo al crear la cuenta ---
+  emailVerificationTokens EmailVerificationToken[]
+}
+
+/// Token de verificación de correo electrónico — 24 horas de vigencia, de un
+/// solo uso. Mismo diseño de seguridad que PasswordResetToken: en la BD solo
+/// se guarda el hash SHA-256 (el token crudo vive únicamente en el enlace del
+/// correo); pedir uno nuevo invalida los anteriores sin usar del usuario.
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  createdAt DateTime  @default(now())
+
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tokenHash String    @unique // SHA-256 hex del token crudo (32 bytes base64url)
+  expiresAt DateTime  // createdAt + 24 h
+  usedAt    DateTime? // null = aún válido; se fija al confirmar el correo
+
+  @@index([userId])
+}
+
+/// Token de recuperación de contraseña — 1 hora de vigencia, de un solo uso.
+/// En la BD solo se guarda el hash SHA-256 del token: el token crudo vive
+/// únicamente en el enlace enviado por correo (ninguna fuga de BD permite
+/// usarlo). Al usarse se marca usedAt; solicitar uno nuevo invalida los
+/// anteriores sin usar del mismo usuario.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  createdAt DateTime  @default(now())
+
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tokenHash String    @unique // SHA-256 hex del token crudo (32 bytes base64url)
+  expiresAt DateTime  // createdAt + 1 h
+  usedAt    DateTime? // null = aún válido; se fija al consumirlo
+
+  @@index([userId])
+}
+
+/// Evento Deportivo — Carrera, triatlón, ciclismo, etc.
+model Event {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // --- Identificación ---
+  title     String
+  slug      String   @unique
+  sportType String   @default("running") // running, cycling, triathlon, trail, virtual
+  date      DateTime
+  location  String
+
+  // --- Descripción y Media ---
+  description     String   @default("")
+  distance        String   @default("") // Distancia principal del evento (5K, 10K, 21K, 42K, etc.)
+  imageUrl        String   @default("")
+  bannerImage     String   @default("")
+  bannerHorizontalUrl String? // Banner horizontal para landing del evento
+  bannerVerticalUrl   String? // Banner vertical para móvil
+
+  // --- Configuración de Kit ---
+  hasShirtOption String  @default("OPTIONAL") // 'INCLUDED', 'OPTIONAL', 'NONE'
+  shirtPrice     Float?  // Precio adicional de la franela si es OPTIONAL
+  hasShirt       Boolean @default(true) // legacy compat
+  shirtImage     String  @default("")   // Imagen base64 de la franela/jersey oficial
+  kitInfoDetails String  @default("")   // Contenido detallado del kit (qué incluye)
+
+  // --- Precios y Capacidad ---
+  price          Float   @default(0)
+  priceBs        Float   @default(0)
+  maxParticipants Int    @default(500)
+
+  // --- Cupos / Agotamiento ---
+  // Interruptor MANUAL «Cupos agotados»: el organizador cierra la inscripción
+  // de una vez (botón público deshabilitado + register/register-dupla/
+  // register-group responden 403) aunque queden cupos libres. DEFAULT false:
+  // eventos existentes sin cambio de comportamiento.
+  soldOutManual Boolean @default(false)
+  // Imagen de aviso «Cupos agotados» POR EVENTO (data URL base64 subida en el
+  // panel; recomendado 1200×630 px horizontal, JPG/PNG/WebP hasta ~300 KB).
+  // Vacío → el público muestra el respaldo por defecto de VBR
+  // (/cupos-agotados-default.svg). Se sirve cacheable vía
+  // /api/events/[slug]/image?variant=soldout — nunca dentro del JSON público.
+  soldOutImage  String  @default("")
+
+  // --- Moneda base del evento (tasa BCV) ---
+  // Los precios del evento (y de sus categorías generales) se fijan en esta
+  // divisa; el monto en Bolívares se calcula con la tasa BCV correspondiente.
+  currency       String  @default("USD") // 'USD' | 'EUR'
+
+  // --- Datos de destino de pago (Paso 3 del wizard, configurables por evento) ---
+  // JSON array: [{ method: 'movil'|'transferencia'|'zelle'|'binance'|'divisas'|'otro',
+  //               label, banco, telefono, cedula, correo, wallet, notas }]
+  paymentAccounts String @default("[]")
+
+  // --- Métodos y pasarelas de pago habilitados PARA ESTE EVENTO ---
+  // Selección MANUAL del organizador en el panel (sección 3 · Datos de pago):
+  // JSON array con los ids activos (subset de
+  // movil|transferencia|divisas|zelle|binance). El wizard público muestra
+  // ÚNICAMENTE estos métodos. "" (vacío) = evento LEGADO sin selección
+  // explícita → el público conserva el comportamiento actual (todos los
+  // métodos); al guardar el evento desde el panel, la selección explícita
+  // manda. Un evento que cobra exige ≥1 método; uno gratuito puede quedar
+  // sin ninguno.
+  paymentMethodsEnabled String @default("")
+
+  // --- Cajas físicas de entrega de kits (tamaño del bloque: 100 o 150) ---
+  // Dorsal 5 con caja 100 → "Caja 1–99"; dorsal 150 con caja 100 → "Caja 100–199"
+  bibBoxSize     Int     @default(100)
+
+  // --- Cortes de caja DEFINIDOS POR EL ORGANIZADOR (Desde/Hasta por caja) ---
+  // JSON array ordenado: [{"start":1,"end":150},{"start":151,"end":300},…]
+  // → Caja 1 = 1–150, Caja 2 = 151–300… (tamaños libres, sin topes rígidos).
+  // Al aprobar, la caja se resuelve por el corte donde caiga el dorsal
+  // asignado (una categoría puede vivir en varias cajas). "[]" = sin cortes
+  // → se conserva la derivación clásica por tamaño de bloque.
+  bibBoxCuts     String  @default("[]")
+
+  // --- Maillot / Jersey (Ajuste FIT) ---
+  includesJersey Boolean @default(false) // El evento incluye maillot/jersey
+  hasJerseyGuide Boolean @default(false) // Mostrar la guía ilustrada de tallas (Hombre/Mujer)
+
+  // --- Copia de inscripción al correo del cliente/organizador (Resend) ---
+  // Uno o varios correos separados por coma; vacío = no se envía copia.
+  // Nunca se expone por la API pública.
+  notificationEmails String @default("")
+
+  // --- Ventana de inscripción (autoprogramación, zona America/Caracas) ---
+  // null = sin límite (compatibilidad con eventos existentes: siempre abierta)
+  registrationOpensAt   DateTime?
+  registrationClosesAt  DateTime?
+  registrationForceOpen Boolean @default(false) // El admin puede abrir/forzar manualmente
+
+  // --- Enlaces de recorrido (PlotARoute) ---
+  // JSON array: [{ label: 'Ruta 10K', url: 'https://www.plotaroute.com/route/…' }]
+  // La página pública del evento muestra un botón por enlace (target="_blank").
+  routeLinks String @default("[]")
+
+  // --- Mapas / Recorridos (croquis de rutas por distancia o general) ---
+  // JSON array: [{ id, distanceId: null|<EventDistance.id>, title, note,
+  //               image: 'data:image/…' | 'https://…' }]
+  // distanceId null = mapa GENERAL del evento. La ficha pública pinta una
+  // sección propia "Mapas / Recorridos" (separada de los banners/hero) con la
+  // imagen, el título y la nota de cada recorrido; "[]" = no se pinta nada.
+  routeMaps String @default("[]")
+
+  // --- Cronograma del evento (programa del día) ---
+  // JSON array ordenado: [{ hora: '07:00 AM', titulo: 'Salida 10K',
+  //                         detalle: 'Punto de partida MangoCenter' }]
+  // La página pública muestra la sección SOLO si hay ítems; "[]" = no se
+  // pinta nada (compatibilidad total con eventos anteriores).
+  cronograma String @default("[]")
+
+  // --- Requisitos ---
+  requiresFederationLicense Boolean @default(false)
+
+  // --- Configuración de Categorías ---
+  categories       String   @default("")         // legacy JSON compat (migrar a modelo Category)
+  ageCalcMode      String   @default("calendar_year")
+  categoryInterval String   @default("10")
+
+  // --- Estado y Metadata ---
+  status    String   @default("upcoming") // upcoming, active, finished, cancelled
+  featured  Boolean  @default(false)
+
+  // --- Publicación (clonación de eventos) ---
+  // true = activo: visible en la cartelera pública y con inscripción abierta.
+  // false = BORRADOR: oculto del sitio público (listado, detalle y registro
+  // responden como "no encontrado") pero 100% editable desde el panel admin,
+  // donde el switch de la columna "Activo" lo publica con un clic.
+  // El default true garantiza que los eventos existentes y los creados a mano
+  // NUNCA cambien de visibilidad (migración ALTER TABLE ... DEFAULT 1 los
+  // rellena con activo); SOLO los clones nacen en false (borrador).
+  published Boolean @default(true)
+  organizer String   @default("")
+  prizes    String   @default("")   // Texto de premios (editor)
+  prizesImages String @default("[]") // JSON array de imágenes base64 de premios/afiches
+  rules     String   @default("")   // Texto del reglamento
+  rulesFile String   @default("")   // base64 del PDF o imagen del reglamento completo
+  kitInfo   String   @default("")   // Texto info del kit (legacy)
+  sponsors  String   @default("")   // Texto de patrocinadores (legacy)
+  sponsorsLogos String @default("[]") // JSON array de {logo, name, url} de patrocinadores
+
+  // --- Relaciones ---
+  registrations Registration[]
+  categoryList  Category[]
+  distances     EventDistance[]
+  products      Product[]
+  paymentRecords PaymentRecord[]
+  importBatches ImportBatch[]
+}
+
+/// Distancia del Evento — Pestaña independiente en la creación/edición.
+/// Cada distancia (1–42 km, o recreativa/caminata) tiene su propio cupo,
+/// precio y categorías. Sin filas → el evento usa el modo clásico
+/// (categorías globales del evento, compatibilidad 100% con lo existente).
+model EventDistance {
+  id      String @id @default(cuid())
+  eventId String
+  event   Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  // --- Definición ---
+  label        String  // "21K", "5K", "Caminata 3K"… (visible al público)
+  // Modalidad/disciplina de la pestaña (texto libre del organizador:
+  // "Triatlón", "Duatlón", "Acuatlón", "Carrera"…). Un mismo evento puede
+  // combinar varias; vacío = hereda la disciplina del evento.
+  modalidad    String  @default("")
+  distanceKm   Float?  // 1–42 km; null si recreativa sin km definido
+  isRecreativa Boolean @default(false) // Recreativa / caminata
+
+  // --- Cupo y precio PROPIOS de esta pestaña ---
+  maxParticipants Int   @default(0) // 0 = sin límite propio (solo aplica el global)
+  price           Float @default(0) // Precio por defecto de la distancia
+  priceBs         Float @default(0) // Referencia Bs de la distancia
+
+  // --- Moneda de ESTA pestaña (tasa BCV) ---
+  // '' = hereda la moneda del evento; 'USD' o 'EUR' la fija por distancia.
+  currency        String @default("")
+
+  // --- Orden de las pestañas y estado ---
+  sortOrder Int     @default(0)
+  active    Boolean @default(true)
+
+  // --- Categoría Discapacidad (personas con discapacidad) ---
+  // Se activa de forma INDEPENDIENTE por distancia. Al activarla, el formulario
+  // del evento garantiza una categoría marcada isDiscapacidad en esta pestaña
+  // y el wizard público muestra la casilla "Persona con discapacidad" SOLO
+  // cuando la distancia elegida la tiene habilitada.
+  discapacidadEnabled Boolean @default(false)
+
+  // --- Tamaño del bloque/lote de dorsales de ESTA pestaña ---
+  // Configurable por distancia/modalidad (10, 20, 100, 150, 200, 300 o el
+  // valor libre que escriba el organizador). "Asignar automáticamente" reparte
+  // bloques alineados a este tamaño entre las categorías de la pestaña, y la
+  // asignación automática al aprobar (bib-assignment) usa este tamaño para la
+  // etiqueta de caja de las inscripciones de la pestaña.
+  // null = hereda el tamaño global del evento (Event.bibBoxSize).
+  bibBlockSize Int?
+
+  // --- Relaciones ---
+  categories Category[]
+
+  @@index([eventId])
+}
+
+/// Categoría de Competencia — Normalizada con rangos de edad y género
+/// Estándar World Athletics: grupos por edad y género
+model Category {
+  id      String  @id @default(cuid())
+  eventId String
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  // --- Definición ---
+  name      String  // Ej: "Elite Masculino", "Master F 40-49", "Juvenil Mixto"
+  minAge    Int     // Edad mínima inclusive
+  maxAge    Int     // Edad máxima inclusive
+  gender    String  // 'M', 'F', 'MIXTO' (texto libre en el panel)
+  distanceKm Float? // Distancia en km (null si es misma para todos)
+  // Modalidad de la categoría: 'INDIVIDUAL' o 'DUPLA'. Editable por fila en
+  // el panel; el valor por defecto para categorías ya existentes es individual.
+  modality  String  @default("INDIVIDUAL")
+
+  // --- Pestaña de distancia a la que pertenece (módulo de distancias) ---
+  // null = categoría general del evento (modo clásico, sin distancias)
+  distanceId String?
+  distance   EventDistance? @relation(fields: [distanceId], references: [id], onDelete: SetNull)
+
+  // --- Categoría Discapacidad ---
+  // true = categoría para personas con discapacidad de su pestaña (se activa
+  // por distancia con EventDistance.discapacidadEnabled). El wizard público
+  // SOLO la asigna cuando el corredor marca la casilla; la edad/fecha de
+  // nacimiento real se conserva intacta (rango 0–99, sin ajustar edades).
+  isDiscapacidad Boolean @default(false)
+
+  // --- Precio ---
+  price    Float   @default(0)  // Precio de inscripción para esta categoría
+
+  // --- Lote de dorsales (asignación al aprobar, primer número libre del tramo) ---
+  // Cada categoría tiene su PROPIO tramo correlativo exclusivo; tramos
+  // consecutivos de varias categorías pueden compartir la misma caja física
+  // de entrega (misma caja ≠ mismos números).
+  bibStart Int?  // Dorsal inicial del tramo (incluido)
+  bibEnd   Int?  // Dorsal final del tramo (incluido)
+
+  // --- Caja física de retiro del kit (RETIRADO — columna dormante) ---
+  // La caja ya NO se elige ni se asigna por categoría: se resuelve
+  // EXCLUSIVAMENTE por el corte Desde–Hasta de cada caja (Event.bibBoxCuts)
+  // donde caiga el dorsal al aprobar. Ningún código lee ni escribe este
+  // campo; la columna física se conserva en BD (Turso) para no arriesgar
+  // migraciones destructivas.
+  kitCaja Int?
+
+  // --- Orden manual (drag & drop / ↑↓ en el panel de categorías) ---
+  sortOrder Int @default(0)
+
+  // --- Relaciones ---
+  registrations Registration[]
+
+  @@index([eventId])
+  @@index([distanceId])
+}
+
+/// Inscripción — Registro de un Runner en un Event bajo una Category
+model Registration {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  // --- Relaciones principales ---
+  // runnerId/categoryId son OPCIONALES: el flujo legacy de inscripción
+  // registra con `category` (nombre en texto) sin Runner ni Category.
+  eventId     String
+  event       Event    @relation(fields: [eventId], references: [id])
+  runnerId    String?
+  runner      Runner?  @relation(fields: [runnerId], references: [id])
+  categoryId  String?
+  categoryRef Category? @relation(fields: [categoryId], references: [id])
+
+  // --- Datos de Carrera ---
+  bibNumber                Int?
+  chipCode                 String?  // Código del chip RFID (IPICO/ChuckScore)
+  shirtSize                String?
+  jerseySize               String?  // Talla del maillot/jersey (Ajuste FIT) si el evento lo incluye
+  hasShirt                 Boolean  @default(true)
+  federationLicenseNumber  String?  // Licencia federativa si requiresFederationLicense
+
+  // --- Distancia elegida (módulo de distancias, snapshot) ---
+  distanceId    String?
+  distanceLabel String  @default("") // Ej. "21K" — congelado al inscribirse
+
+  // --- Discapacidad (categoría por distancia) ---
+  // true = el corredor declaró discapacidad y compite en la categoría Discapacidad
+  // de SU distancia. Marcador explícito: sigue identificando a la persona aunque
+  // el organizador renombre o elimine la categoría. La fecha de nacimiento y
+  // edad reales se conservan (nunca se ajustan a la categoría).
+  discapacidad Boolean @default(false)
+
+  // --- Tipo de Inscripción ---
+  registrationType  String  @default("self") // self | other
+  recipientName     String  @default("")  // Si es "other", nombre de quien recibe
+  recipientCedula   String  @default("")  // Cédula del receptor
+
+  // --- Documento y país (snapshot al inscribirse) ---
+  documentType    String  @default("CEDULA")  // CEDULA | PASAPORTE
+  pais            String  @default("Venezuela") // País de residencia (admite internacionales)
+
+  // --- Datos Geográficos (snapshot al momento de inscripción) ---
+  estado           String  @default("")
+  ciudad           String  @default("")
+
+  // --- Contacto de Emergencia (snapshot) ---
+  emergName        String  @default("")
+  emergPhone       String  @default("")
+  emergRelation    String  @default("")  // Esposo/a, Familiar, Amigo, etc.
+
+  // --- Club / Team ---
+  club             String  @default("")
+
+  // --- Pago & Estado ---
+  totalAmount     Float   @default(0)    // Total en la divisa del evento/distancia
+  totalAmountBs   Float   @default(0)    // Total en Bolívares (monto exacto al inscribirse)
+  bcvRate         Float   @default(0)    // Tasa BCV aplicada al momento del pago
+  currency        String  @default("")   // Divisa del monto al inscribirse: 'USD' | 'EUR'
+  paymentMethod   String  @default("")   // transferencia | movil | divisas | zelle | binance
+  paymentRef      String  @default("")
+  // Banco EMISOR del Pago Móvil (desde qué banco pagó el corredor, con código
+  // y nombre — ej. "0134 - Banesco"). Vacío en métodos que no lo piden.
+  paymentBank     String  @default("")
+  paymentProofUrl String? // URL del comprobante de pago (storage /comprobantes/{eventId}/)
+  // true = el archivo del comprobante fue borrado por la limpieza del panel
+  // («Eliminar comprobantes de este evento»): el registro, la referencia y
+  // el estado siguen intactos; el panel muestra «Comprobante archivado/eliminado»
+  proofArchived   Boolean @default(false)
+  status          String  @default("PENDING") // PENDING, APPROVED, REJECTED (únicos)
+  rejectReason    String  @default("")   // Motivo obligatorio cuando status = REJECTED
+  bibBoxLabel     String  @default("")   // Caja física asignada al aprobar (ej. "Caja 1–99")
+
+  // --- Legal ---
+  waiverAccepted Boolean @default(false) // Aceptación de responsabilidad
+
+  // --- Reglamento General de Competencia aceptado (AUDITORÍA) ---
+  // `reglamentoVersion`: huella sha256 (16 hex) del documento de reglamento
+  // generado para el evento en el instante de la inscripción (misma función
+  // que sirven la ficha pública y el PDF). `reglamentoSnapshot`: texto
+  // íntegro de esa versión — el participante aceptó EXACTAMENTE este
+  // documento, auditable aunque el organizador edite el evento después.
+  reglamentoVersion  String  @default("")
+  reglamentoSnapshot String?
+
+  // --- Legacy fields (compatibilidad con formularios existentes) ---
+  // `category` = nombre de la categoría en texto (columna NOT NULL en BD,
+  // usada por todo el flujo legacy de inscripción y listados).
+  category         String  @default("")
+  firstName        String  @default("")
+  lastName         String  @default("")
+  email            String  @default("")
+  phone            String  @default("")
+  idNumber         String  @default("")
+  gender           String  @default("")
+  dateOfBirth      String  @default("")
+  team             String  @default("")
+  emergencyContact String  @default("")
+  emergencyPhone   String  @default("")
+
+  // --- Lote de importación masiva (Excel/CSV) ---
+  // id de la ImportBatch que creó esta inscripción (null = inscripción manual
+  // o registrada por el flujo público). La reversión del lote borra SOLO las
+  // filas con este id — jamás toca inscripciones manuales ni otros eventos.
+  importBatchId String?
+  importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  // --- Correo de confirmación masiva (importador + envío por lotes de 50) ---
+  // 'PENDIENTE' | 'ENVIADO' | 'ERROR' | 'SIN_CORREO'. El panel muestra el
+  // estado por fila para no enviar dos veces el mismo correo.
+  notificationStatus  String    @default("PENDIENTE")
+  notificationSentAt  DateTime?
+  notificationError   String?
+
+  @@index([eventId])
+  @@index([runnerId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([importBatchId])
+}
+
+/// Tasa oficial del BCV (Banco Central de Venezuela) por divisa.
+/// Una fila por moneda (USD / EUR): se actualiza automáticamente a diario
+/// (cron + refresh perezoso al leer) y el admin puede fijarla a mano como
+/// respaldo (source = 'manual'). La inscripción congela la tasa aplicada.
+model BcvRate {
+  id        String   @id @default(cuid())
+  currency  String   @unique // 'USD' | 'EUR'
+  rate      Float // Bolívares por 1 unidad de la divisa
+  source    String   @default("auto") // 'auto:ve.dolarapi.com' | 'manual' | ...
+  fetchedAt DateTime @default(now()) // Momento de la última consulta/fijación
+  updatedAt DateTime @updatedAt
+}
+
+/// Pago sin Ficha — Transferencia/Pago Móvil detectado en el banco que aún no
+/// tiene inscripción asociada. Bandeja de conciliación bancaria del panel admin.
+/// Al entrar una inscripción con la misma referencia (por evento) se marca
+/// MATCHED y el admin aprueba con un clic (dorsal + caja asignados).
+model PaymentRecord {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  eventId   String? // Opcional: puede registrarse sin evento y asignarse luego
+  event     Event?  @relation(fields: [eventId], references: [id])
+
+  method         String  @default("")  // movil | transferencia | zelle | divisas | binance | otro
+  reference      String  @default("")  // Número de referencia/transferencia
+  amount         Float   @default(0)   // Monto reportado
+  currency       String  @default("Bs") // Bs | USD
+  payerName      String  @default("")  // Titular de la cuenta que pagó
+  payerPhone     String  @default("")
+  bankName       String  @default("")
+  notes          String  @default("")
+
+  // --- Conciliación ---
+  status                String  @default("UNMATCHED") // UNMATCHED | MATCHED | IGNORED
+  matchedRegistrationId String?
+  matchedAt             DateTime?
+
+  @@index([eventId])
+  @@index([reference])
+  @@index([status])
+}
+
+/// Producto de Tienda — Merchandising, accesorios, etc.
+model Product {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  eventId     String?
+  event       Event?   @relation(fields: [eventId], references: [id])
+  name        String
+  description String   @default("")
+  price       Float    @default(0)
+  priceBs     Float    @default(0)
+  imageUrl    String   @default("")
+  images      String   @default("[]")
+  sizes       String   @default("[]")
+  color       String   @default("")
+  stock       Int      @default(0)
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+
+  orders ProductOrder[]
+}
+
+/// Pedido de Producto
+model ProductOrder {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id])
+  firstName     String
+  lastName      String
+  email         String
+  phone         String
+  idNumber      String   @default("")
+  size          String   @default("")
+  color         String   @default("")
+  quantity      Int      @default(1)
+  totalPrice    Float    @default(0)
+  totalPriceBs  Float    @default(0)
+  paymentMethod String   @default("")
+  paymentRef    String   @default("")
+  status        String   @default("pending")
+  notes         String   @default("")
+}
+
+/// Plantilla de categorías guardada por el organizador (reutilizable entre
+/// eventos y distancias). rowsJson es un array JSON de filas:
+/// [{ name, minAge, maxAge, gender, distanceKm, price }].
+/// Aplicarla SOLO escribe las categorías de la pestaña/distance activa —
+/// nunca afecta a otras distancias (aislamiento por pestaña).
+model CategoryTemplate {
+  id        String   @id @default(cuid())
+  name      String // Nombre visible en el panel (ej. "LA RUTA 21K por edades")
+  sportType String   @default("running") // Disciplina sugerida (solo referencia)
+  rowsJson  String // JSON array de filas de categorías
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sportType])
+}
+
+/// Solicitud de presupuesto — formulario público "Solicitar Presupuesto"
+/// (sección de contacto de la landing, botones del header y del hero).
+/// La solicitud SIEMPRE se guarda en BD (/api/presupuesto); el aviso por
+/// correo al equipo es una copia opcional por Resend y su estado queda
+/// registrado en emailStatus ('sent' | 'skipped' | 'error').
+model QuoteRequest {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  // --- Datos del interesado ---
+  name      String // Nombre completo
+  email     String // Correo de contacto (Reply-To del aviso al equipo)
+  phone     String @default("")
+  eventType String @default("") // carrera | triatlon | mtb | virtual | otro (LEGADO — reemplazado por el selector de asunto)
+  message   String @default("")
+
+  // --- Selector de asunto + campos condicionales del contacto ---
+  // Clave estable del catálogo src/lib/contacto-asuntos.ts (whitelist del
+  // endpoint). Campos de evento obligatorios para los asuntos comerciales;
+  // eventoSlug/eventoNombre para «Consulta sobre evento específico».
+  asunto          String @default("")
+  cedula          String @default("")
+  rifEmpresa      String @default("")
+  fechaEstimada   String @default("")
+  ciudad          String @default("")
+  disciplina      String @default("")
+  cantidadAtletas String @default("")
+  eventoSlug      String @default("")
+  eventoNombre    String @default("")
+
+  // --- Copia al equipo por correo (Resend, degradación elegante) ---
+  emailStatus String @default("skipped")
+  emailError  String @default("")
+
+  @@index([createdAt])
+}
+
+/// Pop-up del sitio — mensajes/promociones/avisos gestionados desde el panel
+/// admin (Admin → Pop-ups): título, mensaje, imagen/banner, botón principal
+/// (texto + enlace), botón secundario opcional, audiencia y vigencia.
+/// Se muestra SOLO en páginas públicas (jamás en /admin ni en el flujo de
+/// inscripción/consulta de dorsal) y respetando:
+///  - active = false → no se sirve.
+///  - startAt/endAt → programación (null = sin límite por ese extremo).
+///  - audience 'all' = todos | 'guests' = solo visitantes SIN sesión iniciada.
+/// El visitante que cierra el pop-up no lo vuelve a ver hasta que el pop-up
+/// se EDITE (localStorage guarda id + updatedAt de la versión cerrada).
+model Popup {
+  id            String    @id @default(cuid())
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  title         String
+  message       String    @default("")
+  imageUrl      String    @default("")    // data URI base64 o URL (opcional)
+  primaryText   String    @default("")    // botón principal (opcional)
+  primaryUrl    String    @default("")
+  secondaryText String    @default("")    // botón secundario (opcional)
+  secondaryUrl  String    @default("")
+  audience      String    @default("all") // 'all' | 'guests'
+  active        Boolean   @default(false)
+  startAt       DateTime? // programación (null = activo ya)
+  endAt         DateTime? // null = sin fecha de fin
+
+  // Fondo configurable del cuadro (tarjeta) del pop-up. 'none' = tarjeta
+  // blanca de siempre. El degradado es un PRESET con id conocido (jamás CSS
+  // libre); el color siempre #RRGGBB; la imagen se pinta "cover" centrada
+  // con una capa de oscurecimiento (bgOverlay 25–85 %) para legibilidad.
+  bgType        String    @default("none") // 'none' | 'color' | 'gradient' | 'image'
+  bgColor       String    @default("")     // '#RRGGBB' cuando bgType='color'
+  bgGradient    String    @default("")     // id de preset (popup-bg.ts) cuando bgType='gradient'
+  bgImageUrl    String    @default("")     // data URI base64 o URL cuando bgType='image'
+  bgOverlay     Int       @default(50)     // % de oscurecimiento sobre imagen (25–85)
+}
+
+/// Lote de importación masiva de inscripciones (Excel/CSV) por evento.
+/// Cada carga queda vinculada al evento para poder REVERTIR el lote completo
+/// con un clic desde el panel: la reversión borra ÚNICAMENTE las filas de
+/// Registration con importBatchId = este lote (liberando sus dorsales) y
+/// deja la tumba histórica del lote con status REVERTED — nunca borra la
+/// tabla general, ni inscripciones manuales, ni otros eventos.
+model ImportBatch {
+  id           String    @id @default(cuid())
+  createdAt    DateTime  @default(now())
+
+  eventId      String
+  event        Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  filename     String    @default("")
+  totalRows    Int       @default(0)
+  insertedRows Int       @default(0)
+  skippedRows  Int       @default(0)
+  status       String    @default("APPLIED") // APPLIED | REVERTED
+  notes        String    @default("") // resumen: filas omitidas y motivos
+  revertedAt   DateTime?
+
+  registrations Registration[]
+
+  @@index([eventId])
+}

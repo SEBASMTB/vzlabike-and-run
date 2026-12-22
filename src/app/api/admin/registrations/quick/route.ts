@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration } from "@/lib/bib-assignment";
 import { normalizePaymentRef } from "@/lib/payment-accounts";
+import { shirtSizeValuesForEvent } from "@/lib/shirt-sizes";
 import { sendApprovalEmail } from "@/lib/email";
 import { isDiscapacidadCategory } from "@/lib/discapacidad";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
@@ -74,6 +75,30 @@ export async function POST(request: NextRequest) {
         { error: `Ya existe una inscripción con la cédula ${cedulaNorm} en este evento` },
         { status: 400 }
       );
+    }
+
+    // ── Tallas habilitadas POR EVENTO (Módulo 6 · Kit): la inscripción en
+    // sitio también respeta la configuración del organizador — el selector
+    // del formulario rápido ofrece las mismas tallas que el flujo público;
+    // evento legado sin configuración → fallback clásico sin fallar.
+    {
+      const garmentActive =
+        !!event.includesJersey ||
+        (event.hasShirt && event.hasShirtOption !== "NONE");
+      if (garmentActive && shirtSize) {
+        const allowedSizes = shirtSizeValuesForEvent(
+          event,
+          !!event.includesJersey
+        );
+        if (!allowedSizes.includes(String(shirtSize).trim().toUpperCase())) {
+          return NextResponse.json(
+            {
+              error: `La talla «${shirtSize}» no está disponible para este evento. Tallas habilitadas: ${allowedSizes.join(", ")}`,
+            },
+            { status: 400 }
+          );
+        }
+      }
     }
 
     // Resolver categoría (id → snapshot de nombre)

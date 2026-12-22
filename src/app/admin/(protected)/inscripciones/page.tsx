@@ -7,7 +7,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { Search, Filter, CheckCircle, XCircle, Eye, Download, ChevronLeft, ChevronRight, ChevronDown, User, Mail, MailCheck, MailX, Send, Loader2, Phone, CreditCard, Hash, Calendar, MapPin, Tag, Info, FileSpreadsheet, ShieldCheck, Image as ImageIcon, X, Ban, Heart, Droplets, Trash2, Undo2, Users, Landmark, Zap, KeyRound, Pencil, ClipboardList, MessageCircle, Accessibility, Archive } from "lucide-react";
+import { Search, Filter, CheckCircle, XCircle, Eye, Download, ChevronLeft, ChevronRight, ChevronDown, User, Mail, MailCheck, MailX, Send, Loader2, Phone, CreditCard, Hash, Calendar, MapPin, Tag, Info, FileSpreadsheet, ShieldCheck, Image as ImageIcon, X, Ban, Heart, Droplets, Trash2, Undo2, Users, Landmark, Zap, KeyRound, Pencil, ClipboardList, MessageCircle, Accessibility, Archive, Shirt } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,6 +52,11 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { sendNotificationBatchBlocks } from "@/lib/notificaciones-cliente";
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-accounts";
+import {
+  parseShirtSizesEnabled,
+  sortShirtSizeValues,
+  fallbackShirtSizeValues,
+} from "@/lib/shirt-sizes";
 import {
   bibBoxBloquesRangeLabel,
   bibBoxCutsRangeLabel,
@@ -145,6 +150,10 @@ interface EventsData {
   title: string;
   slug?: string;
   bibBoxSize?: number; // Tamaño de caja física (para la etiqueta Caja X–Y del mapa)
+  // Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6 · Kit):
+  // JSON del catálogo maestro; "" = legado sin configuración → fallback clásico
+  shirtSizesEnabled?: string;
+  includesJersey?: number | boolean;
 }
 
 /** Pestaña de distancia/modalidad del evento (GET /api/admin/events/[id]/distances) */
@@ -336,6 +345,14 @@ export default function AdminInscripcionesPage() {
   // Filtro por estado del correo de confirmación masiva
   const [notificationFilter, setNotificationFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  // ── Filtro por TALLA de franela/prenda del evento (Módulo 6): las opciones
+  // salen de la configuración del evento seleccionado + las tallas realmente
+  // presentes en sus inscripciones (incluidas las legadas SS/XXL/XXXL), con
+  // CONTEOS por talla del servidor — producción de kits a la vista.
+  const [tallaFilter, setTallaFilter] = useState("all");
+  const [tallaCounts, setTallaCounts] = useState<
+    Array<{ talla: string; count: number }>
+  >([]);
   // FILTRO Y ORDEN POR MODALIDAD (pestañas de distancia del evento):
   // sincronizados con las pestañas que el organizador crea/edita en el
   // panel. Se muestran cuando el evento seleccionado tiene ≥ 2 modalidades.
@@ -511,6 +528,10 @@ export default function AdminInscripcionesPage() {
       if (notificationFilter !== "all") params.set("notificationStatus", notificationFilter);
       if (categoryFilter !== "all") params.set("categoryId", categoryFilter);
       if (search) params.set("search", search);
+      // Filtro por talla del evento seleccionado (exacto, con legadas)
+      if (eventFilter !== "all" && tallaFilter !== "all") {
+        params.set("shirtSize", tallaFilter);
+      }
       // Filtro y orden por modalidad (pestaña de distancia del evento)
       if (eventFilter !== "all" && distanceFilter !== "all") {
         params.set("distanceId", distanceFilter);
@@ -526,6 +547,13 @@ export default function AdminInscripcionesPage() {
         const pag = data.pagination || data;
         setTotal(pag.total || 0);
         setTotalPages(pag.totalPages || 0);
+        // Conteos por talla (solo con evento seleccionado; el servidor los
+        // calcula con el resto de filtros activos SIN la talla)
+        setTallaCounts(
+          eventFilter !== "all" && Array.isArray(data.tallaCounts)
+            ? data.tallaCounts
+            : []
+        );
         // El mapa de dorsales se refresca en el MISMO ciclo que la lista
         if (eventFilter !== "all") loadBibSummary(eventFilter);
       }
@@ -534,7 +562,7 @@ export default function AdminInscripcionesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, eventFilter, statusFilter, categoryFilter, search, distanceFilter, sortOrder, eventDistances, loadBibSummary, notificationFilter]);
+  }, [page, eventFilter, statusFilter, categoryFilter, search, distanceFilter, sortOrder, eventDistances, loadBibSummary, notificationFilter, tallaFilter]);
 
   const fetchPayments = useCallback(async () => {
     try {
@@ -608,6 +636,7 @@ export default function AdminInscripcionesPage() {
     if (eventFilter !== "all") fetchDistances(eventFilter);
     else setEventDistances([]);
     setDistanceFilter("all"); // nueva modalidad → filtro limpio
+    setTallaFilter("all"); // nuevo evento → filtro de talla limpio
   }, [eventFilter, fetchDistances]);
 
   // ── Reserva / asignación manual de dorsal (números bajos a corredores puntuales) ──
@@ -817,6 +846,7 @@ export default function AdminInscripcionesPage() {
     if (key === "category") setCategoryFilter(value);
     if (key === "distance") setDistanceFilter(value);
     if (key === "sort") setSortOrder(value);
+    if (key === "talla") setTallaFilter(value);
   };
 
   const handleSearch = (value: string) => {
@@ -1165,6 +1195,10 @@ export default function AdminInscripcionesPage() {
       if (statusFilter !== "todos") params.set("status", statusFilter);
       if (categoryFilter !== "all") params.set("categoryId", categoryFilter);
       if (search) params.set("search", search);
+      // La exportación respeta el MISMO filtro de talla del panel
+      if (eventFilter !== "all" && tallaFilter !== "all") {
+        params.set("shirtSize", tallaFilter);
+      }
 
       const res = await fetch(
         `/api/admin/export/inscripciones?${params.toString()}`
@@ -1685,6 +1719,42 @@ export default function AdminInscripcionesPage() {
               </SelectContent>
             </Select>
           )}
+
+          {/* Talla Filter — tallas de franela/prenda del EVENTO seleccionado
+              (Módulo 6 · Kit): configuradas por el organizador + las tallas
+              realmente presentes en sus inscripciones (incluidas las legadas
+              SS/XXL/XXXL), cada una con su CONTEO — producción de kits a la
+              vista. La exportación Excel respeta el mismo filtro. */}
+          {eventFilter !== "all" &&
+            (() => {
+              const selectedEvent = events.find((e) => e.id === eventFilter);
+              const configured = parseShirtSizesEnabled(
+                selectedEvent?.shirtSizesEnabled || ""
+              );
+              const valores = new Set<string>(configured);
+              for (const tc of tallaCounts) if (tc.talla) valores.add(tc.talla);
+              const opciones = sortShirtSizeValues([...valores]);
+              return (
+                <Select
+                  value={tallaFilter}
+                  onValueChange={(v) => handleFilterChange("talla", v)}
+                >
+                  <SelectTrigger className="w-full sm:w-[170px]">
+                    <Shirt className="size-4 mr-1 text-muted-foreground" />
+                    <SelectValue placeholder="Talla: todas" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Talla: todas</SelectItem>
+                    {opciones.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {t} ({tallaCounts.find((c) => c.talla === t)?.count ?? 0})
+                      </SelectItem>
+                    ))}
+                    <SelectItem value="__sin_talla__">Sin talla</SelectItem>
+                  </SelectContent>
+                </Select>
+              );
+            })()}
 
           {/* Modalidad Filter — pestañas de distancia del evento (≥ 2):
               sincronizadas con lo que el organizador crea/edita en el panel */}
@@ -3195,6 +3265,9 @@ export default function AdminInscripcionesPage() {
                       ...f,
                       eventId: v === "ninguno" ? "" : v,
                       categoryId: "",
+                      // Nuevo evento → talla limpia: cada evento tiene SU
+                      // propio catálogo de tallas habilitadas
+                      shirtSize: "",
                     }))
                   }
                 >
@@ -3283,6 +3356,46 @@ export default function AdminInscripcionesPage() {
                         {c.name}
                       </SelectItem>
                     ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Talla de franela</Label>
+                <Select
+                  value={quickForm.shirtSize || "sin-talla"}
+                  onValueChange={(v) =>
+                    setQuickForm((f) => ({
+                      ...f,
+                      shirtSize: v === "sin-talla" ? "" : v,
+                    }))
+                  }
+                >
+                  <SelectTrigger className="h-8 text-sm">
+                    <SelectValue placeholder="Sin talla" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="sin-talla">Sin talla</SelectItem>
+                    {(() => {
+                      const quickEv = events.find(
+                        (ev) => ev.id === quickForm.eventId
+                      );
+                      if (!quickEv) return null;
+                      // MISMAS tallas que el flujo público: configuradas en
+                      // el evento o fallback clásico (franela/maillot)
+                      const configured = parseShirtSizesEnabled(
+                        quickEv.shirtSizesEnabled || ""
+                      );
+                      return (configured.length > 0
+                        ? configured
+                        : fallbackShirtSizeValues(
+                            !!quickEv.includesJersey
+                          )
+                      ).map((t) => (
+                        <SelectItem key={t} value={t}>
+                          {t}
+                        </SelectItem>
+                      ));
+                    })()}
                   </SelectContent>
                 </Select>
               </div>

@@ -91,6 +91,11 @@ export default function EventEditPage({
     // organizador): JSON array de ids; "" = legado sin selección explícita
     // (el formulario lo prellena con todos: es el estado efectivo actual)
     paymentMethodsEnabled: String(eventData.paymentMethodsEnabled || ""),
+    // Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6 · Kit):
+    // JSON canónico del catálogo maestro; "" = legado sin configuración
+    // (el editor lo respeta tal cual: el fallback clásico depende del tipo
+    // de prenda y fijar tallas es decisión del organizador)
+    shirtSizesEnabled: String(eventData.shirtSizesEnabled || ""),
     bibBoxSize: String(eventData.bibBoxSize ?? 100),
     // Cortes de caja definidos por el organizador (Desde/Hasta por caja,
     // JSON en Event.bibBoxCuts): vacío/corrupto → "[]" = derivar por tamaño

@@ -30,7 +30,6 @@ import {
 import {
   ESTADOS_VENEZUELA,
   DEPARTAMENTOS_COLOMBIA,
-  TALLAS_FRANELA,
   PARENTESCOS,
   PAISES_RESIDENCIA,
   CODIGOS_TELEFONO,
@@ -41,6 +40,7 @@ import {
   TIPOS_DOCUMENTO,
   placeholderDocumento,
 } from "@/lib/venezuela-data";
+import { shirtSizeProfileOptions } from "@/lib/shirt-sizes";
 import { finalizeDocument, inferDocumentType } from "@/lib/cedula";
 import { User, HeartPulse, Phone, CalendarDays, LogOut, BadgeCheck, AlertCircle, CheckCircle2, Clock, Ban, Save, Link2, Hash, MapPin, LayoutDashboard, ChevronsLeft, Shirt, Dumbbell, Ticket, UserCog, Pencil, ArrowLeft } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
@@ -918,9 +918,9 @@ function PersonalSection({
               <SelectValue placeholder="Selecciona tu talla" />
             </SelectTrigger>
             <SelectContent className="bg-zinc-900 border-white/15">
-              {TALLAS_FRANELA.map((t) => (
+              {shirtSizeProfileOptions(tallaFranela).map((t) => (
                 <SelectItem key={t.value} value={t.value}>
-                  {t.label}
+                  {t.sub ? `${t.label} — ${t.sub}` : t.label}
                 </SelectItem>
               ))}
             </SelectContent>

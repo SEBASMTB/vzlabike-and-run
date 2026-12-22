@@ -55,6 +55,10 @@ CREATE TABLE IF NOT EXISTS "Event" (
     -- (movil|transferencia|divisas|zelle|binance). "" = sin selección
     -- explícita (eventos legados) → el público ve todos, como siempre.
     "paymentMethodsEnabled" TEXT NOT NULL DEFAULT '',
+    -- Tallas de franela/prenda habilitadas PARA ESTE EVENTO (Módulo 6 ·
+    -- Kit): JSON array del catálogo maestro (4–14 + XS–3XL). "" = evento
+    -- legado sin configuración → fallback clásico sin fallar.
+    "shirtSizesEnabled" TEXT NOT NULL DEFAULT '',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -501,6 +505,10 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // explícita → el público conserva el catálogo completo (eventos legados
     // sin breaking); al guardar desde el panel, la selección explícita manda.
     paymentMethodsEnabled: "TEXT NOT NULL DEFAULT ''",
+    // Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6 · Kit):
+    // JSON array del catálogo maestro (4–14 + XS–3XL); "" = evento legado
+    // sin configuración → fallback clásico sin fallar.
+    shirtSizesEnabled: "TEXT NOT NULL DEFAULT ''",
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },

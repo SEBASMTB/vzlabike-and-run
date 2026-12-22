@@ -13,6 +13,7 @@ import {
   parsePaymentMethodsEnabled,
   eventPayloadChargesMoney,
 } from "@/lib/payment-accounts";
+import { serializeShirtSizesEnabled } from "@/lib/shirt-sizes";
 import { normalizeCronograma } from "@/lib/cronograma";
 import { normalizeRouteMaps } from "@/lib/route-maps";
 import { computeTakenByDistance } from "@/lib/distances";
@@ -185,6 +186,9 @@ export async function PUT(
       // Métodos y pasarelas de pago habilitados PARA ESTE EVENTO (selección
       // manual del organizador): JSON array de ids
       paymentMethodsEnabled: "paymentMethodsEnabled",
+      // Tallas de franela/prenda habilitadas POR EVENTO (Módulo 6 · Kit):
+      // JSON canónico del catálogo maestro; "" = legado sin configuración
+      shirtSizesEnabled: "shirtSizesEnabled",
       bibBoxSize: "bibBoxSize",
       // Cortes de caja definidos por el organizador (Desde/Hasta por caja);
       // siempre se persiste JSON canónico validado — jamás basura en la BD
@@ -258,6 +262,13 @@ export async function PUT(
         // duplicados); "" = sin selección explícita
         if (key === "paymentMethodsEnabled") {
           val = normalizePaymentMethodsEnabled(
+            typeof val === "string" ? val : Array.isArray(val) ? (val as string[]) : ""
+          );
+        }
+        // Tallas habilitadas del evento: JSON canónico del catálogo maestro
+        // (valores desconocidos/legados descartados; "" = sin configuración)
+        if (key === "shirtSizesEnabled") {
+          val = serializeShirtSizesEnabled(
             typeof val === "string" ? val : Array.isArray(val) ? (val as string[]) : ""
           );
         }
