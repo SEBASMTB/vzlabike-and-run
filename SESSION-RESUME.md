@@ -34,7 +34,111 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO MÁS RECIENTE (2026-12-22 — TALLAS DE FRANELA POR EVENTO: CATÁLOGO MAESTRO 4–14 + XS–3XL, SELECCIÓN POR EVENTO EN EL PANEL, COMPATIBILIDAD RETROACTIVA SS/XXL/XXXL) ==
+== LO MÁS RECIENTE (2026-12-22 — IMPORTADOR MASIVO: MODALIDAD TOLERANTE «10k»≡«CARRERA 10K» + MOTIVO EXACTO DEL AVISO POR FILA + CORREOS COMPARTIDOS ENTRE CÉDULAS CONFIRMADOS) ==
+
+Pedido del usuario (español original): probando el módulo de Importaciones masivas con
+el evento 2DA EDICION DIVINA PASTORA MANGOCENTER y un CSV de 25 registros (data
+prueva.csv), la vista previa leía las 25 filas pero todas salían en «0 listas / 25 con
+avisos», con la columna Modalidad en «—» y Cuenta en «Ya tiene». Pidió: (1) que la
+Modalidad normalice mayúsculas/minúsculas y espacios (10k, 10K, 5k, 5K, etc.) al
+emparejar con las modalidades del evento para que no quede en «—»; (2) que la vista
+previa muestre EXACTAMENTE por qué una fila tiene Aviso (texto corto o tooltip por
+fila, ej. correo ya existente o modalidad no reconocida); (3) confirmar si varias
+cédulas distintas que comparten un mismo correo (pruebas o familiares) importan con
+normalidad sin bloquearse y qué pasa al enviar el lote de correos. Guardar todo sin
+dañar lo que ya funciona.
+
+Causa raíz (reproducida localmente ANTES de tocar nada — scripts/_tmp con el CSV real:
+filas=25 ok=0 warning=25 sinModalidad=25, idéntico al reporte): las pestañas reales
+del evento son «CARRERA 10K» y «CAMINATA 5K» (dato documentado en este archivo) y el
+emparejador de import-parse.ts era EXACTO tras lowercase/acentos/trim → «10k»/«5k» no
+casaban → aviso + modalidad vacía («—») en las 25 filas; encima todas comparten
+venezuelabike@gmail.com (cuenta existente) → segundo aviso por fila.
+
+Implementación (3 archivos tocados):
+- src/lib/import-parse.ts: NUEVO matchDistanceLabel() exportado con 4 niveles
+  deterministas de MÁS exacto a MÁS flexible — T1 igualdad exacta tras normalizar
+  (acentos, minúsculas, espacios múltiples colapsados), T2 igualdad IGNORANDO todos
+  los espacios («10 k»≡«10K», «21 K»≡«21K»), T3 contención con FRONTERA DE PALABRA
+  en un ÚNICO candidato («10k»⊂«CARRERA 10K», «caminata»⊂«CAMINATA 5K», «caminata»
+  suelto también casa; «1k» NO cae dentro de «10k» porque la frontera exige carácter
+  no-alnum alrededor), T4 token numérico de distancia en un ÚNICO candidato (mismo
+  número y unidad compatible tras normalizar km→k: «10km»≡«CARRERA 10K», «5 KM»≡
+  «CAMINATA 5K», «10» sin unidad casa con «CARRERA 10K», decimales «10.5k»; unidades
+  incompatibles m≠k no casan). AMBIGUO (2+ candidatos) → null y la fila AVISA (no
+  adivina: pestañas «10K»+«10K RECREATIVA» con «10k» queda sin modalidad y con
+  motivo). parseAndValidateFile lo usa y NUEVO campo ParsedRow.distanceLabelRaw
+  conserva el texto ORIGINAL de la columna Modalidad (para pintarlo en la tabla
+  cuando no casa); el motivo de modalidad no reconocida ahora CITA las modalidades
+  válidas del evento («Modalidad "10k" no coincide con las modalidades del evento
+  (CARRERA 10K, CAMINATA 5K) — se deja sin modalidad», hasta 3 + «+N más»); avisos
+  de correo reescritos por caso exacto: fila 1 «Correo con cuenta existente (se
+  vincula, no se duplica)», filas siguientes «Correo repetido en el archivo y con
+  cuenta existente (no se duplica la cuenta)» (antes el mismo texto engañoso para
+  ambos casos).
+- src/app/api/admin/importaciones/apply/route.ts: el MISMO emparejador tolerante en
+  la re-validación server-side (lo que el organizador valida en la vista previa es
+  EXACTAMENTE lo que se guarda); Registration.distanceLabel guarda la etiqueta
+  CANÓNICA del evento («CARRERA 10K», no «10k») y el evento de UNA sola pestaña con
+  columna vacía asigna id + etiqueta; parsedRows acepta distanceLabelRaw del
+  navegador con fallback al propio label.
+- src/app/admin/(protected)/importaciones/page.tsx: la columna Estado muestra
+  «Aviso» / «Error (se omite)» + el MOTIVO EXACTO debajo (texto pequeño ámbar/rojo
+  con tooltip completo — antes el aviso era solo la palabra con tooltip hover
+  invisible en móvil); la columna Modalidad muestra el texto original del archivo en
+  ámbar con tooltip cuando no casa (antes «—»); tooltips de Cuenta ampliados («Ya
+  tiene» = el correo ya tiene cuenta, ej. prueba o familiar: se vincula y NO se
+  duplica; cada inscripción recibe su propio correo); caja ámbar «Los avisos NO
+  bloquean la importación…» bajo los badges; el texto de ayuda del paso 1 documenta
+  la nueva tolerancia de modalidad.
+
+Respuesta al punto (3) — correos compartidos (verificado E2E): IMPORTAN CON
+NORMALIDAD sin bloqueo (la clave anti-duplicado es la CÉDULA; el correo solo
+informa): 25/25 insertadas con 25 cédulas distintas, SOLO 1 cuenta vinculada al
+Runner de la fila 1 (User.runnerId único por diseño; el resto «cuenta existente sin
+cambios»), 0 duplicados. AL ENVIAR EL LOTE: notificar-bulk procesa UN CORREO POR
+INSCRIPCIÓN (no por dirección) → con 25 filas y 1 buzón, el buzón recibe 25 correos
+INDIVIDUALES (cada uno con nombre/dorsal/categoría de SU corredor); el estado por
+fila es independiente (PENDIENTE→ENVIADO/ERROR), un fallo NO detiene la cola, una
+fila ERROR se puede REINTENTAR y el anti-reenvío solo aplica sobre ENVIADO (409
+alreadySent). Sin RESEND_API_KEY cada fila queda ERROR con el motivo guardado en
+notificationError (probado: 5 ids → 5 resultados independientes, las otras 20
+filas PENDIENTE intactas).
+
+VERIFICACIÓN: unitarios NUEVOS scripts/test_importador_modalidad.ts 53/53 TODO OK
+(T1–T4, frontera de palabra «1k» vs «10k», ambiguo→null, «10.5k», m≠k, CSV REAL del
+usuario con 24×CARRERA 10K + 1×CAMINATA 5K (fila 14 Anahis) y motivo EXACTO por
+fila, distanceLabelRaw conservado, mismatch cita modalidades válidas, regresión:
+etiquetas exactas sin avisos, cédula V-0012.345.678==12345678, fecha bisiesta
+29/02/1992, evento de 1 pestaña auto-asigna). E2E NUEVO scripts/
+e2e_importador_divina.py 46/46 TODO OK contra next start real con seed
+scripts/seed-importador-divina.ts (evento réplica «2DA EDICION DIVINA PASTORA
+MANGOCENTER» + pestañas CARRERA 10K/CAMINATA 5K + 8 categorías con los nombres del
+CSV + venezuelabike@gmail.com preexistente; SUBE EL CSV REAL del organizador:
+preview 25 filas / 0 errores / 25 avisos con motivo, 0 filas con «—», 24 CARRERA
+10K + 1 CAMINATA 5K, cuentas 25 «Ya tiene», Silla de Ruedas → categoría especial;
+apply 25/25 insertadas / 0 omitidas, 0 cuentas creadas + 1 vinculada, distanceLabel
+canónico + distanceId real en BD, APPROVED, dorsales 100–124, PENDIENTE ×25,
+revert borra las 25 y libera dorsales; notificar-bulk con 5 ids sin RESEND → 5
+resultados independientes ERROR con motivo en BD, otras 20 PENDIENTE, reintento
+permitido). REGRESIÓN TODO VERDE: e2e_importador_masivo 83/83, e2e_notificar_bulk
+24/24; tsc 14 preexistentes 0 nuevos; next build OK. VERIFICACIÓN VISUAL en
+navegador real (Chrome + sesión admin): tabla con CARRERA 10K en todas las filas,
+«Aviso» + motivo legible debajo de cada fila, caja «Los avisos NO bloquean», botón
+«Confirmar e importar 25 inscripciones». BD local restaurada al estado commiteado
+(0 residuales).
+
+NO SE TOCARON: flujo de pago y los 6 métodos/Cashea, wizard público, reglamento/
+liberación, dorsales/categorías/lotización (resolverCategoria intacto), correos de
+aprobación/notificación y su plantilla, auth/rate-limit, check-cedula, aprobación
+individual/masiva, tallas por evento y la talla del importador (sigue aceptando la
+columna Talla del archivo tal cual — decisión de la tarea anterior).
+
+Pendiente: re-importar data prueva.csv en producción tras el deploy de Vercel; si
+el organizador prefiere UN solo correo por buzón compartido (familiares), sería una
+mejora nueva (hoy: 1 correo por inscripción por diseño).
+
+== ANTERIOR (2026-12-22 — TALLAS DE FRANELA POR EVENTO: CATÁLOGO MAESTRO 4–14 + XS–3XL, SELECCIÓN POR EVENTO EN EL PANEL, COMPATIBILIDAD RETROACTIVA SS/XXL/XXXL) ==
 
 Pedido del usuario (español original): las tallas de franela dejan de ser fijas para
 todas las carreras; el organizador selecciona cuáles tallas estarán activas en CADA

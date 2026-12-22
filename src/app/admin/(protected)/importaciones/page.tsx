@@ -65,6 +65,7 @@ interface PreviewRow {
     gender: string;
     dateOfBirth: string;
     distanceLabel: string;
+    distanceLabelRaw: string;
     bibNumber: number | null;
     category: string;
     shirtSize: string;
@@ -537,6 +538,13 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                 «V-0012.345.678» y «12345678» son la misma cédula.
               </p>
               <p>
+                La MODALIDAD se empareja de forma tolerante con las pestañas
+                del evento: ignora mayúsculas/minúsculas y espacios, y
+                reconoce «10k», «10K», «10 K», «10km» o «10» dentro de
+                pestañas como «CARRERA 10K» o «CAMINATA 5K» (si es ambigua, la
+                fila avisa y queda sin modalidad).
+              </p>
+              <p>
                 Se omiten (sin duplicar) las cédulas ya inscritas en el
                 evento y no se crean cuentas repetidas por correo. La
                 CATEGORÍA se calcula sola con la fecha de nacimiento dentro
@@ -578,6 +586,15 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
               </span>
             </div>
 
+            {preview.warningCount > 0 && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                Los avisos <strong>NO bloquean</strong> la importación: la fila
+                se importa igual. El motivo exacto de cada fila está escrito en
+                la columna Estado (ej. correo con cuenta existente, modalidad
+                no reconocida).
+              </p>
+            )}
+
             {preview.unmappedHeaders.length > 0 && (
               <p className="text-xs text-amber-700">
                 Columnas no reconocidas (se ignoran):{" "}
@@ -610,7 +627,20 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                       <td className="px-2 py-1.5">
                         {r.data.firstName} {r.data.lastName}
                       </td>
-                      <td className="px-2 py-1.5">{r.data.distanceLabel || "—"}</td>
+                      <td className="px-2 py-1.5">
+                        {r.data.distanceLabel ? (
+                          r.data.distanceLabel
+                        ) : r.data.distanceLabelRaw ? (
+                          <span
+                            className="text-amber-700"
+                            title={`La modalidad "${r.data.distanceLabelRaw}" del archivo no coincide con las modalidades del evento — se deja sin modalidad`}
+                          >
+                            {r.data.distanceLabelRaw}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
                       <td className="px-2 py-1.5">{r.plan?.edad ?? "—"}</td>
                       <td className="px-2 py-1.5">
                         {r.plan?.categoryName ? (
@@ -629,9 +659,9 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                         {r.plan?.accountAction === "nueva" ? (
                           <span className="text-blue-700" title="Se crea sin contraseña; el atleta la activa por correo">Nueva sin clave</span>
                         ) : r.plan?.accountAction === "existente" ? (
-                          <span className="text-gray-500" title="Ya tiene cuenta: no se duplica">Ya tiene</span>
+                          <span className="text-gray-500" title="El correo ya tiene cuenta (ej. prueba o familiar): se vincula y NO se duplica; cada inscripción recibe su propio correo">Ya tiene</span>
                         ) : (
-                          <span className="text-gray-400">Sin correo</span>
+                          <span className="text-gray-400" title="Sin correo en el archivo: la fila queda SIN_CORREO y no recibe correos">Sin correo</span>
                         )}
                       </td>
                       <td className="px-2 py-1.5">
@@ -641,13 +671,23 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                         {r.status === "ok" ? (
                           <span className="text-green-700 font-medium">Lista</span>
                         ) : r.status === "warning" ? (
-                          <span className="text-amber-700 font-medium" title={r.message}>
-                            Aviso
-                          </span>
+                          <div className="max-w-[240px]" title={r.message}>
+                            <span className="text-amber-700 font-medium">Aviso</span>
+                            {r.message && (
+                              <div className="text-[10px] leading-tight text-amber-600 mt-0.5 break-words">
+                                {r.message}
+                              </div>
+                            )}
+                          </div>
                         ) : (
-                          <span className="text-red-700 font-medium" title={r.message}>
-                            {r.message || "Error"}
-                          </span>
+                          <div className="max-w-[240px]" title={r.message}>
+                            <span className="text-red-700 font-medium">Error (se omite)</span>
+                            {r.message && (
+                              <div className="text-[10px] leading-tight text-red-600 mt-0.5 break-words">
+                                {r.message}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
                     </tr>

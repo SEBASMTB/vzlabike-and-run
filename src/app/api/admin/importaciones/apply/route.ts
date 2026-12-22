@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration } from "@/lib/bib-assignment";
 import {
+  matchDistanceLabel,
   normalizeCedulaImport,
   normalizeEmailImport,
   type ParsedRow,
@@ -150,6 +151,7 @@ export async function POST(request: NextRequest) {
         },
       }),
     ]);
+    const distanceLabels = distances.map((d) => d.label);
     const distanceIdByLabel = new Map(
       distances.map((d) => [d.label.toLowerCase(), d.id])
     );
@@ -186,6 +188,7 @@ export async function POST(request: NextRequest) {
         gender: String(r.gender ?? "") === "F" ? "F" : String(r.gender ?? "") === "M" ? "M" : "",
         dateOfBirth: String(r.dateOfBirth ?? "").trim(),
         distanceLabel: String(r.distanceLabel ?? "").trim(),
+        distanceLabelRaw: String(r.distanceLabelRaw ?? r.distanceLabel ?? "").trim(),
         bibNumber: r.bibNumber === null || r.bibNumber === undefined ? null : Number(r.bibNumber) || null,
         category: String(r.category ?? "").trim(),
         shirtSize: String(r.shirtSize ?? "").trim().toUpperCase(),
@@ -280,12 +283,18 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        // ── Modalidad/distancia ──
+        // ── Modalidad/distancia (MISMO emparejador tolerante que la vista
+        // previa: mayúsculas/minúsculas, espacios, «10k» ≡ «CARRERA 10K») ──
         let distanceId: string | null = null;
+        let distanceLabelResolved = "";
         if (row.distanceLabel) {
-          distanceId =
-            distanceIdByLabel.get(row.distanceLabel.toLowerCase()) ?? null;
+          const matched = matchDistanceLabel(row.distanceLabel, distanceLabels);
+          if (matched) {
+            distanceLabelResolved = matched; // etiqueta canónica del evento
+            distanceId = distanceIdByLabel.get(matched.toLowerCase()) ?? null;
+          }
         } else if (distances.length === 1) {
+          distanceLabelResolved = distances[0].label;
           distanceId = distances[0].id;
         }
 
@@ -454,7 +463,7 @@ export async function POST(request: NextRequest) {
             estado: row.estado,
             ciudad: row.ciudad,
             distanceId,
-            distanceLabel: row.distanceLabel,
+            distanceLabel: distanceLabelResolved,
             runnerId,
             bibNumber,
             totalAmount: 0,

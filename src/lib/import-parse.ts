@@ -34,6 +34,7 @@ export interface ParsedRow {
   gender: string; // 'M' | 'F' | ''
   dateOfBirth: string; // 'YYYY-MM-DD' o ''
   distanceLabel: string;
+  distanceLabelRaw: string; // texto ORIGINAL de la columna Modalidad (para mostrarlo en la vista previa cuando no coincide)
   bibNumber: number | null; // dorsal escrito en el archivo (limpio) o null
   category: string;
   shirtSize: string;
@@ -260,6 +261,90 @@ export function normalizeEmailImport(raw: string): string {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? v : "";
 }
 
+// ── Emparejamiento TOLERANTE de la Modalidad del archivo con el evento ──────
+//
+// El archivo trae «10k», «10K», «5k», «10 K»… y las pestañas del evento pueden
+// llamarse «CARRERA 10K», «CAMINATA 5K», «10KM»… El emparejador intenta, de
+// MÁS exacto a MÁS flexible y siempre determinista:
+//   T1 · igualdad exacta tras normalizar (acentos, mayúsculas, espacios múltiples)
+//   T2 · igualdad IGNORANDO todos los espacios («10 k» ≡ «10K»)
+//   T3 · contención con frontera de palabra en UN único candidato
+//        («10k» ⊂ «CARRERA 10K», «caminata» ⊂ «CAMINATA 5K»)
+//   T4 · token numérico de distancia único (mismo número y unidad compatible:
+//        «10km» ≡ «CARRERA 10K», «5k» ≡ «CAMINATA 5K»)
+// Si hay AMBIGÜEDAD (varios candidatos igual de válidos) NO adivina: devuelve
+// null y la fila avisa con el motivo. Nunca lanza; null = sin modalidad.
+
+function normLabel(s: string): string {
+  return stripAccents(String(s ?? ""))
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Primer token de distancia de una etiqueta: número + unidad opcional. */
+function tokenDistancia(label: string): { num: number; unit: string } | null {
+  const s = stripAccents(String(label ?? "")).toLowerCase().replace(/,/g, ".");
+  // Número (entero o decimal) + unidad opcional km/k/m, sin tragarse letras
+  const m = /(\d+(?:\.\d+)?)\s*(km|k|m)?(?![a-z0-9])/.exec(s);
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num)) return null;
+  const unit = (m[2] || "").toLowerCase() === "km" ? "k" : (m[2] || "").toLowerCase();
+  return { num, unit };
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** ¿Aparece `needle` en `haystack` con frontera de palabra (no dentro de «10k»→«1k»)? */
+function contienePalabra(haystack: string, needle: string): boolean {
+  if (!needle) return false;
+  const re = new RegExp(`(^|[^a-z0-9])${escapeRegex(needle)}($|[^a-z0-9])`);
+  return re.test(haystack);
+}
+
+export function matchDistanceLabel(wanted: string, labels: string[]): string | null {
+  const w = normLabel(wanted);
+  if (!w || !Array.isArray(labels) || labels.length === 0) return null;
+
+  // T1 · exacta normalizada
+  const t1 = labels.find((l) => normLabel(l) === w);
+  if (t1) return t1;
+
+  // T2 · igualdad sin espacios
+  const wNoSp = w.replace(/\s+/g, "");
+  const t2 = labels.find((l) => normLabel(l).replace(/\s+/g, "") === wNoSp);
+  if (t2) return t2;
+
+  // T3 · contención con frontera de palabra, en UN único candidato
+  if (w.length >= 2) {
+    const c3 = labels.filter((l) => {
+      const ln = normLabel(l);
+      if (!ln || ln.length < 2) return false;
+      return contienePalabra(ln, w) || contienePalabra(w, ln);
+    });
+    if (c3.length === 1) return c3[0];
+    if (c3.length > 1) return null; // ambiguo («10k» con 10K y 10K RECREATIVA) → aviso
+  }
+
+  // T4 · mismo número de distancia con unidad compatible, único candidato
+  const wt = tokenDistancia(w);
+  if (wt) {
+    const c4 = labels.filter((l) => {
+      const lt = tokenDistancia(l);
+      if (!lt) return false;
+      if (lt.num !== wt.num) return false;
+      // unidad compatible: iguales tras normalizar, o alguna sin unidad
+      return wt.unit === lt.unit || !wt.unit || !lt.unit;
+    });
+    if (c4.length === 1) return c4[0];
+  }
+
+  return null;
+}
+
 // ── Parseo completo de filas con mapeo de encabezados ───────────────────────
 
 function rowFromMappedCells(cells: string[], map: (string | null)[]): ParsedRow {
@@ -282,6 +367,7 @@ function rowFromMappedCells(cells: string[], map: (string | null)[]): ParsedRow 
 
   const cedula = normalizeCedulaImport(get("idNumber"));
   const bibRaw = parseBibImport(get("bibNumber"));
+  const distanceRaw = get("distanceLabel");
 
   return {
     row: 0,
@@ -293,7 +379,8 @@ function rowFromMappedCells(cells: string[], map: (string | null)[]): ParsedRow 
     phone: get("phone"),
     gender: normalizeGender(get("gender")),
     dateOfBirth: parseFechaNacimiento(get("dateOfBirth")),
-    distanceLabel: get("distanceLabel"),
+    distanceLabel: distanceRaw,
+    distanceLabelRaw: distanceRaw,
     bibNumber: bibRaw,
     category: get("category"),
     shirtSize: get("shirtSize").toUpperCase(),
@@ -404,12 +491,20 @@ export async function parseAndValidateFile(opts: {
     }
 
     // Correos: avisos (NO bloquean la fila — la inscripción siempre entra;
-    // lo que NO se duplica es la CUENTA de usuario)
+    // lo que NO se duplica es la CUENTA de usuario). El motivo queda escrito
+    // en la fila para que la vista previa muestre EXACTAMENTE por qué avisa.
     if (data.email) {
-      if (fileEmails.has(data.email)) {
-        messages.push("Correo repetido dentro del archivo (solo la primera crea cuenta)");
+      const repetidoArchivo = fileEmails.has(data.email);
+      const cuentaExistente = opts.existingEmails?.has(data.email) ?? false;
+      if (repetidoArchivo && cuentaExistente) {
+        messages.push(
+          "Correo repetido en el archivo y con cuenta existente (no se duplica la cuenta)"
+        );
         status = status === "error" ? "error" : "warning";
-      } else if (opts.existingEmails?.has(data.email)) {
+      } else if (repetidoArchivo) {
+        messages.push("Correo repetido dentro del archivo (solo la primera fila crea la cuenta)");
+        status = status === "error" ? "error" : "warning";
+      } else if (cuentaExistente) {
         messages.push("Correo con cuenta existente (se vincula, no se duplica)");
         status = status === "error" ? "error" : "warning";
       }
@@ -427,16 +522,16 @@ export async function parseAndValidateFile(opts: {
       }
     }
 
-    // Modalidad/distancia: contra las pestañas reales del evento
+    // Modalidad/distancia: emparejamiento TOLERANTE con las pestañas reales
+    // del evento (mayúsculas/minúsculas, espacios, «10k» vs «CARRERA 10K»…).
     if (data.distanceLabel) {
-      const wanted = stripAccents(data.distanceLabel).toLowerCase().trim();
-      const match = opts.distanceLabels.find(
-        (l) => stripAccents(l).toLowerCase().trim() === wanted
-      );
+      const match = matchDistanceLabel(data.distanceLabel, opts.distanceLabels);
       if (!match) {
         if (opts.distanceLabels.length > 0) {
+          const validas = opts.distanceLabels.slice(0, 3).join(", ");
+          const mas = opts.distanceLabels.length > 3 ? ` (+${opts.distanceLabels.length - 3} más)` : "";
           messages.push(
-            `Modalidad "${data.distanceLabel}" no coincide con las pestañas del evento (se deja sin modalidad)`
+            `Modalidad "${data.distanceLabel}" no coincide con las modalidades del evento (${validas}${mas}) — se deja sin modalidad`
           );
           status = status === "error" ? "error" : "warning";
         }
