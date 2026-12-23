@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration } from "@/lib/bib-assignment";
 import { sendApprovalEmail, sendRejectionEmail } from "@/lib/email";
+import { distanciaCorreoDeInscripcion } from "@/lib/notificar-registro";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
 import { reglamentoPdfUrlFor } from "@/lib/reglamento";
 import { siteOriginFromRequest } from "@/lib/site-url";
@@ -35,7 +36,9 @@ async function notifyApprovalSafe(
       eventTitle: event?.title || "",
       eventDate: event?.date ? String(event.date) : null,
       eventLocation: event?.location || null,
-      eventDistance: reg.distanceLabel || event?.distance || null,
+      // UN CORREO = UNA INSCRIPCIÓN REAL: la modalidad de ESTA fila (la
+      // lista completa del evento, ej. «6K, 10K, 21K», ya no se cuela)
+      eventDistance: await distanciaCorreoDeInscripcion(reg, event?.distance),
       categoryName,
       bibNumber: reg.bibNumber,
       bibBoxLabel: reg.bibBoxLabel || null,
@@ -83,7 +86,8 @@ async function notifyRejectionSafe(regId: string): Promise<boolean> {
       eventTitle: event?.title || "",
       eventDate: event?.date ? String(event.date) : null,
       eventLocation: event?.location || null,
-      eventDistance: event?.distance || null,
+      // UN CORREO = UNA INSCRIPCIÓN REAL (misma regla que la aprobación)
+      eventDistance: await distanciaCorreoDeInscripcion(reg, event?.distance),
       categoryName,
       rejectReason: reg.rejectReason || "",
       eventSlug: event?.slug || null,

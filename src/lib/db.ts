@@ -274,6 +274,9 @@ CREATE TABLE IF NOT EXISTS "Event" (
     -- sin fallar. Tallas legadas SS/XXL/XXXL de inscripciones antiguas
     -- siguen siendo válidas al leer/filtrar/exportar.
     "shirtSizesEnabled" TEXT NOT NULL DEFAULT '',
+    -- Lote/rango INICIAL de dorsales para las IMPORTACIONES MASIVAS de ESTE
+    -- evento (null = sin lote configurado → motor estándar del panel).
+    "importBibStart" INTEGER,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -697,6 +700,14 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // sin la columna, Prisma cae con "no such column" (lección kitCaja).
     // "" = evento legado → fallback clásico sin fallar.
     shirtSizesEnabled: "TEXT NOT NULL DEFAULT ''",
+    // Lote/rango INICIAL de dorsales para las IMPORTACIONES MASIVAS de ESTE
+    // evento (número desde el que parte el correlativo del importador).
+    // NULLABLE (sin DEFAULT): eventos existentes nacen sin lote → el
+    // importador usa el motor estándar del panel (comportamiento histórico
+    // intacto). OBLIGATORIA aquí: esta es la migración que SÍ corre en
+    // producción (Turso) al primer acceso — sin la columna, Prisma cae con
+    // "no such column" (lección kitCaja/shirtSizesEnabled).
+    importBibStart: 'INTEGER',
     // Tamaño del bloque de cajas físicas de entrega (100 o 150)
     bibBoxSize: 'INTEGER NOT NULL DEFAULT 100',
     // Cortes de caja definidos por el organizador (Desde/Hasta por caja):

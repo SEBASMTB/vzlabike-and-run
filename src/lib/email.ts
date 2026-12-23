@@ -51,6 +51,40 @@ function currencySymbol(currency?: string): string {
   return c === "EUR" ? "EUR" : c === "COP" ? "COP" : "USD";
 }
 
+/**
+ * UN CORREO = UNA INSCRIPCIÓN REAL — la «Modalidad» del correo es la de ESA
+ * inscripción, nunca la lista completa del evento.
+ *
+ * El campo Event.distance es el TEXTO LIBRE del organizador y a veces trae
+ * TODAS las modalidades juntas («6K, 10K, 21K»). Ese texto SOLO puede usarse
+ * como respaldo cuando describe UNA sola modalidad; si es una lista, el
+ * correo la mostraría como si el atleta estuviera inscrito en todas → se
+ * devuelve null y la plantilla OMITE la línea «Modalidad».
+ *
+ * Reglas (deterministas, sin lanzar):
+ *  - vacío → null
+ *  - separadores de lista (coma, punto y coma, barra, «y», «&», «+») → null
+ *  - 2+ tokens de distancia DISTINTOS (10K 21K, 6K/10K, 6 y 10 km) → null
+ *  - un solo valor («10K», «10K Virtual», «Distancia Olímpica») → tal cual
+ */
+export function distanciaUnicaDeEvento(
+  eventDistance?: string | null
+): string | null {
+  const raw = String(eventDistance ?? "").trim();
+  if (!raw) return null;
+  // Separadores clásicos de lista de modalidades
+  if (/[,;/·•|]| y | e |&|\+/.test(raw.toLowerCase())) return null;
+  // Tokens numéricos de distancia: si hay 2+ DISTINTOS es una lista
+  // («10K 21K», «6 k y 12 km», «10, 21» ya cayó por la coma; esto cubre
+  // «10K 21K» con espacio o «6K-10K» con guion como separador suelto).
+  const tokens = raw.match(/\d+(?:[.,]\d+)?\s*(?:km|k|m)?/gi) || [];
+  const distintas = new Set(
+    tokens.map((t) => t.toLowerCase().replace(/\s+/g, "").replace(/km?s?$/, "k"))
+  );
+  if (distintas.size > 1) return null;
+  return raw;
+}
+
 // Exportado SOLO para pruebas unitarias (test-correos-dupla): el HTML del
 // recibo individual debe verificarse con contexto dupla y kit.
 export function generatePreRegistrationHTML(data: EmailRegistrationData): string {

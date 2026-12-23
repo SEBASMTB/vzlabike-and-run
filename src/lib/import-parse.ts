@@ -255,6 +255,72 @@ export function parseBibImport(raw: string): number | null {
   return n;
 }
 
+/**
+ * Normaliza el «lote/rango inicial de dorsales» configurado para las
+ * importaciones de UN evento: solo dígitos, SIN ceros a la izquierda
+ * («0100» → 100), entero ≥ 1. null = sin lote (automático). Acepta number,
+ * string o lo que llegue del formulario/BD — jamás lanza.
+ */
+export function normalizeBibStartImport(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  const digits = String(raw).replace(/[^0-9]/g, "");
+  if (!digits) return null;
+  const n = parseInt(digits, 10);
+  if (!Number.isFinite(n) || n < 1) return null;
+  return n;
+}
+
+// ── Plan de DORSALES REALES por fila (vista previa ≡ aplicar) ───────────────
+//
+// El organizador debe ver EN LA VISTA PREVIA el dorsal que recibirá cada
+// fila ANTES de confirmar. Este plan replica EXACTAMENTE la asignación del
+// apply (mismo orden, mismas reglas):
+//   (1) el dorsal del archivo si trae y está libre;
+//   (2) si no, correlativo desde el lote inicial del evento (bibStart)
+//       saltando SOLO los dorsales realmente ocupados;
+//   (3) sin lote configurado → null («auto»): al confirmar lo asigna el
+//       motor estándar del panel con el tramo de su categoría.
+// SOLO consumen dorsal las filas IMPORTABLES (status !== "error") — las
+// marcadas con error se omiten y NO queman números, igual que en el apply.
+
+export type DorsalFuente = "archivo" | "lote" | "auto";
+
+export interface PlanDorsal {
+  bibNumber: number | null;
+  fuente: DorsalFuente;
+}
+
+export function planDorsalesImport(
+  rows: Array<{ row: number; bibNumber: number | null; status: "ok" | "error" | "warning" }>,
+  takenBibs: Set<number>,
+  bibStart: number | null
+): Map<number, PlanDorsal> {
+  const plan = new Map<number, PlanDorsal>();
+  const ocupados = new Set(takenBibs); // copia local: no mutamos el set del llamador
+  let correlative = bibStart ?? 0;
+
+  for (const r of rows) {
+    if (r.status === "error") {
+      plan.set(r.row, { bibNumber: null, fuente: "auto" });
+      continue;
+    }
+    if (r.bibNumber !== null && !ocupados.has(r.bibNumber)) {
+      ocupados.add(r.bibNumber);
+      plan.set(r.row, { bibNumber: r.bibNumber, fuente: "archivo" });
+      continue;
+    }
+    if (bibStart !== null) {
+      while (ocupados.has(correlative)) correlative++;
+      ocupados.add(correlative);
+      plan.set(r.row, { bibNumber: correlative, fuente: "lote" });
+      correlative++;
+      continue;
+    }
+    plan.set(r.row, { bibNumber: null, fuente: "auto" });
+  }
+  return plan;
+}
+
 /** Correo en minúsculas, sin espacios — la clave anti-duplicado de cuentas. */
 export function normalizeEmailImport(raw: string): string {
   const v = String(raw ?? "").trim().toLowerCase();

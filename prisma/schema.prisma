@@ -218,6 +218,18 @@ model Event {
   // → se conserva la derivación clásica por tamaño de bloque.
   bibBoxCuts     String  @default("[]")
 
+  // --- Lote/rango INICIAL de dorsales para las IMPORTACIONES MASIVAS de
+  // ESTE evento (número desde el que parte el correlativo automático del
+  // importador). Se configura/guarda desde el panel de Importaciones y se
+  // RESPETA en todas las cargas del evento: sin ceros a la izquierda (el
+  // valor se normaliza a entero), sin saltos raros (siempre parte del lote
+  // guardado, saltando solo los dorsales realmente ocupados) y sin huecos
+  // al revertir (al borrar el lote los números quedan libres y la siguiente
+  // carga vuelve a partir del mismo lote guardado). null = sin lote
+  // configurado → el importador usa el motor estándar del panel (lote de
+  // la categoría), comportamiento histórico intacto.
+  importBibStart Int?
+
   // --- Maillot / Jersey (Ajuste FIT) ---
   includesJersey Boolean @default(false) // El evento incluye maillot/jersey
   hasJerseyGuide Boolean @default(false) // Mostrar la guía ilustrada de tallas (Hombre/Mujer)

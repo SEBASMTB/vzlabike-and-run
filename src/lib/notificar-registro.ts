@@ -22,7 +22,7 @@
  *   sin sección ciclística.
  */
 import { db } from "@/lib/db";
-import { sendImportNotificationEmail } from "@/lib/email";
+import { distanciaUnicaDeEvento, sendImportNotificationEmail } from "@/lib/email";
 import { siteOriginFromRequest } from "@/lib/site-url";
 import {
   generateResetToken,
@@ -54,6 +54,38 @@ export function siteUrlDeNotificar(request: NextRequest): string {
     siteOriginFromRequest(request) ||
     ""
   ).replace(/\/$/, "");
+}
+
+/**
+ * UN CORREO = UNA INSCRIPCIÓN REAL — la «Modalidad» que muestra el correo es
+ * la de ESTA inscripción, nunca la lista completa del evento.
+ *
+ * Cascada determinista (compartida por la confirmación masiva, la aprobación
+ * y el rechazo):
+ *  (1) la etiqueta congelada de la inscripción (Registration.distanceLabel);
+ *  (2) la pestaña real de su distanceId (filas legadas sin etiqueta);
+ *  (3) el texto Event.distance SOLO si describe UNA sola modalidad — si el
+ *      organizador lo llenó con la lista completa («6K, 10K, 21K») se devuelve
+ *      null y la plantilla OMITE la línea: varias filas que comparten correo
+ *      (pruebas/familiares) ya no reciben correos que «suman» modalidades.
+ */
+export async function distanciaCorreoDeInscripcion(
+  reg: { distanceLabel?: string | null; distanceId?: string | null },
+  eventDistanceFallback?: string | null
+): Promise<string | null> {
+  if (reg.distanceLabel) return reg.distanceLabel;
+  if (reg.distanceId) {
+    try {
+      const dist = await db.eventDistance.findUnique({
+        where: { id: reg.distanceId },
+        select: { label: true },
+      });
+      if (dist?.label) return dist.label;
+    } catch {
+      // pestaña eliminada → seguimos con el respaldo del evento
+    }
+  }
+  return distanciaUnicaDeEvento(eventDistanceFallback);
 }
 
 /** Envía el correo de confirmación a UNA inscripción y actualiza su estado. */
@@ -105,6 +137,12 @@ export async function enviarNotificacionRegistro(
     },
   });
 
+  // UN CORREO = UNA INSCRIPCIÓN REAL — ver distanciaCorreoDeInscripcion()
+  const eventDistanceCorreo = await distanciaCorreoDeInscripcion(
+    regFull,
+    event?.distance
+  );
+
   // Cuenta del atleta (por correo): ¿fue importada SIN contraseña?
   let activationUrl: string | null = null;
   const account = await db.user.findUnique({
@@ -146,7 +184,7 @@ export async function enviarNotificacionRegistro(
     eventTitle: event?.title || "",
     eventDate: event?.date ? String(event.date) : null,
     eventLocation: event?.location || null,
-    eventDistance: regFull.distanceLabel || event?.distance || null,
+    eventDistance: eventDistanceCorreo,
     categoryName,
     bibNumber: regFull.bibNumber,
     shirtSize: regFull.shirtSize || null,

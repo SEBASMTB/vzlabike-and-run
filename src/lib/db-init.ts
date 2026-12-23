@@ -59,6 +59,9 @@ CREATE TABLE IF NOT EXISTS "Event" (
     -- Kit): JSON array del catálogo maestro (4–14 + XS–3XL). "" = evento
     -- legado sin configuración → fallback clásico sin fallar.
     "shirtSizesEnabled" TEXT NOT NULL DEFAULT '',
+    -- Lote/rango INICIAL de dorsales para las IMPORTACIONES MASIVAS de ESTE
+    -- evento (null = sin lote configurado → motor estándar del panel).
+    "importBibStart" INTEGER,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -509,6 +512,10 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // JSON array del catálogo maestro (4–14 + XS–3XL); "" = evento legado
     // sin configuración → fallback clásico sin fallar.
     shirtSizesEnabled: "TEXT NOT NULL DEFAULT ''",
+    // Lote/rango INICIAL de dorsales para las IMPORTACIONES MASIVAS de ESTE
+    // evento. NULLABLE: eventos existentes nacen sin lote → el importador
+    // usa el motor estándar del panel (comportamiento histórico intacto).
+    importBibStart: 'INTEGER',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },

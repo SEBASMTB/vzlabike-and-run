@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { FileSpreadsheet, Download, UploadCloud, CheckCircle2, AlertTriangle, XCircle, RotateCcw, History, Info, Mail } from "lucide-react";
+import { FileSpreadsheet, Download, UploadCloud, CheckCircle2, AlertTriangle, XCircle, RotateCcw, History, Info, Mail, Trash2 } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import { sendNotificationBatchBlocks } from "@/lib/notificaciones-cliente";
 
@@ -51,6 +51,10 @@ interface PreviewPlan {
   categoriaDetalle: string;
   categoriaMode: "especial" | "edad" | "";
   accountAction: "nueva" | "existente" | "sin-correo";
+  // Dorsal REAL previsto para la fila (lo verá ANTES de confirmar):
+  dorsal: number | null;
+  dorsalFuente: "archivo" | "lote" | "auto";
+  dorsalNota: string | null;
 }
 
 interface PreviewRow {
@@ -88,6 +92,9 @@ interface PreviewResult {
   cuentas: { nuevas: number; existentes: number; sinCorreo: number };
   categoriasPorEdad: number;
   siguienteDorsalLibre: number;
+  // Lote inicial de dorsales: guardado en el evento y el usado para el plan
+  bibStartGuardado: number | null;
+  bibStartUsado: number | null;
   rows: PreviewRow[];
   unmappedHeaders: string[];
 }
@@ -187,12 +194,18 @@ export default function ImportacionesPage() {
   // - createUsers: crear la cuenta de usuario del atleta (Importado / Sin contraseña)
   // - noAutoEmails: NO enviar correos al importar (default ON — se revisa
   //   primero y se envían después por lotes de 50 desde Inscripciones)
-  // - bibStart: dorsal inicial del correlativo automático (vacío = siguiente libre)
   const [createUsers, setCreateUsers] = useState(true);
   const [noAutoEmails, setNoAutoEmails] = useState(true);
+  // bibStart: lote/rango INICIAL de dorsales de ESTE evento — se CARGA del
+  // evento al seleccionarlo, se normaliza sin ceros a la izquierda y se
+  // guarda POR EVENTO (botón «Guardar» o automáticamente al importar) para
+  // que cada importación del evento respete el mismo rango configurado:
+  // sin ceros a la izquierda, sin saltos raros ni huecos al revertir.
   const [bibStart, setBibStart] = useState<string>("");
+  const [savingBibStart, setSavingBibStart] = useState(false);
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [revertingId, setRevertingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const loadEvents = useCallback(async () => {
@@ -217,20 +230,92 @@ export default function ImportacionesPage() {
     }
   }, []);
 
+  // Historial AISLADO POR EVENTO: solo los lotes del evento seleccionado.
+  // Sin evento seleccionado no se muestra nada (ni se puede revertir o
+  // eliminar nada) — los lotes de otro evento jamás se mezclan con los del
+  // evento actual, y el borrado siempre viaja con el eventId actual.
   const loadBatches = useCallback(async () => {
+    if (!eventId) {
+      setBatches([]);
+      return;
+    }
     try {
-      const res = await fetch("/api/admin/importaciones", { cache: "no-store" });
+      const res = await fetch(
+        `/api/admin/importaciones?eventId=${encodeURIComponent(eventId)}`,
+        { cache: "no-store" }
+      );
       const data = await res.json();
       setBatches(Array.isArray(data?.batches) ? data.batches : []);
     } catch {
       // silencioso: el historial es informativo
     }
-  }, []);
+  }, [eventId]);
+
+  // Al cambiar de evento: carga el LOTE INICIAL guardado del evento. Cada
+  // evento conserva y respeta su propio rango configurado (null = automático).
+  useEffect(() => {
+    let vivo = true;
+    if (!eventId) {
+      setBibStart("");
+      return;
+    }
+    fetch(`/api/admin/importaciones/config?eventId=${encodeURIComponent(eventId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!vivo) return;
+        setBibStart(d && d.bibStart != null ? String(d.bibStart) : "");
+      })
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [eventId]);
 
   useEffect(() => {
     loadEvents();
+  }, [loadEvents]);
+
+  useEffect(() => {
     loadBatches();
-  }, [loadEvents, loadBatches]);
+  }, [loadBatches]);
+
+  /** Input de lote inicial: solo dígitos ≥ 1, SIN ceros a la izquierda. */
+  const onBibStartChange = (v: string) => {
+    const digits = v.replace(/[^0-9]/g, "");
+    const n = parseInt(digits, 10);
+    setBibStart(Number.isFinite(n) && n >= 1 ? String(n) : "");
+  };
+
+  /** Guarda el lote inicial EN EL EVENTO (se respeta en todas sus cargas). */
+  const guardarLoteEnEvento = async () => {
+    if (!eventId) {
+      toast.error("Primero selecciona el evento");
+      return;
+    }
+    setSavingBibStart(true);
+    try {
+      const res = await fetch("/api/admin/importaciones/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId,
+          bibStart: bibStart ? Number(bibStart) : null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Error al guardar");
+      setBibStart(data.bibStart != null ? String(data.bibStart) : "");
+      toast.success(
+        data.bibStart != null
+          ? `Lote inicial #${data.bibStart} guardado para este evento — sus importaciones partirán de aquí`
+          : "Lote inicial limpiado — el evento vuelve a la asignación automática (motor del panel)"
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Error al guardar el lote");
+    } finally {
+      setSavingBibStart(false);
+    }
+  };
 
   const validate = async () => {
     if (!eventId) {
@@ -247,6 +332,9 @@ export default function ImportacionesPage() {
       const form = new FormData();
       form.append("eventId", eventId);
       form.append("file", file);
+      // El valor actual del input manda para el PLAN (si está vacío, el
+      // servidor usa el lote guardado del evento o «automático»)
+      if (bibStart) form.append("bibStart", bibStart);
       const res = await fetch("/api/admin/importaciones/preview", {
         method: "POST",
         body: form,
@@ -255,7 +343,11 @@ export default function ImportacionesPage() {
       if (!res.ok) throw new Error(data?.error || "No se pudo validar el archivo");
       setPreview(data);
       setSummary(null);
-      setBibStart(String(data.siguienteDorsalLibre || ""));
+      // El input queda con el lote EFECTIVO usado por el plan (normalizado
+      // sin ceros a la izquierda; si el input estaba vacío, el lote guardado
+      // del evento). Ya NO se sobreescribe con «siguiente libre» en cada
+      // validación — el evento conserva y respeta su rango configurado.
+      setBibStart(data.bibStartUsado != null ? String(data.bibStartUsado) : "");
       toast.success(
         `Validado: ${data.okCount} listas, ${data.errorCount} con error, ${data.warningCount} con avisos`
       );
@@ -276,12 +368,15 @@ export default function ImportacionesPage() {
     const correosTxt = noAutoEmails
       ? "NO se enviarán correos ahora: quedan «Pendiente» para enviarlos por lotes de 50 desde Inscripciones."
       : "AL TERMINAR se enviarán los correos de confirmación automáticamente (pausa 1,2 s entre cada envío).";
+    const loteTxt = bibStart
+      ? `Dorsal inicial: #${bibStart} — LOTE DEL EVENTO (se guardará para respetarlo en todas sus importaciones). La vista previa ya muestra el dorsal real de cada fila.`
+      : "Dorsal inicial: automático — el motor del panel asignará el primer libre del tramo de la categoría de cada quien.";
     if (
       !window.confirm(
         `¿Importar ${importables.length} inscripciones al evento seleccionado?
 
 Estado: CONFIRMADO (aprobado) desde el primer momento — suma a los cupos.
-Dorsal inicial: ${bibStart || "automático (siguiente libre)"} — el archivo lo respeta si trae la columna Dorsal.
+${loteTxt}
 Categoría: automática por fecha de nacimiento (la columna del archivo solo manda si coincide con una categoría especial).
 ${cuentasTxt}
 ${correosTxt}
@@ -380,6 +475,39 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
     } finally {
       setApplying(false);
       setProgress(null);
+    }
+  };
+
+  /** Elimina del historial SOLO un lote del evento ACTUAL con 0 inscripciones
+   *  activas (tumba revertida o lote vacío). El API re-verifica ambos guards
+   *  y jamás borra inscripciones: solo la fila del historial. */
+  const eliminarDelHistorial = async (batch: BatchRow) => {
+    if (!eventId) {
+      toast.error("Primero selecciona el evento del lote");
+      return;
+    }
+    if (
+      !window.confirm(
+        `¿Eliminar del historial el lote "${batch.filename}"?\n\nEste lote tiene 0 inscripciones activas — NO se borrará ninguna inscripción.\nSolo desaparecerá esta entrada del historial de importaciones del evento actual.\n\nLas inscripciones de otros eventos y las cargas manuales/públicas jamás se tocan.`
+      )
+    ) {
+      return;
+    }
+    setDeletingId(batch.id);
+    try {
+      const res = await fetch("/api/admin/importaciones/eliminar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ batchId: batch.id, eventId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Error al eliminar");
+      toast.success("Entrada eliminada del historial (ninguna inscripción fue tocada)");
+      await loadBatches();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Error al eliminar");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -511,17 +639,37 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                 </span>
               </label>
               <div className="space-y-1">
-                <Label className="text-xs">Dorsal inicial (correlativo)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={bibStart}
-                  onChange={(e) => setBibStart(e.target.value)}
-                  placeholder="Automático (siguiente libre)"
-                  className="h-9"
-                />
+                <Label className="text-xs">
+                  Dorsal inicial (lote del evento)
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    value={bibStart}
+                    onChange={(e) => onBibStartChange(e.target.value)}
+                    placeholder="Automático (motor del panel)"
+                    className="h-9"
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 shrink-0"
+                    onClick={guardarLoteEnEvento}
+                    disabled={savingBibStart || !eventId}
+                    title="Guarda este lote inicial EN EL EVENTO: todas las importaciones de este evento respetarán el mismo rango"
+                  >
+                    {savingBibStart ? (
+                      <VbrLoader className="size-3.5 mr-1" />
+                    ) : null}
+                    Guardar en el evento
+                  </Button>
+                </div>
                 <p className="text-[10px] text-gray-400">
-                  Si el archivo trae columna Dorsal, se respeta esa.
+                  Sin ceros a la izquierda (0100 → 100). El lote se guarda POR
+                  EVENTO y se respeta en cada importación: sin saltos raros ni
+                  huecos al revertir. Si el archivo trae columna Dorsal (libre),
+                  esa manda. La vista previa muestra el dorsal real de cada fila.
                 </p>
               </div>
             </div>
@@ -665,7 +813,27 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                         )}
                       </td>
                       <td className="px-2 py-1.5">
-                        {r.data.bibNumber !== null ? r.data.bibNumber : <span className="text-gray-400">auto</span>}
+                        {r.plan?.dorsal != null ? (
+                          <span
+                            className="font-mono font-medium"
+                            title={
+                              r.plan.dorsalFuente === "archivo"
+                                ? `Dorsal ${r.plan.dorsal} de la columna Dorsal del archivo (libre) — se respeta`
+                                : `Dorsal ${r.plan.dorsal} del correlativo desde el lote inicial del evento`
+                            }
+                          >
+                            #{r.plan.dorsal}
+                          </span>
+                        ) : r.status !== "error" ? (
+                          <span
+                            className="text-gray-400"
+                            title="Sin lote inicial configurado: al confirmar, el motor del panel asigna el primer número libre del tramo de su categoría"
+                          >
+                            auto
+                          </span>
+                        ) : (
+                          <span className="text-gray-300">—</span>
+                        )}
                       </td>
                       <td className="px-2 py-1.5">
                         {r.status === "ok" ? (
@@ -766,9 +934,14 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {batches.length === 0 ? (
+          {!eventId ? (
             <p className="text-sm text-gray-500 py-4 text-center">
-              Aún no hay importaciones registradas.
+              Selecciona arriba el evento para ver SOLO sus lotes importados —
+              el historial está aislado por evento.
+            </p>
+          ) : batches.length === 0 ? (
+            <p className="text-sm text-gray-500 py-4 text-center">
+              Este evento aún no tiene importaciones registradas.
             </p>
           ) : (
             <div className="space-y-3">
@@ -819,6 +992,23 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                         Revertir lote
                       </Button>
                     )}
+                    {b.currentRows === 0 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-gray-500 hover:bg-gray-50 shrink-0"
+                        onClick={() => eliminarDelHistorial(b)}
+                        disabled={deletingId === b.id}
+                        title="Elimina SOLO esta entrada del historial (0 inscripciones activas — no se borra ninguna inscripción)"
+                      >
+                        {deletingId === b.id ? (
+                          <VbrLoader className="size-3.5 mr-1" />
+                        ) : (
+                          <Trash2 className="size-3.5 mr-1" />
+                        )}
+                        Eliminar del historial
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -827,8 +1017,11 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
           <Separator className="my-4" />
           <p className="text-xs text-gray-400">
             Revertir un lote SOLO elimina las inscripciones creadas por esa
-            carga (por evento) y libera sus dorsales. Nunca borra la tabla
-            general, ni inscripciones manuales o públicas, ni otros eventos.
+            carga (por evento) y libera sus dorsales. «Eliminar del historial»
+            solo aparece con 0 inscripciones activas y borra únicamente la
+            entrada del historial — nunca inscripciones. El historial está
+            aislado por evento: jamás se muestran ni se borran lotes de otros
+            eventos, ni inscripciones manuales o públicas.
           </p>
         </CardContent>
       </Card>

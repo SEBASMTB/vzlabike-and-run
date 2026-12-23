@@ -4,6 +4,7 @@ import { requireAuth } from "@/lib/auth";
 import { assignBibForRegistration } from "@/lib/bib-assignment";
 import {
   matchDistanceLabel,
+  normalizeBibStartImport,
   normalizeCedulaImport,
   normalizeEmailImport,
   type ParsedRow,
@@ -38,9 +39,12 @@ import {
  *  - Categoría: especial del archivo SOLO si coincide con una categoría real;
  *    si no, AUTOMÁTICA por fecha de nacimiento (edad dentro de los rangos del
  *    panel, género y pestaña de distancia).
- *  - Dorsal: el del archivo (si trae y está libre) → si no, correlativo desde
- *    options.bibStart (número inicial configurable por el organizador) → si
- *    tampoco, el motor estándar del panel (assignBibForRegistration).
+ *  - Dorsal: el del archivo (si trae y está libre) → si no, correlativo
+ *    desde el lote/rango INICIAL GUARDADO DEL EVENTO (Event.importBibStart —
+ *    normalizado sin ceros a la izquierda; el valor del options lo persiste
+ *    para que el evento SIEMPRE respete su lote, sin saltos raros ni huecos
+ *    al revertir) → si tampoco, el motor estándar del panel
+ *    (assignBibForRegistration).
  *  - Correo masivo: NUNCA se envía aquí (separado en lotes de 50 desde el
  *    panel): la fila queda notificationStatus = 'PENDIENTE' | 'SIN_CORREO'.
  *
@@ -62,11 +66,6 @@ export async function POST(request: NextRequest) {
     const batchId = String(body.batchId || "");
     const options = body.options || {};
     const createUsers = options.createUsers !== false; // default true
-    const bibStartRaw = Number(options.bibStart);
-    const bibStart =
-      Number.isFinite(bibStartRaw) && bibStartRaw >= 1
-        ? Math.trunc(bibStartRaw)
-        : null;
     const rows: unknown[] = Array.isArray(body.rows) ? body.rows : [];
 
     if (!eventId) {
@@ -94,11 +93,21 @@ export async function POST(request: NextRequest) {
         date: true,
         ageCalcMode: true,
         bibBoxSize: true,
+        // Lote/rango inicial de dorsales de las importaciones de ESTE evento
+        importBibStart: true,
       },
     });
     if (!event) {
       return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
     }
+
+    // Lote inicial de dorsales: manda el valor enviado por el panel (input
+    // actual, normalizado SIN ceros a la izquierda); si no viene, el lote
+    // GUARDADO del evento (Event.importBibStart) — el evento conserva y
+    // respeta su rango configurado aunque el navegador no lo envíe.
+    const bibStart =
+      normalizeBibStartImport(options.bibStart) ??
+      normalizeBibStartImport(event.importBibStart);
 
     // ¿Lote existente (chunks 2..N) o crear el lote (chunk 1)?
     let batch;
@@ -121,6 +130,22 @@ export async function POST(request: NextRequest) {
           status: "APPLIED",
         },
       });
+    }
+
+    // ── El evento CONSERVA su lote inicial: lo que se usó queda guardado ──
+    // (idempotente: solo escribe si cambió; chunks 2..N no reescriben nada).
+    // Así la próxima importación de este evento parte del MISMO rango
+    // configurado — sin saltos raros ni huecos al revertir.
+    if (bibStart !== null && event.importBibStart !== bibStart) {
+      try {
+        await db.event.update({
+          where: { id: event.id },
+          data: { importBibStart: bibStart },
+        });
+        event.importBibStart = bibStart;
+      } catch {
+        // nunca bloquea la importación por la persistencia del lote
+      }
     }
 
     // ── Estado ACTUAL del evento (re-validación completa por trozo) ──
@@ -240,7 +265,7 @@ export async function POST(request: NextRequest) {
     const userByEmail = new Map(usersByEmail.map((u) => [u.email, u]));
     const runnerByCedula = new Map(runnersByCedula.map((r) => [r.cedula, r]));
 
-    // Correlativo de dorsales: el siguiente libre desde bibStart
+    // Correlativo de dorsales: el siguiente libre desde el lote inicial
     let correlative = bibStart ?? 1;
 
     let inserted = 0;

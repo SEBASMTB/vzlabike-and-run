@@ -34,7 +34,129 @@ en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 Lee PROYECTO-ESTADO.md (raíz del repo) para: funciones operativas, pendientes,
 arquitectura, tests, historial de commits y cómo cargar corredores.
 
-== LO MÁS RECIENTE (2026-12-22 — IMPORTADOR MASIVO: MODALIDAD TOLERANTE «10k»≡«CARRERA 10K» + MOTIVO EXACTO DEL AVISO POR FILA + CORREOS COMPARTIDOS ENTRE CÉDULAS CONFIRMADOS) ==
+== LO MÁS RECIENTE (2026-12-24 — IMPORTADOR MASIVO BLINDADO: HISTORIAL Y BORADO AISLADOS POR EVENTO + LOTE DE DORSALES GUARDADO POR EVENTO CON DORSAL REAL EN LA VISTA PREVIA + UN CORREO = UNA INSCRIPCIÓN REAL) ==
+
+Pedido del usuario (español original): «Z, necesito blindar dos cosas en
+Importaciones masivas y en el envío de correos antes de seguir cargando eventos:
+(Aislamiento por evento en historial y borrado) poder eliminar del historial solo
+lotes que pertenezcan al evento actual y tengan 0 inscripciones activas (con
+confirmación), garantizando que nunca se borren inscripciones de otros eventos ni
+cargas manuales/públicas. (Lote de dorsales guardado por evento) que cada evento
+conserve y respete su lote/rango inicial configurado (sin ceros a la izquierda,
+sin saltos raros como #183 ni huecos al revertir), mostrando en la vista previa el
+dorsal real de cada fila antes de confirmar. (Un correo = una inscripción real)
+corregir el correo para que no sume todas las modalidades (6K, 10K, 21K) cuando
+varias filas comparten correo en pruebas. Guarda todo el código actualizado y no
+dañes nada de lo que ya está funcionando.»
+
+Diagnóstico previo: (1) el historial del panel cargaba TODOS los lotes de TODOS
+los eventos (GET sin eventId) y no existía forma de limpiar tumbas revertidas;
+(2) el «Dorsal inicial» era un estado volátil del navegador: la validación lo
+sobreescribía con «siguiente libre» (maxBib+1), no se guardaba en ningún sitio y
+sin valor el importador delegaba en el motor del panel (tramo de la categoría →
+los saltos tipo #183); (3) el correo de confirmación masiva caía de
+Registration.distanceLabel a Event.distance SIN validar si ese texto era una
+LISTA de modalidades («6K, 10K, 21K» escrito a mano por el organizador) → cada
+fila sin modalidad propia mostraba el evento entero en su correo.
+
+Implementación (archivos tocados):
+- prisma/schema.prisma + src/lib/db.ts (DDL CREATE TABLE Event + EXPECTED_COLUMNS
+  migración runtime ALTER TABLE) + src/lib/db-init.ts (espejo): NUEVA columna
+  Event.importBibStart INTEGER nullable — eventos existentes nacen sin lote y el
+  importador mantiene el comportamiento histórico (motor del panel).
+- src/lib/import-parse.ts: NUEVO normalizeBibStartImport() (solo dígitos, sin
+  ceros a la izquierda «0100»→100, ≥1, acepta number/string/BD, jamás lanza) y
+  NUEVO planDorsalesImport() — replica EXACTAMENTE la asignación del apply para
+  la vista previa: dorsal del archivo si trae y está libre («archivo»), si no
+  correlativo desde el lote del evento saltando ocupados («lote»), sin lote →
+  null («auto» = motor del panel por categoría); SOLO las filas importables
+  consumen dorsal (las error se omiten y no queman números); no muta el set de
+  ocupados del llamador.
+- src/app/api/admin/importaciones/preview/route.ts: lee Event.importBibStart,
+  acepta el campo opcional «bibStart» del formulario (el valor del input del
+  panel manda para el plan; si va vacío cae al lote guardado del evento) y
+  adjunta a cada fila plan.dorsal / plan.dorsalFuente / plan.dorsalNota; la
+  respuesta incluye bibStartGuardado y bibStartUsado.
+- src/app/api/admin/importaciones/apply/route.ts: bibStart = options.bibStart ??
+  Event.importBibStart (el evento conserva y respeta su rango aunque el navegador
+  no lo envíe); PERSISTE el valor usado en Event.importBibStart (idempotente,
+  nunca bloquea la importación) → cada importación del evento parte del MISMO
+  lote guardado: sin saltos raros ni huecos al revertir (los dorsales liberados
+  por el revert vuelven a ser alcanzables por el correlativo).
+- NUEVA src/app/api/admin/importaciones/eliminar/route.ts (POST {batchId,
+  eventId}): elimina del historial con 2 GUARDAS server-side — (1) el lote DEBE
+  pertenecer al evento ACTUAL (batch.eventId===eventId, 409 «lote de otro
+  evento»), (2) 0 inscripciones activas (COUNT Registration.importBatchId===0,
+  409 con el número y la instrucción de revertir primero) — y borra ÚNICAMENTE
+  la fila ImportBatch (no existe ningún delete de Registration en la ruta) → por
+  diseño jamás puede tocar inscripciones manuales, públicas, de otros eventos
+  ni de otros lotes.
+- NUEVA src/app/api/admin/importaciones/config/route.ts (GET ?eventId → bibStart;
+  POST {eventId, bibStart|null} → normaliza y guarda/limpia Event.importBibStart).
+- src/app/admin/(protected)/importaciones/page.tsx: loadBatches AISLADO POR
+  EVENTO (sin eventId no carga nada y la tarjeta pide seleccionar evento; la
+  lista siempre viaja con ?eventId=…); al cambiar de evento se carga el lote
+  guardado (config GET) en el input; NUEVO botón «Guardar en el evento» (POST
+  config, toast de confirmación); el input acepta solo dígitos ≥1 SIN ceros a la
+  izquierda; la validación ya NO sobreescribe el input con «siguiente libre»
+  (usa bibStartUsado del plan); la columna Dorsal de la vista previa muestra el
+  DORSAL REAL por fila (#N con tooltip de su fuente «archivo»/«lote», «auto» con
+  tooltip cuando no hay lote, «—» en filas de error); NUEVO botón «Eliminar del
+  historial» visible SOLO con 0 inscripciones activas, con confirmación explícita
+  («NO se borrará ninguna inscripción…») y texto del pie ampliado; el diálogo de
+  confirmación de importar explica si el dorsal inicial es el LOTE DEL EVENTO
+  (se guardará para respetarlo) o automático.
+- src/lib/email.ts: NUEVO distanciaUnicaDeEvento() — separadores de lista
+  (coma/;/barra/·/|/«y»/«e»/&/+) y 2+ tokens de distancia distintos → null; un
+  solo valor («10K», «10K Virtual», «Distancia Olímpica») pasa intacto.
+- src/lib/notificar-registro.ts: NUEVA distanciaCorreoDeInscripcion(reg,
+  fallbackEvento) exportada — cascada (1) distanceLabel de la fila, (2) label de
+  su pestaña distanceId (filas legadas sin etiqueta), (3) Event.distance SOLO si
+  es una única modalidad; la confirmación masiva (/notificar y /notificar-bulk
+  comparten este archivo) la usa en su correo.
+- src/app/api/admin/registrations/[id]/route.ts y bulk/route.ts: los correos de
+  aprobación y rechazo (individual y por lotes) usan la MISMA cascada — un
+  correo jamás muestra la lista completa del evento como si fuera la modalidad
+  de ESA inscripción.
+- NUEVOS scripts: seed-importador-aislamiento.ts (eventos A/B + lote
+  preexistente en B + limpiador de runners huérfanos), cleanup-importador-aislamiento.ts,
+  e2e_importador_aislamiento.py (60 checks), test_importador_lote_dorsales.ts
+  (67 checks).
+
+VERIFICACIÓN (todo verde): unitarios test_importador_lote_dorsales 67/67
+(normalización, plan ≡ apply, errores no consumen, takenBibs intacto, tras
+revertir vuelve a 100-102, lista trampa «6K, 10K, 21K»→null, «10K Virtual»/
+«Distancia Olímpica» intactos, plantilla SIN fila MODALIDAD sin distancia propia
+y CON fila cuando la hay, regresión T1-T4/parseBibImport); E2E
+e2e_importador_aislamiento 60/60 contra next start real (config normaliza
+«0100»→100 y limpia; preview dorsales [100,150,101,null,102] con fuentes
+[lote,archivo,lote,auto,lote]; el input manda para el plan; apply sin bibStart
+usa el lote guardado; apply con 500 lo persiste en el evento; revert no borra la
+configuración; re-importación vuelve a 500/501 SIN huecos; notificar sobre fila
+sin modalidad con evento «6K, 10K, 21K» → ERROR con motivo sin crash; historial
+?eventId= devuelve SOLO los lotes de ese evento; eliminar 409/409/400/404/401 y
+OK tras revertir; la inscripción manual de control sobrevive a todo; revert de B
+borra SOLO su inscripción); REGRESIÓN: e2e_importador_masivo 83/83,
+e2e_importador_divina 46/46, e2e_eliminacion_lotes 41/41, e2e_notificar_bulk
+24/24, test_importador_modalidad 53/53, test_tallas_evento TODO OK,
+test_correos_bulk_usabilidad 72/72 (con bun — top-level await), test_email_siteurl
+TODO OK; tsc 14 preexistentes (0 nuevos); next build OK; BD local restaurada al
+estado commiteado (0 residuales). NOTA DE ENTORNO: e2e_notificar_bulk semilla con
+sqlite3 crudo — si el proceso next start anterior sigue vivo tras sembrar con
+tsx/otras suites, su conexión libsql puede quedar anclada al INODE viejo de
+db/custom.db y «no ver» filas nuevas (11 fallos falsos): matar el next-server por
+PID (ps aux | grep next-server; kill -9 <pid> — pkill no matchea: Next 16 renombra
+el proceso) y arrancar de nuevo antes de correrla.
+
+NO SE TOCARON: flujo de pago y los 6 métodos/Cashea, wizard público,
+reglamento/liberación, emparejador de modalidad T1-T4 y sus avisos, categorías/
+lotización del panel (resolverCategoria intacto), correos de aprobación
+(contenido/ plantillas), tallas por evento, auth/rate-limit, check-cedula,
+aprobación individual y masiva (comportamiento), revertir lote (comportamiento
+existente intacto).
+
+
+== ANTERIOR (2026-12-22 — IMPORTADOR MASIVO: MODALIDAD TOLERANTE «10k»≡«CARRERA 10K» + MOTIVO EXACTO DEL AVISO POR FILA + CORREOS COMPARTIDOS ENTRE CÉDULAS CONFIRMADOS) ==
 
 Pedido del usuario (español original): probando el módulo de Importaciones masivas con
 el evento 2DA EDICION DIVINA PASTORA MANGOCENTER y un CSV de 25 registros (data

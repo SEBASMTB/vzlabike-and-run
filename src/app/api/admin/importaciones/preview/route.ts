@@ -1,7 +1,11 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { parseAndValidateFile } from "@/lib/import-parse";
+import {
+  normalizeBibStartImport,
+  parseAndValidateFile,
+  planDorsalesImport,
+} from "@/lib/import-parse";
 import { isDiscapacidadCategory } from "@/lib/discapacidad";
 import {
   calcularEdad,
@@ -53,6 +57,8 @@ export async function POST(request: NextRequest) {
         slug: true,
         date: true,
         ageCalcMode: true,
+        // Lote/rango inicial de dorsales guardado POR EVENTO (importaciones)
+        importBibStart: true,
       },
     });
     if (!event) {
@@ -124,6 +130,13 @@ export async function POST(request: NextRequest) {
       existingEmails,
     });
 
+    // ── Lote inicial de dorsales para el PLAN (vista previa ≡ aplicar) ──
+    // El panel envía el valor del input (si el organizador lo está probando);
+    // si no, manda el lote GUARDADO del evento. Sin ninguno → «auto».
+    const bibStartGuardado = normalizeBibStartImport(event.importBibStart);
+    const bibStartInput = normalizeBibStartImport(form.get("bibStart"));
+    const bibStartUsado = bibStartInput ?? bibStartGuardado;
+
     if (outcome.results.length === 0) {
       return NextResponse.json(
         {
@@ -134,13 +147,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ── Plan por fila: edad + categoría automática + cuenta ──
+    // ── Plan por fila: edad + categoría automática + cuenta + DORSAL REAL ──
     const categoriesLite: CategoryLite[] = categories;
     const seenEmails = new Set<string>();
     let accountsNew = 0;
     let accountsExisting = 0;
     let sinCorreo = 0;
     let conCategoriaAuto = 0;
+
+    // Dorsal REAL que recibirá cada fila (mismo algoritmo que el apply): el
+    // organizador lo ve ANTES de confirmar — sin sorpresas de numeración.
+    const dorsalesPlan = planDorsalesImport(
+      outcome.results.map((r) => ({
+        row: r.row,
+        bibNumber: r.data.bibNumber,
+        status: r.status,
+      })),
+      takenBibs,
+      bibStartUsado
+    );
 
     const planRows = outcome.results.map((r) => {
       const distanceId = r.data.distanceLabel
@@ -174,6 +199,8 @@ export async function POST(request: NextRequest) {
         seenEmails.add(emailNorm);
       }
 
+      const dorsalPlan = dorsalesPlan.get(r.row) || { bibNumber: null, fuente: "auto" as const };
+
       return {
         ...r,
         plan: {
@@ -183,6 +210,16 @@ export async function POST(request: NextRequest) {
           categoriaDetalle: cat.detalle,
           categoriaMode: cat.mode,
           accountAction,
+          // Dorsal REAL previsto para esta fila + de dónde sale:
+          //  - «archivo»: la columna Dorsal del archivo (libre) se respeta
+          //  - «lote»: correlativo desde el lote inicial del evento
+          //  - «auto»: sin lote configurado → motor del panel (lote de categoría)
+          dorsal: dorsalPlan.bibNumber,
+          dorsalFuente: dorsalPlan.fuente,
+          dorsalNota:
+            r.data.bibNumber !== null && dorsalPlan.fuente === "lote"
+              ? `El dorsal ${r.data.bibNumber} del archivo no está disponible — se asignará correlativo desde el lote`
+              : null,
         },
       };
     });
@@ -223,6 +260,10 @@ export async function POST(request: NextRequest) {
       },
       categoriasPorEdad,
       siguienteDorsalLibre,
+      // Lote inicial de dorsales usado para el plan y el GUARDADO en el
+      // evento (el panel lo muestra y el apply lo respeta/persiste)
+      bibStartGuardado,
+      bibStartUsado,
       // Para la tabla de vista previa (capado por seguridad de payload)
       rows: planRows.slice(0, 1000),
     });
