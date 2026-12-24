@@ -40,12 +40,17 @@ export async function POST(request: NextRequest) {
     });
 
     const now = new Date();
+    // Hora de VENEZUELA explícita: el server/serverless corre en UTC y
+    // toLocaleString("es-VE") sin timeZone imprimía la hora UTC (desfase de
+    // 4 h) en la etiqueta REVERTIDO del historial — corregido: siempre se
+    // formatea en America/Caracas.
+    const fechaVE = now.toLocaleString("es-VE", { timeZone: "America/Caracas" });
     await db.importBatch.update({
       where: { id: batch.id },
       data: {
         status: "REVERTED",
         revertedAt: now,
-        notes: `${batch.notes ? batch.notes + " | " : ""}REVERTIDO ${now.toLocaleString("es-VE")}: ${deleted.count} inscripciones eliminadas (dorsales liberados).`,
+        notes: `${batch.notes ? batch.notes + " | " : ""}REVERTIDO ${fechaVE} (hora Venezuela): ${deleted.count} inscripciones eliminadas (dorsales liberados).`,
       },
     });
 

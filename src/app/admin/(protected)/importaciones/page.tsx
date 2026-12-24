@@ -55,6 +55,14 @@ interface PreviewPlan {
   dorsal: number | null;
   dorsalFuente: "archivo" | "lote" | "auto";
   dorsalNota: string | null;
+  // AUDITORÍA PREVIA por fila (verificación antes de aplicar):
+  sexoCsv: string; // texto ORIGINAL de la columna Género del archivo
+  nacimiento: string; // fecha de nacimiento normalizada YYYY-MM-DD
+  modalidadCsv: string; // texto ORIGINAL de la columna Modalidad del archivo
+  categoriaAsignada: string; // categoría que recibirá la fila
+  dorsalAsignado: number | null; // dorsal que recibirá la fila
+  rangoMatch: boolean | null; // ¿el dorsal cae en el tramo de SU categoría?
+  rangoNota: string | null; // motivo cuando queda fuera del tramo
 }
 
 interface PreviewRow {
@@ -92,6 +100,9 @@ interface PreviewResult {
   cuentas: { nuevas: number; existentes: number; sinCorreo: number };
   categoriasPorEdad: number;
   siguienteDorsalLibre: number;
+  // AUDITORÍA PREVIA: importables con dorsal previsto FUERA del tramo de su
+  // categoría asignada (0 = el lote completo casa con sus rangos)
+  rangoFuera?: number;
   // Lote inicial de dorsales: guardado en el evento y el usado para el plan
   bibStartGuardado: number | null;
   bibStartUsado: number | null;
@@ -120,6 +131,19 @@ interface BatchRow {
   revertedAt: string | null;
   createdAt: string;
   currentRows: number;
+}
+
+/** Fecha/hora de VENEZUELA explícita (America/Caracas): las etiquetas del
+ *  historial (creado / REVERTIDO) no dependen de la zona horaria del
+ *  navegador ni del servidor — siempre la hora local venezolana real. */
+function fechaVE(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("es-VE", {
+      timeZone: "America/Caracas",
+    });
+  } catch {
+    return iso;
+  }
 }
 
 function downloadPlantilla() {
@@ -371,13 +395,18 @@ export default function ImportacionesPage() {
     const loteTxt = bibStart
       ? `Dorsal inicial: #${bibStart} — LOTE DEL EVENTO (se guardará para respetarlo en todas sus importaciones). La vista previa ya muestra el dorsal real de cada fila.`
       : "Dorsal inicial: automático — el motor del panel asignará el primer libre del tramo de la categoría de cada quien.";
+    const rangoTxt =
+      (preview.rangoFuera ?? 0) > 0
+        ? `⚠ AUDITORÍA: ${preview.rangoFuera} fila(s) con dorsal previsto FUERA del tramo de su categoría asignada (columna Rango de la vista previa).`
+        : "Auditoría de rangos: OK — todos los dorsales previstos caen dentro del tramo de su categoría (o sus categorías no usan tramo fijo).";
     if (
       !window.confirm(
         `¿Importar ${importables.length} inscripciones al evento seleccionado?
 
 Estado: CONFIRMADO (aprobado) desde el primer momento — suma a los cupos.
 ${loteTxt}
-Categoría: automática por fecha de nacimiento (la columna del archivo solo manda si coincide con una categoría especial).
+${rangoTxt}
+Categoría: automática por fecha de nacimiento, género real de la fila y pestaña de su modalidad (la columna Categoría del archivo solo manda si coincide con una categoría real COMPATIBLE con el género y la edad).
 ${cuentasTxt}
 ${correosTxt}
 
@@ -695,11 +724,16 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
               <p>
                 Se omiten (sin duplicar) las cédulas ya inscritas en el
                 evento y no se crean cuentas repetidas por correo. La
-                CATEGORÍA se calcula sola con la fecha de nacimiento dentro
-                de los rangos del evento (la columna Categoría del archivo
-                solo manda si coincide con una categoría especial: Élite,
-                Silla de Ruedas, Caminata…). Los inscritos quedan
-                CONFIRMADOS desde el primer momento (suman a los cupos).
+                CATEGORÍA se calcula sola con la fecha de nacimiento, el
+                GÉNERO REAL de la fila y la pestaña de su modalidad — el
+                texto de la columna Categoría del archivo solo manda si
+                coincide con una categoría real compatible (Élite, Silla de
+                Ruedas, Caminata…); nunca cruza género ni edad. La vista
+                previa es la AUDITORÍA del lote: muestra sexo, nacimiento y
+                modalidad del archivo, la categoría y el dorsal que recibirá
+                cada fila, y si el dorsal cae en el tramo de su categoría.
+                Los inscritos quedan CONFIRMADOS desde el primer momento
+                (suman a los cupos).
               </p>
             </div>
           </div>
@@ -743,6 +777,16 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
               </p>
             )}
 
+            {(preview.rangoFuera ?? 0) > 0 && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                <strong>Auditoría de rangos:</strong> {preview.rangoFuera}{" "}
+                fila(s) con el dorsal previsto FUERA del tramo Desde–Hasta de
+                su categoría asignada (columna «Rango»). Revisa el dorsal del
+                archivo o el lote inicial antes de confirmar — al aprobar, el
+                motor del panel respeta el tramo de cada categoría.
+              </p>
+            )}
+
             {preview.unmappedHeaders.length > 0 && (
               <p className="text-xs text-amber-700">
                 Columnas no reconocidas (se ignoran):{" "}
@@ -757,11 +801,14 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                     <th className="px-2 py-2 text-left">Fila</th>
                     <th className="px-2 py-2 text-left">Cédula</th>
                     <th className="px-2 py-2 text-left">Nombre</th>
+                    <th className="px-2 py-2 text-left">Sexo</th>
+                    <th className="px-2 py-2 text-left">Nacimiento</th>
                     <th className="px-2 py-2 text-left">Modalidad</th>
                     <th className="px-2 py-2 text-left">Edad</th>
                     <th className="px-2 py-2 text-left">Categoría (auto)</th>
                     <th className="px-2 py-2 text-left">Cuenta</th>
                     <th className="px-2 py-2 text-left">Dorsal</th>
+                    <th className="px-2 py-2 text-left">Rango</th>
                     <th className="px-2 py-2 text-left">Estado</th>
                   </tr>
                 </thead>
@@ -774,6 +821,36 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                       </td>
                       <td className="px-2 py-1.5">
                         {r.data.firstName} {r.data.lastName}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {r.data.gender ? (
+                          <span
+                            title={
+                              r.plan?.sexoCsv &&
+                              r.plan.sexoCsv.toUpperCase() !== r.data.gender
+                                ? `Archivo: «${r.plan.sexoCsv}» → ${r.data.gender}`
+                                : `Género ${r.data.gender} del archivo`
+                            }
+                          >
+                            {r.data.gender}
+                          </span>
+                        ) : r.plan?.sexoCsv ? (
+                          <span
+                            className="text-amber-700"
+                            title={`El género «${r.plan.sexoCsv}» del archivo no se reconoce (usa M/F, Masculino/Femenino…): la fila queda sin género`}
+                          >
+                            {r.plan.sexoCsv}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5 font-mono">
+                        {r.data.dateOfBirth ? (
+                          r.data.dateOfBirth
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
                       </td>
                       <td className="px-2 py-1.5">
                         {r.data.distanceLabel ? (
@@ -830,6 +907,35 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                             title="Sin lote inicial configurado: al confirmar, el motor del panel asigna el primer número libre del tramo de su categoría"
                           >
                             auto
+                          </span>
+                        ) : (
+                          <span className="text-gray-300">—</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {r.plan?.rangoMatch === true ? (
+                          <span
+                            className="text-green-700 font-medium"
+                            title={`El dorsal #${r.plan.dorsal} cae dentro del tramo Desde–Hasta de la categoría asignada${r.plan.categoriaAsignada ? ` (${r.plan.categoriaAsignada})` : ""}`}
+                          >
+                            ✓ en rango
+                          </span>
+                        ) : r.plan?.rangoMatch === false ? (
+                          <span
+                            className="text-red-700 font-medium"
+                            title={
+                              r.plan.rangoNota ||
+                              "El dorsal queda fuera del tramo de la categoría asignada"
+                            }
+                          >
+                            fuera
+                          </span>
+                        ) : r.status !== "error" ? (
+                          <span
+                            className="text-gray-400"
+                            title="Sin veredicto: la categoría asignada no tiene tramo Desde–Hasta configurado (o la fila va con dorsal «auto» del motor)"
+                          >
+                            —
                           </span>
                         ) : (
                           <span className="text-gray-300">—</span>
@@ -956,7 +1062,7 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                         </span>
                       </p>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        {new Date(b.createdAt).toLocaleString("es-VE")} ·{" "}
+                        {fechaVE(b.createdAt)} ·{" "}
                         {b.status === "APPLIED" ? (
                           <>
                             {b.currentRows} inscripciones activas del lote
@@ -965,8 +1071,7 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                         ) : (
                           <span className="text-orange-600">
                             REVERTIDO{" "}
-                            {b.revertedAt &&
-                              `(${new Date(b.revertedAt).toLocaleString("es-VE")})`}
+                            {b.revertedAt && `(${fechaVE(b.revertedAt)})`}
                           </span>
                         )}
                       </p>

@@ -211,6 +211,7 @@ export async function POST(request: NextRequest) {
         email: normalizeEmailImport(String(r.email ?? "")),
         phone: String(r.phone ?? "").trim(),
         gender: String(r.gender ?? "") === "F" ? "F" : String(r.gender ?? "") === "M" ? "M" : "",
+        genderRaw: String(r.genderRaw ?? "").trim(),
         dateOfBirth: String(r.dateOfBirth ?? "").trim(),
         distanceLabel: String(r.distanceLabel ?? "").trim(),
         distanceLabelRaw: String(r.distanceLabelRaw ?? r.distanceLabel ?? "").trim(),
@@ -481,7 +482,15 @@ export async function POST(request: NextRequest) {
             email: row.email,
             phone: row.phone,
             categoryId: cat.categoryId,
-            category: cat.categoryName || row.category,
+            // Snapshot de categoría: SOLO el texto del archivo cuando es una
+            // categoría real compatible (o una etiqueta libre sin conflicto);
+            // si el resolver DESCARTÓ el texto por género/edad incompatible
+            // (specialRechazadaMotivo), el snapshot queda vacío — jamás se
+            // guarda la categoría cruzada (ej. «JUVENIL (15-18) F» en un
+            // Masculino de 13).
+            category:
+              cat.categoryName ||
+              (cat.specialRechazadaMotivo ? "" : row.category),
             shirtSize: row.shirtSize,
             team: row.team,
             club: row.team,

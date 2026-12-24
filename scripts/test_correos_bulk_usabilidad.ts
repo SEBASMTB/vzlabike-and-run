@@ -7,9 +7,11 @@
  *    - ciclismo/MTB (cycling/mtb/ciclismo/mtb-ruta) → INSTRUCCIONES DE
  *      CRONOMETRAJE DE CICLISMO (chip RFID en la parte trasera del número de
  *      manubrio) + DEVOLUCIÓN OBLIGATORIA y PENALIZACIÓN de $50 USD.
- *    - running y valores desconocidos/vacíos → SIN sección ciclística
- *      (plantilla histórica intacta).
- *    - siteUrl dinámico → la imagen de la guía MTB apunta al MISMO dominio.
+ *    - running y valores desconocidos/vacíos → SIN sección ciclística (sin
+ *      manubrio ni $50) y CON la guía clásica del chip de running
+ *      (empeine/trenzas) + el paquete completo de documentos/caja cuando
+ *      llega waiverUrl/reglamentoUrl/bibBoxLabel (igual que el flujo web).
+ *    - siteUrl dinámico → las imágenes de las guías apuntan al MISMO dominio.
  *
  * 2. CLIENTE DE ENVÍO POR BLOQUES (sendNotificationBatchBlocks): reparte los
  *    ids en bloques de 5 hacia /api/admin/registrations/notificar-bulk,

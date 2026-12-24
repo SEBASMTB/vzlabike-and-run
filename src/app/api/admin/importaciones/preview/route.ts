@@ -10,6 +10,7 @@ import { isDiscapacidadCategory } from "@/lib/discapacidad";
 import {
   calcularEdad,
   resolverCategoria,
+  verificarRangoDorsal,
   type CategoryLite,
 } from "@/lib/import-categorias";
 
@@ -96,6 +97,10 @@ export async function POST(request: NextRequest) {
             gender: true,
             distanceId: true,
             isDiscapacidad: true,
+            // Tramo Desde–Hasta de la categoría (generador de dorsales):
+            // lo consume la AUDITORÍA PREVIA (rango_match por fila)
+            bibStart: true,
+            bibEnd: true,
           },
         }),
         db.user.findMany({ select: { email: true } }),
@@ -149,11 +154,16 @@ export async function POST(request: NextRequest) {
 
     // ── Plan por fila: edad + categoría automática + cuenta + DORSAL REAL ──
     const categoriesLite: CategoryLite[] = categories;
+    const catById = new Map(categories.map((c) => [c.id, c]));
     const seenEmails = new Set<string>();
     let accountsNew = 0;
     let accountsExisting = 0;
     let sinCorreo = 0;
     let conCategoriaAuto = 0;
+    // AUDITORÍA PREVIA A CARGA REAL: filas importables cuyo dorsal previsto
+    // cae FUERA del tramo Desde–Hasta de su categoría asignada (el organizador
+    // las ve ANTES de confirmar y ajusta el lote/dorsales del archivo)
+    let rangoFuera = 0;
 
     // Dorsal REAL que recibirá cada fila (mismo algoritmo que el apply): el
     // organizador lo ve ANTES de confirmar — sin sorpresas de numeración.
@@ -201,6 +211,15 @@ export async function POST(request: NextRequest) {
 
       const dorsalPlan = dorsalesPlan.get(r.row) || { bibNumber: null, fuente: "auto" as const };
 
+      // AUDITORÍA por fila (vista previa ≡ lo que se guardará): sexo/nacimiento/
+      // modalidad del ARCHIVO vs categoría y dorsal que recibirá la fila, y si
+      // el dorsal cae dentro del tramo Desde–Hasta de SU categoría.
+      const rango = verificarRangoDorsal(
+        cat.categoryId ? catById.get(cat.categoryId) ?? null : null,
+        dorsalPlan.bibNumber
+      );
+      if (r.status !== "error" && rango.match === false) rangoFuera++;
+
       return {
         ...r,
         plan: {
@@ -220,6 +239,14 @@ export async function POST(request: NextRequest) {
             r.data.bibNumber !== null && dorsalPlan.fuente === "lote"
               ? `El dorsal ${r.data.bibNumber} del archivo no está disponible — se asignará correlativo desde el lote`
               : null,
+          // ── AUDITORÍA PREVIA (verificación por fila antes de aplicar) ──
+          sexoCsv: r.data.genderRaw,
+          nacimiento: r.data.dateOfBirth,
+          modalidadCsv: r.data.distanceLabelRaw,
+          categoriaAsignada: cat.categoryName,
+          dorsalAsignado: dorsalPlan.bibNumber,
+          rangoMatch: rango.match,
+          rangoNota: rango.nota,
         },
       };
     });
@@ -260,6 +287,9 @@ export async function POST(request: NextRequest) {
       },
       categoriasPorEdad,
       siguienteDorsalLibre,
+      // AUDITORÍA PREVIA: importables con dorsal previsto FUERA del tramo de
+      // su categoría (0 = el lote completo casa con sus rangos)
+      rangoFuera,
       // Lote inicial de dorsales usado para el plan y el GUARDADO en el
       // evento (el panel lo muestra y el apply lo respeta/persiste)
       bibStartGuardado,

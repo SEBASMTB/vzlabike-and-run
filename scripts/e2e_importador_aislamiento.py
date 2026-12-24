@@ -35,6 +35,8 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 PORT = 4147
 BASE = f"http://localhost:{PORT}"
@@ -446,6 +448,81 @@ def main():
               sql("SELECT COUNT(*) c FROM Registration WHERE id=?", (manual_id,))[0]["c"] == 1)
         check("dorsal 555 de B liberado por SU revert (0 regs en B)",
               sql("SELECT COUNT(*) c FROM Registration WHERE eventId=?", (EB,))[0]["c"] == 0)
+
+        # ── [F] AUDITORÍA PREVIA A CARGA REAL — verificación por fila ──
+        print("\n[F] Auditoría previa — sexo_csv/nacimiento/modalidad/categoría/dorsal/rango_match")
+        # Tramo Desde–Hasta en la categoría «Abierta» de A (como en el generador
+        # del evento real): el correlativo del lote (500) y los dorsales del
+        # archivo dentro del tramo casan; uno fuera del tramo se marca.
+        sql("UPDATE Category SET bibStart=100, bibEnd=899 WHERE eventId=? AND name='Abierta'", (EA,), write=True)
+
+        rowsF = [
+            ["Cédula", "Nombre", "Apellido", "Correo", "Género", "Fecha de nacimiento", "Modalidad", "Dorsal"],
+            ["20455555", "Fabio", "EnRango", "familia@aisl-e2e.com", "Masculino", "05/05/1995", "10k", ""],
+            ["20466666", "Gloria", "FueraRango", "familia@aisl-e2e.com", "Femenino", "06/06/1996", "10k", "1200"],
+        ]
+        st, pF = preview(EA, csv_bytes(rowsF))
+        check("preview auditoría → 200", st == 200, str(st))
+        check("respuesta incluye rangoFuera", "rangoFuera" in pF, json.dumps(pF.get("rangoFuera")))
+        f0, f1 = pF["rows"][0]["plan"], pF["rows"][1]["plan"]
+        check("sexo_csv conserva el texto del archivo («Masculino»)", f0.get("sexoCsv") == "Masculino", str(f0.get("sexoCsv")))
+        check("nacimiento normalizada por fila (1995-05-05)", f0.get("nacimiento") == "1995-05-05", str(f0.get("nacimiento")))
+        check("modalidad_csv conserva «10k» del archivo", f0.get("modalidadCsv") == "10k", str(f0.get("modalidadCsv")))
+        check("categoria_asignada por fila («Abierta»)", f0.get("categoriaAsignada") == "Abierta", str(f0.get("categoriaAsignada")))
+        check("dorsal_asignado por fila (correlativo del lote 500)", f0.get("dorsalAsignado") == 500 and f0.get("dorsal") == 500, str(f0.get("dorsalAsignado")))
+        check("rango_match TRUE: dorsal 500 dentro del tramo 100–899", f0.get("rangoMatch") is True, str(f0.get("rangoMatch")))
+        check("rango_match FALSE: dorsal 1200 del archivo fuera del tramo",
+              f1.get("rangoMatch") is False and "1200" in (f1.get("rangoNota") or "") and "100–899" in (f1.get("rangoNota") or ""),
+              str(f1.get("rangoNota")))
+        check("rangoFuera = 1 (la fila de Fabio entra, la de Gloria queda fuera)", pF.get("rangoFuera") == 1, str(pF.get("rangoFuera")))
+
+        # ── [G] Categoría cruzada DESCARTADA (género real manda) + snapshot limpio ──
+        print("\n[G] Género ignorado / categoría cruzada — caso Villamizar (#276)")
+        cat_id_jf = "cat-juv-f-e2e"
+        sql(
+            "INSERT INTO Category (id, eventId, name, minAge, maxAge, gender, distanceId, price, modality, isDiscapacidad, sortOrder) "
+            "VALUES (?, ?, 'JUVENIL (15-18) F', 15, 18, 'F', NULL, 0, 'INDIVIDUAL', 0, 9)",
+            (cat_id_jf, EA), write=True,
+        )
+        rowsG = [
+            ["Cédula", "Nombre", "Apellido", "Correo", "Género", "Fecha de nacimiento", "Modalidad", "Categoría"],
+            ["20577777", "Ángel", "Cruzado", "familia@aisl-e2e.com", "Masculino", "12/12/2013", "10k", "JUVENIL (15-18) F"],
+        ]
+        st, pG = preview(EA, csv_bytes(rowsG))
+        check("preview cruzado → 200", st == 200, str(st))
+        planG = pG["rows"][0]["plan"]
+        check("el texto «JUVENIL (15-18) F» NO cruza a un Masculino de 13",
+              planG["categoryName"] != "JUVENIL (15-18) F" and planG["categoryId"] != cat_id_jf,
+              json.dumps(planG, ensure_ascii=False))
+        check("motivo del descarte visible en la vista previa",
+              "no corresponde al género real" in (planG.get("categoriaDetalle") or ""),
+              planG.get("categoriaDetalle", ""))
+        st, apG = apply_chunk(EA, [{"row": pG["rows"][0]["row"], **pG["rows"][0]["data"]}],
+                              filename="cruzado.csv", total=1)
+        check("apply fila cruzada → 200 (1 insertada)", st == 200 and apG.get("chunkInserted") == 1, str(st))
+        bG = apG.get("batchId")
+        regG = sql("SELECT category, categoryId, gender, dateOfBirth FROM Registration WHERE importBatchId=?", (bG,))[0]
+        check("BD: el snapshot NO guarda la categoría cruzada",
+              regG["category"] != "JUVENIL (15-18) F", str(regG["category"]))
+        check("BD: categoryId NO es la categoría F (cae en SU pestaña/género)",
+              regG["categoryId"] != cat_id_jf, str(regG["categoryId"]))
+        check("BD: género real M guardado", regG["gender"] == "M", str(regG["gender"]))
+        check("BD: nacimiento 2013-12-12 guardada", regG["dateOfBirth"] == "2013-12-12", str(regG["dateOfBirth"]))
+
+        # ── [H] Etiqueta REVERTIDO en hora de Venezuela (UTC-4, no UTC) ──
+        print("\n[H] Desfase horario REVERTIDO — America/Caracas explícito")
+        st, rvG = req("POST", "/api/admin/importaciones/revert", body={"batchId": bG}, cookie=ADM)
+        check("revert del lote cruzado → ok (1)", st == 200 and rvG.get("reverted") == 1, json.dumps(rvG))
+        row = sql("SELECT notes, revertedAt FROM ImportBatch WHERE id=?", (bG,))[0]
+        dt = datetime.fromisoformat(str(row["revertedAt"]).replace(" ", "T").replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ve = dt.astimezone(ZoneInfo("America/Caracas"))
+        check("la nota REVERTIDO declara «hora Venezuela»", "hora Venezuela" in (row["notes"] or ""), row["notes"])
+        check("la hora impresa coincide con America/Caracas (no con UTC)",
+              f"{ve.day}/{ve.month}/{ve.year}" in (row["notes"] or "")
+              and f"{ve.hour % 12 or 12}:{ve.minute:02d}" in (row["notes"] or ""),
+              f"notes={row['notes']} ve={ve}")
 
     finally:
         stop_server(proc)

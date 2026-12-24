@@ -32,6 +32,7 @@ export interface ParsedRow {
   email: string;
   phone: string;
   gender: string; // 'M' | 'F' | ''
+  genderRaw: string; // texto ORIGINAL de la columna Género (auditoría: sexo_csv)
   dateOfBirth: string; // 'YYYY-MM-DD' o ''
   distanceLabel: string;
   distanceLabelRaw: string; // texto ORIGINAL de la columna Modalidad (para mostrarlo en la vista previa cuando no coincide)
@@ -434,6 +435,7 @@ function rowFromMappedCells(cells: string[], map: (string | null)[]): ParsedRow 
   const cedula = normalizeCedulaImport(get("idNumber"));
   const bibRaw = parseBibImport(get("bibNumber"));
   const distanceRaw = get("distanceLabel");
+  const genderRaw = get("gender");
 
   return {
     row: 0,
@@ -443,7 +445,8 @@ function rowFromMappedCells(cells: string[], map: (string | null)[]): ParsedRow 
     documentType: cedula.documentType,
     email: normalizeEmailImport(get("email")),
     phone: get("phone"),
-    gender: normalizeGender(get("gender")),
+    gender: normalizeGender(genderRaw),
+    genderRaw,
     dateOfBirth: parseFechaNacimiento(get("dateOfBirth")),
     distanceLabel: distanceRaw,
     distanceLabelRaw: distanceRaw,

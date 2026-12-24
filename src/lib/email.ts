@@ -526,35 +526,15 @@ function chipGuiaCiclismoHTML(siteUrl: string): string {
               </table>`;
 }
 
-// Exportado SOLO para pruebas unitarias (test_email_siteurl): el HTML que
-// recibirá el atleta debe verificar sus enlaces con y sin siteUrl dinámico.
-export function generateApprovalHTML(data: ApprovalEmailData): string {
-  const formattedDate = data.eventDate
-    ? formatEventDate(data.eventDate, {
-        weekday: "long",
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-      })
-    : "";
-  const siteUrl = (data.siteUrl || SITE_URL).replace(/\/+$/, "");
-  // Slug encodeURIComponent: slugs con espacio (ej. «…de-san sebastian»)
-  // romperían el href del correo — el cliente que corta la URL en el espacio.
-  const eventUrl = `${siteUrl}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
-
-  // Disciplina del evento: cycling/MTB → guía oficial de CRONOMETRAJE en
-  // ciclismo (chip RFID en la parte trasera del número de manubrio + cláusula
-  // de devolución obligatoria y penalización de $50 USD por daño o
-  // modificación del PVC). Resto → guía clásica de running (empeine/trenzas).
-  const esCiclismo = esSportCiclismo(data.eventSportType);
-
-  // Bloque de la guía del chip (marcado HTML) según la disciplina del evento.
-  // MISMO marcado byte-idéntico (extraído a chipGuiaCiclismoHTML, compartido
-  // con el correo de confirmación masiva).
-  const chipGuiaCiclismo = chipGuiaCiclismoHTML(siteUrl);;
-
-  // Guía clásica de RUNNING (cláusula histórica del correo, se conserva VERBATIM)
-  const chipGuiaRunning = `
+/**
+ * Bloque de la guía del chip para RUNNING (marcado HTML): instrucciones de
+ * cronometraje (chip vertical en el empeine, amarrado con las trenzas).
+ * COMPARTIDO byte-idéntico por el correo de aprobación (flujo web/app) y el
+ * de confirmación masiva (importaciones) — un atleta importado recibe
+ * EXACTAMENTE la misma guía que uno aprobado desde el panel.
+ */
+function chipGuiaRunningHTML(siteUrl: string): string {
+  return `
               <!-- Guía visual del CHIP (cómo colocarlo correctamente) -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fef2f2; border-radius: 8px; border: 1px solid #fecaca; margin-bottom: 24px;">
                 <tr>
@@ -577,8 +557,73 @@ export function generateApprovalHTML(data: ApprovalEmailData): string {
                   </td>
                 </tr>
               </table>`;
+}
 
-  const chipGuia = esCiclismo ? chipGuiaCiclismo : chipGuiaRunning;
+/**
+ * Bloque «Documentos listos para descargar e imprimir» (marcado HTML):
+ * liberación de responsabilidad YA RELLENADA + reglamento del evento — el
+ * MISMO paquete del correo de aprobación, también en la confirmación masiva
+ * de importaciones.
+ */
+function documentosDescargaHTML(waiverUrl: string, reglamentoUrl: string): string {
+  return `
+              <!-- Paquete de aprobación: liberación rellenada + reglamento -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #eff6ff; border-radius: 8px; border: 1px solid #bfdbfe; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 18px 20px;">
+                    <p style="margin: 0 0 6px 0; color: #1e40af; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;">
+                      Documentos listos para descargar e imprimir
+                    </p>
+                    <p style="margin: 0 0 14px 0; color: #555555; font-size: 14px; line-height: 1.6;">
+                      Tu liberación de responsabilidad ya viene rellenada con tus datos, el evento y la fecha. Descárgala, imprímela y fírmala para presentarla el día del evento junto con el reglamento.
+                    </p>
+                    <table role="presentation" cellpadding="0" cellspacing="0" align="center">
+                      <tr>
+                        <td style="padding: 0 6px;">
+                          <a href="${waiverUrl}" style="display: inline-block; background-color: #0f3460; color: #ffffff; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 600; font-size: 14px;">
+                            Descargar Liberación de Responsabilidad (PDF)
+                          </a>
+                        </td>
+                        <td style="padding: 0 6px;">
+                          <a href="${reglamentoUrl}" style="display: inline-block; background-color: #ffffff; color: #0f3460; text-decoration: none; padding: 12px 22px; border-radius: 8px; font-weight: 600; font-size: 14px; border: 2px solid #93c5fd;">
+                            Descargar Reglamento (PDF)
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>`;
+}
+
+export function generateApprovalHTML(data: ApprovalEmailData): string {
+  // Exportado para pruebas unitarias (test_email_siteurl): el HTML que
+  // recibirá el atleta debe verificar sus enlaces con y sin siteUrl dinámico.
+  const formattedDate = data.eventDate
+    ? formatEventDate(data.eventDate, {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      })
+    : "";
+  const siteUrl = (data.siteUrl || SITE_URL).replace(/\/+$/, "");
+  // Slug encodeURIComponent: slugs con espacio (ej. «…de-san sebastian»)
+  // romperían el href del correo — el cliente que corta la URL en el espacio.
+  const eventUrl = `${siteUrl}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
+
+  // Disciplina del evento: cycling/MTB → guía oficial de CRONOMETRAJE en
+  // ciclismo (chip RFID en la parte trasera del número de manubrio + cláusula
+  // de devolución obligatoria y penalización de $50 USD por daño o
+  // modificación del PVC). Resto → guía clásica de running (empeine/trenzas).
+  const esCiclismo = esSportCiclismo(data.eventSportType);
+
+  // Bloque de la guía del chip (marcado HTML) según la disciplina del evento.
+  // MISMO marcado byte-idéntico (extraído a chipGuiaCiclismoHTML y
+  // chipGuiaRunningHTML, compartido con el correo de confirmación masiva).
+  const chipGuia = esCiclismo
+    ? chipGuiaCiclismoHTML(siteUrl)
+    : chipGuiaRunningHTML(siteUrl);
 
   return `
 <!DOCTYPE html>
@@ -2157,6 +2202,15 @@ export interface ImportNotificationEmailData {
   activationUrl?: string | null;
   /** Origen público real de la petición (siteOriginFromRequest). */
   siteUrl?: string | null;
+  /** Caja de retiro del kit («Caja 1: 1–99»…): la MISMA etiqueta del flujo
+   *  web (Registration.bibBoxLabel). null = sin dorsal/caja aún. */
+  bibBoxLabel?: string | null;
+  /** PDF de la liberación de responsabilidad YA RELLENADA (waiverPdfUrlFor)
+   *  y del reglamento (reglamentoPdfUrlFor): el MISMO paquete de documentos
+   *  del correo de aprobación web/app — la confirmación masiva no puede ser
+   *  un correo «menor» que la aprobación individual. */
+  waiverUrl?: string | null;
+  reglamentoUrl?: string | null;
   // Disciplina del evento (Event.sportType: "cycling", "running", …):
   // cycling/mtb/ciclismo/mtb-ruta → el correo de confirmación muestra las
   // INSTRUCCIONES DE CRONOMETRAJE DE CICLISMO/MTB (chip RFID en la parte
@@ -2180,9 +2234,14 @@ export function generateImportNotificationHTML(data: ImportNotificationEmailData
   const siteUrl = (data.siteUrl || SITE_URL).replace(/\/+$/, "");
   // PLANTILLA POR DISCIPLINA: eventos de ciclismo/MTB reciben la guía oficial
   // de cronometraje en ciclismo (chip RFID en el manubrio) + devolución
-  // obligatoria y penalización $50 USD. Running y demás mantienen la
-  // plantilla histórica SIN sección ciclística (cero cambios visuales).
+  // obligatoria y penalización $50 USD; RUNNING recibe la MISMA guía de chip
+  // (empeine/trenzas) del flujo web/app. Ambas + nota de retiro de kit +
+  // liberación y reglamento: la confirmación masiva ahora es COMPLETA, igual
+  // que la aprobación individual.
   const esCiclismo = esSportCiclismo(data.eventSportType);
+  const chipGuia = esCiclismo
+    ? chipGuiaCiclismoHTML(siteUrl)
+    : chipGuiaRunningHTML(siteUrl);
   const eventUrl = `${siteUrl}${data.eventSlug ? `/eventos/${encodeURIComponent(data.eventSlug)}` : "/eventos"}`;
   const bibText =
     data.bibNumber != null ? `#${data.bibNumber}` : "Se asignará pronto";
@@ -2283,8 +2342,32 @@ export function generateImportNotificationHTML(data: ImportNotificationEmailData
               </table>
 
               ${
-                esCiclismo
-                  ? chipGuiaCiclismoHTML(siteUrl)
+                data.bibBoxLabel
+                  ? `<!-- Caja de retiro del kit (igual que el flujo web/app) -->
+              <p style="margin: -12px 0 24px 0; text-align: center; color: #b45309; font-size: 15px; font-weight: 600;">
+                Caja de retiro del kit: ${data.bibBoxLabel}
+              </p>`
+                  : ""
+              }
+
+              <!-- Importante: retiro del kit el día del evento (igual que el
+                   correo de aprobación del flujo web/app) -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fffbeb; border-radius: 8px; border: 1px solid #fbbf24; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 16px 20px;">
+                    <p style="margin: 0; color: #92400e; font-size: 14px; line-height: 1.5;">
+                      <strong>El dia del evento:</strong> presenta este correo o tu cedula en la caja de retiro${data.bibBoxLabel ? ` (${data.bibBoxLabel})` : ""} para recibir tu kit: franela, numero de corredor y chip de cronometraje.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Guía del chip según la disciplina (ciclismo/MTB o running) -->
+              ${chipGuia}
+
+              ${
+                data.waiverUrl && data.reglamentoUrl
+                  ? documentosDescargaHTML(data.waiverUrl, data.reglamentoUrl)
                   : ""
               }
 

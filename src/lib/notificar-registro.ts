@@ -14,12 +14,14 @@
  * - Cuenta importada SIN CONTRASEÑA (passwordHash="") → el correo incluye el
  *   ENLACE OPCIONAL de activación (token de recuperación estándar, 1 h, un
  *   solo uso, en BD solo el hash).
- * - PLANTILLA POR DISCIPLINA: el correo respeta Event.sportType — ciclismo/
- *   MTB (cycling/mtb/ciclismo/mtb-ruta) recibe las INSTRUCCIONES DE
- *   CRONOMETRAJE DE CICLISMO (chip RFID en la parte trasera del número de
- *   manubrio) + DEVOLUCIÓN OBLIGATORIA y PENALIZACIÓN de $50 USD por daño o
- *   modificación del PVC; running y demás mantienen SU plantilla histórica
- *   sin sección ciclística.
+ * - PLANTILLA POR DISCIPLINA + PAQUETE COMPLETO: el correo respeta
+ *   Event.sportType — ciclismo/MTB (cycling/mtb/ciclismo/mtb-ruta) recibe las
+ *   INSTRUCCIONES DE CRONOMETRAJE DE CICLISMO (chip RFID en la parte trasera
+ *   del número de manubrio) + DEVOLUCIÓN OBLIGATORIA y PENALIZACIÓN de $50
+ *   USD; running recibe la MISMA guía de chip (empeine/trenzas) del flujo
+ *   web. AMBAS disciplinas llevan ahora la nota de retiro de kit con su caja,
+ *   la liberación de responsabilidad YA RELLENADA (PDF) y el reglamento
+ *   (PDF) — igual que la aprobación individual del flujo web/app.
  */
 import { db } from "@/lib/db";
 import { distanciaUnicaDeEvento, sendImportNotificationEmail } from "@/lib/email";
@@ -29,6 +31,11 @@ import {
   hashResetToken,
   resetTokenExpiry,
 } from "@/lib/password-reset";
+// PDF de la LIBERACIÓN YA RELLENADA y del REGLAMENTO del evento: la
+// confirmación masiva lleva el MISMO paquete de documentos que la aprobación
+// individual del flujo web/app.
+import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
+import { reglamentoPdfUrlFor } from "@/lib/reglamento";
 import type { NextRequest } from "next/server";
 
 export interface NotificarResultado {
@@ -189,6 +196,18 @@ export async function enviarNotificacionRegistro(
     bibNumber: regFull.bibNumber,
     shirtSize: regFull.shirtSize || null,
     eventSlug: event?.slug || null,
+    // Caja de retiro del kit: la MISMA etiqueta persistida por el motor de
+    // dorsales (bib-assignment) — igual que en el correo de aprobación web.
+    bibBoxLabel: regFull.bibBoxLabel || null,
+    // Paquete de documentos COMPLETO (igual que el flujo web/app):
+    // liberación de responsabilidad YA RELLENADA con los datos de ESTA
+    // inscripción + reglamento del evento, ambos PDF de descarga directa.
+    waiverUrl: event?.slug
+      ? waiverPdfUrlFor(siteUrl || APP_BASE_URL, event.slug, regFull.id)
+      : null,
+    reglamentoUrl: event?.slug
+      ? reglamentoPdfUrlFor(siteUrl || APP_BASE_URL, event.slug)
+      : null,
     // Plantilla según la DISCIPLINA del evento (running vs ciclismo/MTB)
     eventSportType: event?.sportType || null,
     activationUrl,

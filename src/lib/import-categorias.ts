@@ -92,6 +92,11 @@ export interface CategoriaResuelta {
   mode: "especial" | "edad" | "";
   /** Explicación breve para la vista previa del panel */
   detalle: string;
+  /** Motivo cuando el texto de Categoría del archivo CASÓ con una categoría
+   *  real pero fue DESCARTADA por género/edad incompatible con la fila real
+   *  (null = no hubo descarte). El snapshot de la inscripción NO debe
+   *  guardar ese texto cruzado — la categoría por edad y género manda. */
+  specialRechazadaMotivo?: string | null;
 }
 
 interface ResolveArgs {
@@ -112,6 +117,22 @@ function genderMatch(catGender: string, athleteGender: string): boolean {
   return cg === ag;
 }
 
+/**
+ * ¿La categoría es una BANDA DE EDAD REAL (ej. «JUVENIL (15-18)», «LIBRE
+ * (19-29)», «MÁSTER 40-49»)? Las filas especiales de las pestañas («ÉLITE»,
+ * «15 - 99 SILLA», «15 - 99 CAMINATA») se configuran con rangos AMPLIOS
+ * (0-99 / 12-99 / 15-99) que no definen edad: esas quedan exentas del
+ * control de edad del texto del archivo. Umbral: ancho ≤ 60 años y tope
+ * razonable (< 999).
+ */
+function esBandaEdadReal(cat: CategoryLite): boolean {
+  const min = Number.isFinite(cat.minAge) ? cat.minAge : 0;
+  const max =
+    cat.maxAge == null || cat.maxAge >= 999 ? 999 : cat.maxAge;
+  if (max >= 999) return false;
+  return max - min <= 60;
+}
+
 /** Empareja la pestaña: categorías de SU distancia primero, luego generales. */
 function distanceScore(cat: CategoryLite, distanceId: string | null): number {
   if (cat.distanceId && distanceId && cat.distanceId === distanceId) return 2;
@@ -130,18 +151,44 @@ export function resolverCategoria(args: ResolveArgs): CategoriaResuelta {
   const special = normTexto(args.specialText ?? "");
 
   // 1. Categoría especial del archivo (Élite, Silla de Ruedas, Caminata…)
+  //    GÉNERO Y EDAD REALES MANDAN SIEMPRE: el texto de la columna Categoría
+  //    JAMÁS cruza al atleta con una categoría del género contrario ni de un
+  //    rango de edad incompatible con su fecha de nacimiento (caso real San
+  //    Sebastián: «JUVENIL (15-18) F» del archivo para un Masculino de 13
+  //    años → se guardó JUVENIL F y tomó dorsal del lote de 10K). Si el texto
+  //    casó con una categoría real pero es INCOMPATIBLE, se DESCARTA y manda
+  //    el cálculo por edad y género — el motivo queda escrito en el detalle
+  //    para la vista previa/auditoría.
+  let rechazoEspecial: string | null = null;
   if (special) {
     const byName = categories
       .filter((c) => normTexto(c.name) === special)
       .sort((a, b) => distanceScore(b, distanceId) - distanceScore(a, distanceId));
     const cat = byName[0];
     if (cat) {
-      return {
-        categoryId: cat.id,
-        categoryName: cat.name,
-        mode: "especial",
-        detalle: `Categoría especial del archivo: ${cat.name}`,
-      };
+      const cg = String(cat.gender ?? "").trim().toUpperCase();
+      const ag = String(gender ?? "").trim().toUpperCase();
+      const generoIncompatible =
+        !!cg && cg !== "MIXTO" && cg !== "X" && !!ag && cg !== ag;
+      // Control de edad SOLO contra bandas de edad reales («JUVENIL (15-18)»,
+      // «LIBRE (19-29)»): las filas especiales de pestaña («ÉLITE», «15 - 99
+      // SILLA», «15 - 99 CAMINATA») tienen rangos amplios que NO definen edad
+      // y quedan exentas — el importador de Silla/Caminata sigue igual.
+      const edadIncompatible =
+        esBandaEdadReal(cat) &&
+        age !== null &&
+        (age < cat.minAge || age > cat.maxAge);
+      if (!generoIncompatible && !edadIncompatible) {
+        return {
+          categoryId: cat.id,
+          categoryName: cat.name,
+          mode: "especial",
+          detalle: `Categoría especial del archivo: ${cat.name}`,
+        };
+      }
+      rechazoEspecial = generoIncompatible
+        ? `La categoría del archivo "${cat.name}" (género ${cat.gender || "s/g"}) no corresponde al género real de la fila (${ag || "sin género"})`
+        : `La categoría del archivo "${cat.name}" (${cat.minAge}–${cat.maxAge}) no corresponde a la edad real de la fila (${age} años)`;
     }
   }
 
@@ -149,9 +196,12 @@ export function resolverCategoria(args: ResolveArgs): CategoriaResuelta {
   if (age === null) {
     return {
       categoryId: null,
-      categoryName: args.specialText ?? "",
+      categoryName: rechazoEspecial ? "" : args.specialText ?? "",
       mode: "",
-      detalle: "Sin fecha de nacimiento válida: sin categoría automática",
+      specialRechazadaMotivo: rechazoEspecial,
+      detalle: rechazoEspecial
+        ? `${rechazoEspecial} — sin fecha de nacimiento válida: sin categoría automática`
+        : "Sin fecha de nacimiento válida: sin categoría automática",
     };
   }
 
@@ -166,9 +216,12 @@ export function resolverCategoria(args: ResolveArgs): CategoriaResuelta {
   if (candidatos.length === 0) {
     return {
       categoryId: null,
-      categoryName: args.specialText ?? "",
+      categoryName: rechazoEspecial ? "" : args.specialText ?? "",
       mode: "",
-      detalle: `Edad ${age} sin categoría por rango en el evento`,
+      specialRechazadaMotivo: rechazoEspecial,
+      detalle: rechazoEspecial
+        ? `${rechazoEspecial} · Edad ${age} sin categoría por rango en el evento`
+        : `Edad ${age} sin categoría por rango en el evento`,
     };
   }
   // Pestaña propia primero; a igualdad, el rango de edad MÁS AJUSTADO
@@ -190,6 +243,52 @@ export function resolverCategoria(args: ResolveArgs): CategoriaResuelta {
     categoryId: mejor.id,
     categoryName: mejor.name,
     mode: "edad",
-    detalle: `Edad ${age} → ${mejor.name}${porGenero}`,
+    specialRechazadaMotivo: rechazoEspecial,
+    detalle: rechazoEspecial
+      ? `${rechazoEspecial} · por edad y género: Edad ${age} → ${mejor.name}${porGenero}`
+      : `Edad ${age} → ${mejor.name}${porGenero}`,
+  };
+}
+
+// ── AUDITORÍA PREVIA — ¿el dorsal previsto cae en el TRAMO de su categoría? ──
+
+export interface RangoVerdict {
+  /** true = dentro del tramo · false = fuera · null = sin veredicto
+   *  (sin categoría, sin dorsal previsto o categoría sin tramo Desde–Hasta) */
+  match: boolean | null;
+  /** Motivo legible cuando match === false (mostrar en la vista previa) */
+  nota: string | null;
+}
+
+/**
+ * Verificación por fila de la AUDITORÍA PREVIA A CARGA REAL: el dorsal
+ * previsto (columna Dorsal del archivo o correlativo del lote inicial) debe
+ * caer dentro del tramo Desde–Hasta de la categoría asignada — igual que el
+ * motor del panel lo respetaría al aprobar. Solo hay veredicto cuando la
+ * categoría tiene tramo propio configurado (bibStart/bibEnd) y la fila tiene
+ * dorsal previsto: sin tramo no hay regla que violar (lote correlativo
+ * deliberado) y sin dorsal no hay nada que verificar.
+ */
+export function verificarRangoDorsal(
+  cat: { bibStart?: number | null; bibEnd?: number | null } | null,
+  dorsal: number | null
+): RangoVerdict {
+  if (!cat || dorsal == null) return { match: null, nota: null };
+  const start = cat.bibStart;
+  const end = cat.bibEnd;
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    (start as number) < 1 ||
+    (end as number) < (start as number)
+  ) {
+    return { match: null, nota: null }; // sin tramo propio → sin veredicto
+  }
+  if (dorsal >= (start as number) && dorsal <= (end as number)) {
+    return { match: true, nota: null };
+  }
+  return {
+    match: false,
+    nota: `El dorsal #${dorsal} queda FUERA del tramo de la categoría asignada (${start}–${end})`,
   };
 }
