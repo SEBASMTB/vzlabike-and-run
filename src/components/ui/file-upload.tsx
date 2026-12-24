@@ -8,7 +8,32 @@ import { cn } from "@/lib/utils";
  * Compress an image in the browser (max 1600px on the longest side, JPEG).
  * Keeps the base64 payload small so uploads travel safely inside JSON
  * (serverless request bodies are capped ~4.5MB).
+ *
+ * DOS PASADAS: primero se reduce a máx. 1600px con calidad 0.82; si el
+ * resultado sigue pesado (> ~1.4MB de base64 — fotos de 12MP+ con señal
+ * móvil lenta), una segunda pasada a la mitad de tamaño y calidad menor.
+ * Con señal móvil débil la subida deja de bloquearse y el servidor recibe
+ * un payload ~10× menor que el original.
  */
+const COMPRIMIDO_TOPE_B64 = 1_400_000; // ~1.4MB de data URL tras la 1ª pasada
+
+function canvasComprimir(
+  img: HTMLImageElement,
+  maxDim: number,
+  quality: number
+): string {
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("canvas");
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas.toDataURL("image/jpeg", quality);
+}
+
 function compressImage(
   file: File,
   maxDim = 1600,
@@ -21,16 +46,21 @@ function compressImage(
       const img = new window.Image();
       img.onerror = () => reject(new Error("decode"));
       img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return reject(new Error("canvas"));
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", quality));
+        try {
+          let b64 = canvasComprimir(img, maxDim, quality);
+          // 2ª pasada solo si sigue pesado (nunca sube de calidad)
+          if (b64.length > COMPRIMIDO_TOPE_B64) {
+            try {
+              const b64b = canvasComprimir(img, Math.round(maxDim / 2), 0.7);
+              if (b64b.length < b64.length) b64 = b64b;
+            } catch {
+              // conservar el resultado de la 1ª pasada
+            }
+          }
+          resolve(b64);
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error("canvas"));
+        }
       };
       img.src = reader.result as string;
     };

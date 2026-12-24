@@ -8,6 +8,7 @@ import { distanciaCorreoDeInscripcion } from "@/lib/notificar-registro";
 import { APP_BASE_URL, waiverPdfUrlFor } from "@/lib/waiver";
 import { reglamentoPdfUrlFor } from "@/lib/reglamento";
 import { siteOriginFromRequest } from "@/lib/site-url";
+import { registrarAccion, nombreRegistro } from "@/lib/audit";
 
 /** Envía el correo de aprobación; jamás bloquea ni lanza. siteUrl = origen
  *  público real de la petición (para que los PDF y «Ver detalles del evento»
@@ -194,6 +195,19 @@ export async function PUT(
       },
     });
 
+    await registrarAccion({
+      action: "edicion_inscripcion",
+      entity: "Registration",
+      entityId: id,
+      eventId: registration.eventId,
+      detail: {
+        corredor: nombreRegistro(registration),
+        campos: Object.keys(body || {}).filter((k) => k !== "paymentProof").slice(0, 12),
+        categoria: registration.category || null,
+        dorsal: registration.bibNumber,
+      },
+    });
+
     return NextResponse.json(registration);
   } catch {
     return NextResponse.json(
@@ -223,6 +237,19 @@ export async function DELETE(
     }
 
     await db.registration.delete({ where: { id } });
+
+    await registrarAccion({
+      action: "eliminacion_inscripcion",
+      entity: "Registration",
+      entityId: id,
+      eventId: existing.eventId,
+      detail: {
+        corredor: nombreRegistro(existing),
+        cedula: existing.idNumber || "",
+        dorsalLiberado: existing.bibNumber,
+        estadoAntes: existing.status,
+      },
+    });
 
     return NextResponse.json({ ok: true, deletedId: id });
   } catch {
@@ -379,6 +406,40 @@ export async function PATCH(
       where: { id },
       data,
     });
+
+    // ── AUDITORÍA: dorsal manual fijado a mano y cambios de estado ──
+    if (body.bibNumber !== undefined) {
+      await registrarAccion({
+        action: "dorsal_manual",
+        entity: "Registration",
+        entityId: id,
+        eventId: existing.eventId,
+        detail: {
+          corredor: nombreRegistro(existing),
+          dorsalAntes: existing.bibNumber,
+          dorsalNuevo: registration.bibNumber,
+          caja: registration.bibBoxLabel || "",
+        },
+      });
+    }
+    if (
+      newStatus &&
+      String(existing.status || "").toUpperCase() !== newStatus
+    ) {
+      await registrarAccion({
+        action: "estado_inscripcion",
+        entity: "Registration",
+        entityId: id,
+        eventId: existing.eventId,
+        detail: {
+          corredor: nombreRegistro(registration),
+          estadoAntes: existing.status,
+          estadoNuevo: registration.status,
+          motivoRechazo: registration.rejectReason || undefined,
+          dorsal: registration.bibNumber,
+        },
+      });
+    }
 
     // ── Aprobación: asignación atómica del dorsal (lote de la categoría) ──
     if (newStatus === "APPROVED" && registration.bibNumber == null) {

@@ -353,6 +353,19 @@ export default function AdminInscripcionesPage() {
   const [tallaCounts, setTallaCounts] = useState<
     Array<{ talla: string; count: number }>
   >([]);
+  // ── INDICADOR DE CORREOS (Enviados / Fallidos / Pendientes / Sin correo):
+  // conteos server-side del evento seleccionado, refrescados con la lista —
+  // cada chip filtra y el botón «Reintentar fallidos» reenvía SOLO los ERROR.
+  const [notifCounts, setNotifCounts] = useState<{
+    enviados: number;
+    fallidos: number;
+    pendientes: number;
+    sinCorreo: number;
+  } | null>(null);
+  // Respaldo descargable (JSON completo / CSV por dataset) del evento
+  // seleccionado o GLOBAL — pide confirmación con un diálogo de opciones.
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [exportingBackup, setExportingBackup] = useState(false);
   // FILTRO Y ORDEN POR MODALIDAD (pestañas de distancia del evento):
   // sincronizados con las pestañas que el organizador crea/edita en el
   // panel. Se muestran cuando el evento seleccionado tiene ≥ 2 modalidades.
@@ -553,6 +566,10 @@ export default function AdminInscripcionesPage() {
           eventFilter !== "all" && Array.isArray(data.tallaCounts)
             ? data.tallaCounts
             : []
+        );
+        // Indicador de correos del evento (Enviados/Fallidos/Pendientes)
+        setNotifCounts(
+          eventFilter !== "all" ? data.notificationCounts ?? null : null
         );
         // El mapa de dorsales se refresca en el MISMO ciclo que la lista
         if (eventFilter !== "all") loadBibSummary(eventFilter);
@@ -931,8 +948,9 @@ export default function AdminInscripcionesPage() {
     }
   };
 
-  /** Envía el correo de confirmación a TODAS las inscripciones seleccionadas
-   *  con UN SOLO CLIC: sin confirmación intermedia — la selección ya fue
+  /** Envía el correo de confirmación a UNA LISTA de inscripciones dada (el
+   *  núcleo compartido por «Enviar notificaciones» de la selección y
+   *  «Reintentar fallidos»): sin confirmación intermedia — la selección ya fue
    *  deliberada, el anti doble envío impide repetir correos y el progreso
    *  permite cancelar a mitad. El cliente reparte los ids en bloques pequeños
    *  y /notificar-bulk los procesa EN COLA server-side con pausa de 0,9 s
@@ -941,8 +959,7 @@ export default function AdminInscripcionesPage() {
    *  refresca al terminar — nadie recibe el correo dos veces aunque se
    *  reintente. Los fallos NO bloquean al resto: quedan listados en el
    *  resumen final persistente. */
-  const sendNotificationsToSelected = async () => {
-    const ids = Array.from(selectedIds);
+  const sendNotificationIds = async (ids: string[]) => {
     if (ids.length === 0) return;
     setMailSending(true);
     mailCancelRef.current = false;
@@ -996,6 +1013,68 @@ export default function AdminInscripcionesPage() {
     } finally {
       setMailSending(false);
       setMailProgress(null);
+    }
+  };
+
+  /** Envía el correo de confirmación a TODAS las inscripciones seleccionadas
+   *  con UN SOLO CLIC (el núcleo está en sendNotificationIds). */
+  const sendNotificationsToSelected = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    await sendNotificationIds(ids);
+  };
+
+  /** REINTENTAR SOLO LOS FALLIDOS: consulta TODAS las inscripciones con
+   *  notificationStatus = ERROR del evento filtrado (paginando hasta 500)
+   *  y las envía por la misma cola anti-límite de Resend. El anti doble
+   *  envío protege a los ENVIADO (409 alreadySent) — los ERROR son las
+   *  únicas filas que se reenvían. */
+  const retryFailedEmails = async () => {
+    if (eventFilter === "all") {
+      toast({
+        title: "Filtra por un evento",
+        description: "Selecciona el evento cuyos correos fallidos quieres reintentar.",
+      });
+      return;
+    }
+    setMailSending(true);
+    try {
+      const ids: string[] = [];
+      for (let p = 1; p <= 10 && ids.length < 500; p++) {
+        const params = new URLSearchParams();
+        params.set("eventId", eventFilter);
+        params.set("notificationStatus", "error");
+        params.set("limit", "100");
+        params.set("page", String(p));
+        params.set("status", "todos");
+        const res = await fetch(`/api/admin/registrations?${params.toString()}`);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        const regs = (data.registrations || []) as Array<{ id: string }>;
+        ids.push(...regs.map((r) => r.id));
+        if (regs.length < 100) break;
+      }
+      if (ids.length === 0) {
+        toast({
+          title: "Sin correos fallidos",
+          description: "No hay envíos con ERROR en este evento — todo fue enviado (o sigue pendiente).",
+        });
+        return;
+      }
+      toast({
+        title: `Reintentando ${ids.length} correo(s) fallido(s)`,
+        description: "Los envíos en ERROR se reenvían por la misma cola; los ENVIADO nunca se repiten.",
+      });
+      await sendNotificationIds(ids);
+    } catch {
+      toast({
+        title: "Error",
+        description: "No se pudo consultar los correos fallidos",
+        variant: "destructive",
+      });
+      fetchRegistrations();
+    } finally {
+      setMailSending(false);
     }
   };
 
@@ -1182,6 +1261,114 @@ export default function AdminInscripcionesPage() {
       });
     } finally {
       setExporting(false);
+    }
+  };
+
+  // Exportación LIMPIA para RACE RESULT 14 (cronometraje): CSV UTF-8 con
+  // BOM separado por punto y coma — solo aprobados, con modalidad (Contest),
+  // categoría, chip y caja. Mismo criterio que ChuckScore/IPICO.
+  const handleRaceResultExport = async () => {
+    if (!eventFilter || eventFilter === "all") {
+      toast({
+        title: "Selecciona un evento",
+        description: "Debes seleccionar un evento para exportar",
+        variant: "destructive",
+      });
+      return;
+    }
+    setExporting(true);
+    try {
+      const res = await fetch(
+        `/api/admin/export/raceresult?eventId=${eventFilter}`
+      );
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Error al exportar");
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `RaceResult14_export.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      toast({
+        title: "Exportación exitosa",
+        description: "CSV RACE RESULT 14 descargado (solo aprobados)",
+      });
+    } catch (error) {
+      toast({
+        title: "Error de exportación",
+        description:
+          error instanceof Error ? error.message : "Error desconocido",
+        variant: "destructive",
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // RESPALDO DESCARGABLE (JSON completo o CSV por dataset) del evento
+  // seleccionado o GLOBAL: inscripciones, pagos, usuarios y dorsales.
+  const handleBackupExport = async (
+    format: "json" | "csv",
+    dataset?: "inscripciones" | "pagos" | "usuarios" | "dorsales",
+    scope?: "event" | "global"
+  ) => {
+    const s = scope || (eventFilter !== "all" ? "event" : "global");
+    if (s === "event" && eventFilter === "all") {
+      toast({
+        title: "Selecciona un evento",
+        description: "Para el respaldo por evento elige primero un evento en el filtro",
+        variant: "destructive",
+      });
+      return;
+    }
+    setExportingBackup(true);
+    try {
+      const params = new URLSearchParams();
+      params.set("scope", s);
+      if (s === "event") params.set("eventId", eventFilter);
+      params.set("format", format);
+      if (dataset) params.set("dataset", dataset);
+      const res = await fetch(`/api/admin/export/backup?${params.toString()}`);
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Error al generar el respaldo");
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const nombre = res.headers
+        .get("Content-Disposition")
+        ?.match(/filename="?([^";]+)"?/)?.[1];
+      a.download = nombre || `respaldo-${s === "event" ? "evento" : "global"}.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      setBackupOpen(false);
+      toast({
+        title: "Respaldo descargado",
+        description:
+          format === "json"
+            ? s === "event"
+              ? "Respaldo COMPLETO del evento (inscripciones + pagos + dorsales + categorías)"
+              : "Respaldo COMPLETO GLOBAL (todos los eventos, usuarios y pagos)"
+            : "Archivo CSV del dataset descargado",
+      });
+    } catch (error) {
+      toast({
+        title: "Error de respaldo",
+        description:
+          error instanceof Error ? error.message : "Error desconocido",
+        variant: "destructive",
+      });
+    } finally {
+      setExportingBackup(false);
     }
   };
 
@@ -1577,6 +1764,31 @@ export default function AdminInscripcionesPage() {
               ChuckScore (.xlsx)
             </Button>
           )}
+          {eventFilter !== "all" && (
+            <Button
+              variant="outline"
+              className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+              onClick={handleRaceResultExport}
+              disabled={exporting}
+              title="CSV limpio por evento listo para importar en RACE RESULT 14 (Participants → Import)"
+            >
+              {exporting ? (
+                <VbrLoader className="size-4" />
+              ) : (
+                <Download className="size-4" />
+              )}
+              RACE RESULT 14 (.csv)
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            className="border-slate-300 text-slate-700 hover:bg-slate-50 shrink-0"
+            onClick={() => setBackupOpen(true)}
+            title="Respaldo descargable por evento o GLOBAL (inscripciones, pagos, usuarios y dorsales)"
+          >
+            <Download className="size-4" />
+            Respaldo
+          </Button>
           <Button
             variant="outline"
             className="border-red-200 text-red-600 hover:bg-red-50 shrink-0"
@@ -1699,6 +1911,81 @@ export default function AdminInscripcionesPage() {
               <SelectItem value="sin-correo">Sin correo</SelectItem>
             </SelectContent>
           </Select>
+
+          {/* ── INDICADOR DE CORREOS (Enviados / Fallidos / Pendientes):
+              conteos server-side del evento seleccionado; cada chip aplica
+              su filtro y «Reintentar fallidos» reenvía SOLO los ERROR por
+              la cola anti-límite de Resend (los ENVIADO jamás se repiten). */}
+          {eventFilter !== "all" && notifCounts && (
+            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+              <Badge
+                variant="outline"
+                className="cursor-pointer bg-emerald-50 text-emerald-700 border-emerald-200 text-xs whitespace-nowrap"
+                onClick={() => {
+                  setPage(1);
+                  setNotificationFilter(
+                    notificationFilter === "enviado" ? "all" : "enviado"
+                  );
+                }}
+                title="Correos enviados con éxito — clic para verlos"
+              >
+                <MailCheck className="size-3 mr-1" />
+                Enviados: {notifCounts.enviados}
+              </Badge>
+              <Badge
+                variant="outline"
+                className={cn(
+                  "cursor-pointer text-xs whitespace-nowrap",
+                  notifCounts.fallidos > 0
+                    ? "bg-red-50 text-red-700 border-red-300 animate-pulse"
+                    : "bg-gray-50 text-gray-500 border-gray-200"
+                )}
+                onClick={() => {
+                  setPage(1);
+                  setNotificationFilter(
+                    notificationFilter === "error" ? "all" : "error"
+                  );
+                }}
+                title="Envíos con ERROR — clic para verlos; usa «Reintentar fallidos» para reenviarlos"
+              >
+                <MailX className="size-3 mr-1" />
+                Fallidos: {notifCounts.fallidos}
+              </Badge>
+              <Badge
+                variant="outline"
+                className="cursor-pointer bg-blue-50 text-blue-700 border-blue-200 text-xs whitespace-nowrap"
+                onClick={() => {
+                  setPage(1);
+                  setNotificationFilter(
+                    notificationFilter === "pendiente-envio" ? "all" : "pendiente-envio"
+                  );
+                }}
+                title="Pendientes de recibir el correo — clic para verlos"
+              >
+                <Mail className="size-3 mr-1" />
+                Pendientes: {notifCounts.pendientes}
+              </Badge>
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-red-200 text-red-600 hover:bg-red-50 text-xs h-7"
+                onClick={retryFailedEmails}
+                disabled={mailSending || notifCounts.fallidos === 0}
+                title={
+                  notifCounts.fallidos === 0
+                    ? "No hay envíos fallidos que reintentar"
+                    : "Reenvía SOLO los correos en ERROR (los enviados no se repiten)"
+                }
+              >
+                {mailSending ? (
+                  <VbrLoader className="size-3 mr-1" />
+                ) : (
+                  <Send className="size-3 mr-1" />
+                )}
+                Reintentar fallidos
+              </Button>
+            </div>
+          )}
 
           {/* Category Filter */}
           {categories.length > 0 && (
@@ -3857,6 +4144,120 @@ export default function AdminInscripcionesPage() {
               })()}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ── RESPALDO DESCARGABLE (blindaje antes de abrir inscripciones
+          masivas): JSON completo con TODO el contenido del evento o GLOBAL
+          (inscripciones, pagos, usuarios y dorsales + categorías/pestañas),
+          o CSV plano por dataset. Los usuarios van SIN hashes de contraseña
+          por seguridad; los comprobantes viven en Vercel Blob y el respaldo
+          referencia sus URLs. */}
+      <Dialog open={backupOpen} onOpenChange={setBackupOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Respaldo descargable</DialogTitle>
+            <DialogDescription>
+              Exporta los datos para respaldo externo. El JSON es el respaldo
+              completo (todos los datasets juntos); los CSV son planos, uno por
+              dataset.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <p className="text-sm font-medium mb-2 flex items-center gap-1.5">
+                <Download className="size-4" />
+                Evento actual
+                {eventFilter !== "all" && events.find((e) => e.id === eventFilter) ? (
+                  <span className="text-muted-foreground font-normal">
+                    — {events.find((e) => e.id === eventFilter)?.title}
+                  </span>
+                ) : null}
+              </p>
+              {eventFilter !== "all" ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant="outline"
+                    className="border-slate-300"
+                    onClick={() => handleBackupExport("json", undefined, "event")}
+                    disabled={exportingBackup}
+                  >
+                    {exportingBackup ? <VbrLoader className="size-4" /> : <Download className="size-4" />}
+                    JSON completo
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => handleBackupExport("csv", "inscripciones", "event")}
+                    disabled={exportingBackup}
+                  >
+                    CSV Inscripciones
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => handleBackupExport("csv", "pagos", "event")}
+                    disabled={exportingBackup}
+                  >
+                    CSV Pagos
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => handleBackupExport("csv", "dorsales", "event")}
+                    disabled={exportingBackup}
+                  >
+                    CSV Dorsales
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Selecciona un evento en el filtro para el respaldo por evento
+                  (o usa el respaldo GLOBAL de abajo).
+                </p>
+              )}
+            </div>
+            <Separator />
+            <div>
+              <p className="text-sm font-medium mb-2 flex items-center gap-1.5">
+                <Download className="size-4" />
+                GLOBAL (todos los eventos)
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  className="border-slate-300"
+                  onClick={() => handleBackupExport("json", undefined, "global")}
+                  disabled={exportingBackup}
+                >
+                  {exportingBackup ? <VbrLoader className="size-4" /> : <Download className="size-4" />}
+                  JSON completo
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => handleBackupExport("csv", "inscripciones", "global")}
+                  disabled={exportingBackup}
+                >
+                  CSV Inscripciones
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => handleBackupExport("csv", "usuarios", "global")}
+                  disabled={exportingBackup}
+                >
+                  CSV Usuarios
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => handleBackupExport("csv", "pagos", "global")}
+                  disabled={exportingBackup}
+                >
+                  CSV Pagos
+                </Button>
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-2">
+                El JSON de usuarios va sin hashes de contraseña (una fuga del
+                archivo no puede convertirse en fuga de contraseñas).
+              </p>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

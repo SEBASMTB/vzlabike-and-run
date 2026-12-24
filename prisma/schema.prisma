@@ -302,6 +302,7 @@ model Event {
   products      Product[]
   paymentRecords PaymentRecord[]
   importBatches ImportBatch[]
+  auditLogs     AuditLog[]
 }
 
 /// Distancia del Evento — Pestaña independiente en la creación/edición.
@@ -740,5 +741,22 @@ model ImportBatch {
 
   registrations Registration[]
 
+  @@index([eventId])
+}
+
+// Auditoría simple de cambios hechos por admins (solo INSERT — jamás se
+// edita ni borra una entrada). detail lleva un JSON libre resumido.
+model AuditLog {
+  id       String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  actor    String   @default("admin")
+  action   String
+  entity   String   @default("")
+  entityId String   @default("")
+  eventId  String?
+  event    Event?   @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  detail   String   @default("")
+
+  @@index([createdAt])
   @@index([eventId])
 }

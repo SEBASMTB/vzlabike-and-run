@@ -201,6 +201,41 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // ── CONTEOS DEL CORREO DE CONFIRMACIÓN (indicador del panel):
+    // Enviados / Fallidos / Pendientes / Sin correo del evento seleccionado,
+    // calculados server-side con TODOS los filtros activos EXCEPTO el
+    // filtro de correo — al pulsar un chip se ve exactamente lo que dice
+    // el número. Sin evento seleccionado no se muestran (mezclaría eventos).
+    let notificationCounts: {
+      enviados: number;
+      fallidos: number;
+      pendientes: number;
+      sinCorreo: number;
+    } | null = null;
+    if (eventId) {
+      try {
+        const baseParts = whereParts.filter(
+          (p) => !p.startsWith(`UPPER(r.notificationStatus)`)
+        );
+        const notifRows = await db.$queryRawUnsafe(
+          `SELECT UPPER(COALESCE(r.notificationStatus, 'PENDIENTE')) AS st, COUNT(*) AS n
+           FROM Registration r
+           WHERE ${baseParts.join(" AND ")}
+           GROUP BY UPPER(COALESCE(r.notificationStatus, 'PENDIENTE'))`
+        ) as any[];
+        const get = (st: string) =>
+          Number(notifRows.find((row) => row.st === st)?.n || 0);
+        notificationCounts = {
+          enviados: get("ENVIADO"),
+          fallidos: get("ERROR"),
+          pendientes: get("PENDIENTE"),
+          sinCorreo: get("SIN_CORREO"),
+        };
+      } catch {
+        notificationCounts = null; // nunca rompe la lista principal
+      }
+    }
+
     return NextResponse.json({
       registrations,
       pagination: {
@@ -210,6 +245,7 @@ export async function GET(request: NextRequest) {
         totalPages: Math.ceil(total / limit),
       },
       tallaCounts,
+      notificationCounts,
     });
   } catch (error) {
     return NextResponse.json(

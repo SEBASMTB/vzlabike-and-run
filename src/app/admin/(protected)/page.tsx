@@ -10,6 +10,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Clock,
+  ClipboardList,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -55,6 +56,78 @@ interface EventWithCount {
   price: number;
   totalRegistrations: number;
   confirmedRegistrations: number;
+}
+
+interface AuditEntry {
+  id: string;
+  createdAt: string;
+  actor: string;
+  action: string;
+  entity: string;
+  entityId: string;
+  eventId: string | null;
+  eventTitle: string | null;
+  detail: Record<string, unknown> | null;
+}
+
+/** Etiquetas legibles de las acciones de auditoría del panel */
+const auditActionLabels: Record<string, string> = {
+  dorsal_manual: "Dorsal manual",
+  estado_inscripcion: "Cambio de estado",
+  edicion_inscripcion: "Edición de inscripción",
+  eliminacion_inscripcion: "Inscripción eliminada",
+  categoria_creada: "Categoría creada",
+  categoria_editada: "Categoría editada",
+  categoria_eliminada: "Categoría eliminada",
+  lote_importado: "Lote importado",
+  lote_revertido: "Lote revertido",
+  lote_eliminado: "Lote eliminado del historial",
+};
+
+/** Resumen corto del detalle JSON de cada entrada */
+function auditResumen(entry: AuditEntry): string {
+  const d = entry.detail || {};
+  switch (entry.action) {
+    case "dorsal_manual":
+      return `${d.corredor || ""} — #${d.dorsalAntes ?? "—"} → #${d.dorsalNuevo ?? "—"}${d.caja ? ` (${d.caja})` : ""}`;
+    case "estado_inscripcion":
+      return `${d.corredor || ""} — ${d.estadoAntes || ""} → ${d.estadoNuevo || ""}`;
+    case "edicion_inscripcion":
+      return `${d.corredor || ""} — campos: ${Array.isArray(d.campos) ? (d.campos as string[]).join(", ") : ""}`;
+    case "eliminacion_inscripcion":
+      return `${d.corredor || ""}${d.dorsalLiberado != null ? ` — dorsal #${d.dorsalLiberado} liberado` : ""}`;
+    case "categoria_creada":
+    case "categoria_eliminada":
+      return String(d.nombre || "");
+    case "categoria_editada":
+      return `${d.nombre || ""}${d.loteAntes || d.loteDespues ? ` — lote ${JSON.stringify(d.loteAntes)} → ${JSON.stringify(d.loteDespues)}` : ""}`;
+    case "lote_importado":
+      return `${d.archivo || ""} — ${d.insertadas ?? 0} insertadas · ${d.omitidas ?? 0} omitidas`;
+    case "lote_revertido":
+      return `${d.archivo || ""} — ${d.inscripcionesEliminadas ?? 0} inscripciones eliminadas`;
+    case "lote_eliminado":
+      return String(d.archivo || "");
+    default:
+      return Object.entries(d)
+        .slice(0, 3)
+        .map(([k, v]) => `${k}: ${String(v).slice(0, 40)}`)
+        .join(" · ");
+  }
+}
+
+/** Fecha/hora en hora VENEZUELA (fija, no la del navegador) */
+function fechaVE(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("es-VE", {
+      timeZone: "America/Caracas",
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
 }
 
 const statusColors: Record<string, string> = {
@@ -130,6 +203,8 @@ const statsCards = [
 export default function AdminDashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
+  // Rastro de acciones de admin (auditoría): últimos cambios delicados
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
 
   const fetchStats = useCallback(async () => {
     try {
@@ -145,9 +220,22 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const fetchAudit = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/audit?limit=30");
+      if (res.ok) {
+        const data = await res.json();
+        setAudit(Array.isArray(data.entries) ? data.entries : []);
+      }
+    } catch {
+      // La auditoría es informativa: jamás bloquea el panel
+    }
+  }, []);
+
   useEffect(() => {
     fetchStats();
-  }, [fetchStats]);
+    fetchAudit();
+  }, [fetchStats, fetchAudit]);
 
   return (
     <div className="space-y-6">
@@ -326,6 +414,70 @@ export default function AdminDashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Auditoría de cambios de admin (últimas 30 acciones delicadas):
+          dorsales manuales, cambios de estado, categorías/lotización y
+          lotes importados/revertidos/eliminados. Solo lectura. */}
+      <Card className="border-0 shadow-sm">
+        <CardHeader className="pb-3">
+          <div className="flex items-center gap-2">
+            <ClipboardList className="size-5 text-red-500" />
+            <CardTitle className="text-lg">Auditoría de cambios de admin</CardTitle>
+            <Badge variant="outline" className="text-xs text-muted-foreground">
+              últimas {audit.length}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="text-xs">Fecha (VE)</TableHead>
+                  <TableHead className="text-xs">Acción</TableHead>
+                  <TableHead className="text-xs">Evento</TableHead>
+                  <TableHead className="text-xs">Detalle</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {audit.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={4}
+                      className="text-center py-8 text-muted-foreground text-sm"
+                    >
+                      Sin acciones registradas todavía — cada edición de
+                      dorsales, categorías o lotes dejará su rastro aquí
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  audit.map((entry) => (
+                    <TableRow key={entry.id}>
+                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                        {fechaVE(entry.createdAt)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant="outline"
+                          className="text-xs whitespace-nowrap"
+                        >
+                          {auditActionLabels[entry.action] || entry.action}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground max-w-[140px] truncate">
+                        {entry.eventTitle || "—"}
+                      </TableCell>
+                      <TableCell className="text-xs text-foreground max-w-[380px] truncate">
+                        {auditResumen(entry) || "—"}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

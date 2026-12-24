@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, getDb } from "@/lib/db";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
 import { cedulaLookupVariants } from "@/lib/cedula";
 import {
   generateResetToken,
@@ -47,13 +48,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Asegura init/DDL de BD también en desarrollo (crea PasswordResetToken)
-    await getDb();
-
+    // Verificación humana OBLIGATORIA (Cloudflare Turnstile): este endpoint
+    // ENVÍA correos, mismo estándar que registro/reenvío/dupla/grupo. Con
+    // TURNSTILE_SECRET_KEY configurada el token es obligatorio (fail-closed
+    // en producción); sin clave (dev/E2E) degrada controlado sin romper.
+    // El body se lee UNA sola vez (el stream no se puede re-consumir).
     const body = await request.json().catch(() => null);
     if (!body) {
       return NextResponse.json({ error: "Solicitud inválida" }, { status: 400 });
     }
+    const turnstile = await verifyTurnstile(request, body.captchaToken);
+    if (!turnstile.ok) return turnstileErrorResponse(turnstile);
+
+    // Asegura init/DDL de BD también en desarrollo (crea PasswordResetToken)
+    await getDb();
 
     const identificador = String(body.email || body.identificador || "")
       .trim();

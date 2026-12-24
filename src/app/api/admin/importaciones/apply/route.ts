@@ -14,6 +14,7 @@ import {
   resolverCategoria,
   type CategoryLite,
 } from "@/lib/import-categorias";
+import { registrarAccion } from "@/lib/audit";
 
 /**
  * POST /api/admin/importaciones/apply
@@ -557,6 +558,20 @@ export async function POST(request: NextRequest) {
       data: {
         insertedRows: { increment: inserted },
         skippedRows: { increment: skipped },
+      },
+    });
+
+    await registrarAccion({
+      action: "lote_importado",
+      entity: "ImportBatch",
+      entityId: batch.id,
+      eventId: batch.eventId,
+      detail: {
+        archivo: batch.filename || "",
+        insertadas: inserted,
+        omitidas: skipped,
+        cuentasCreadas: accountsCreated,
+        cuentasVinculadas: accountsLinked,
       },
     });
 

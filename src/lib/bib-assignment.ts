@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import {
   bibBoxLabelFor,
@@ -488,7 +489,42 @@ export async function assignBibForRegistration(
     (event as unknown as { bibBoxCuts?: string | null }).bibBoxCuts
   );
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // Lote lleno → motivo claro (se calcula una sola vez fuera del bucle)
+  const loteLleno: BibAssignmentResult = {
+    bibNumber: null,
+    bibBoxLabel: null,
+    reason:
+      lotStart != null && lotEnd != null
+        ? `El lote de "${catLabel}" (${lotStart}–${lotEnd}) está lleno. No se asignó dorsal para no invadir el rango de otra categoría. Amplíe el lote o libere números.`
+        : "No hay dorsales libres para este evento",
+  };
+
+  // ── SECCIÓN CRÍTICA ATÓMICA (transacción interactiva de BD) ──
+  // El leer de tomados + elegir + escribir se ejecuta DENTRO de UNA
+  // transacción: en SQLite (local y Turso/libSQL) los escritores se
+  // serializan, así que dos aprobaciones simultáneas NUNCA ven el mismo
+  // takenSet al escribir — la segunda transacción ve el número recién
+  // tomado por la primera y sigue al siguiente libre. Sin duplicados y
+  // SIN SALTOS aunque varios corredores se aprueben al mismo segundo en
+  // la misma categoría. El índice único parcial (eventId, bibNumber) en BD
+  // sigue siendo la última barrera: si aun así colisiona (réplica en
+  // lag), el conflicto P2002 reintenta con la transacción recién leída.
+  // Fallback: si el entorno no soporta transacciones interactivas
+  // (algún adaptador antiguo), se ejecuta la MISMA lógica fuera de la
+  // transacción — el índice único + reintento mantiene la corrección.
+  const regId = reg.id;
+  const regEventId = reg.eventId;
+  async function asignarDentroDeTransaccion(
+    tx: Prisma.TransactionClient,
+    extraTomados: Set<number>
+  ): Promise<BibAssignmentResult> {
+    const takenRows = await tx.registration.findMany({
+      where: { eventId: regEventId, bibNumber: { not: null } },
+      select: { bibNumber: true },
+    });
+    const takenSet = new Set(
+      takenRows.map((t) => t.bibNumber as number).concat([...extraTomados])
+    );
     let bib: number | null = null;
     if (lotStart != null && lotEnd != null) {
       // Dentro del lote de SU categoría, primer libre (la reserva del
@@ -498,38 +534,54 @@ export async function assignBibForRegistration(
       // Evento sin categorías: no hay orden posible → primer libre global
       bib = firstFree(1, maxBib, takenSet);
     }
-    if (bib == null) {
-      if (lotStart != null && lotEnd != null) {
-        return {
-          bibNumber: null,
-          bibBoxLabel: null,
-          reason: `El lote de "${catLabel}" (${lotStart}–${lotEnd}) está lleno. No se asignó dorsal para no invadir el rango de otra categoría. Amplíe el lote o libere números.`,
-        };
-      }
-      return {
-        bibNumber: null,
-        bibBoxLabel: null,
-        reason: "No hay dorsales libres para este evento",
-      };
-    }
-
+    if (bib == null) return loteLleno;
     // La caja se resuelve EXCLUSIVAMENTE por el CORTE donde caiga el dorsal
     // asignado (cortes definidos por el organizador) — la caja NO se elige
     // por categoría. Sin cortes → comportamiento de siempre por tamaño.
     const label = bibBoxLabelFor(bib, boxSize, cuts);
+    await tx.registration.update({
+      where: { id: regId },
+      data: { bibNumber: bib, bibBoxLabel: label },
+    });
+    return { bibNumber: bib, bibBoxLabel: label };
+  }
+
+  const extraTomados = new Set<number>(takenSet);
+  for (let attempt = 0; attempt < 8; attempt++) {
     try {
-      await db.registration.update({
-        where: { id: reg.id },
-        data: { bibNumber: bib, bibBoxLabel: label },
-      });
-      return { bibNumber: bib, bibBoxLabel: label };
+      return await db.$transaction((tx) =>
+        asignarDentroDeTransaccion(tx, extraTomados)
+      );
     } catch (err) {
       // P2002: otro proceso tomó el dorsal en paralelo → reintenta con el
       // siguiente número libre DENTRO del mismo lote (nunca fuera de él).
       const msg = String(err);
       if (msg.includes("Unique constraint") || msg.includes("P2002")) {
-        takenSet.add(bib);
         continue;
+      }
+      // Transacciones interactivas no soportadas en este runtime → la
+      // lógica corre igual fuera de la transacción (corrección garantizada
+      // por el índice único + este mismo bucle de reintentos).
+      if (
+        msg.includes("Interactive transaction") ||
+        msg.includes("unsupported") ||
+        msg.includes("not supported")
+      ) {
+        try {
+          return await asignarDentroDeTransaccion(
+            db as unknown as Prisma.TransactionClient,
+            extraTomados
+          );
+        } catch (err2) {
+          const msg2 = String(err2);
+          if (
+            msg2.includes("Unique constraint") ||
+            msg2.includes("P2002")
+          ) {
+            continue;
+          }
+          throw err2;
+        }
       }
       throw err;
     }

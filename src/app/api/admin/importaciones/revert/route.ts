@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { registrarAccion } from "@/lib/audit";
 
 /**
  * POST /api/admin/importaciones/revert  — { batchId }
@@ -51,6 +52,18 @@ export async function POST(request: NextRequest) {
         status: "REVERTED",
         revertedAt: now,
         notes: `${batch.notes ? batch.notes + " | " : ""}REVERTIDO ${fechaVE} (hora Venezuela): ${deleted.count} inscripciones eliminadas (dorsales liberados).`,
+      },
+    });
+
+    await registrarAccion({
+      action: "lote_revertido",
+      entity: "ImportBatch",
+      entityId: batch.id,
+      eventId: batch.eventId,
+      detail: {
+        archivo: batch.filename || "",
+        inscripcionesEliminadas: deleted.count,
+        fechaVE,
       },
     });
 

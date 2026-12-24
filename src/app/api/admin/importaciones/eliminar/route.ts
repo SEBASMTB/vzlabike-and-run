@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { registrarAccion } from "@/lib/audit";
 
 /**
  * POST /api/admin/importaciones/eliminar — { batchId, eventId }
@@ -72,6 +73,18 @@ export async function POST(request: NextRequest) {
 
     // Solo la fila del historial — ningún delete de Registration existe aquí
     await db.importBatch.delete({ where: { id: batch.id } });
+
+    await registrarAccion({
+      action: "lote_eliminado",
+      entity: "ImportBatch",
+      entityId: batch.id,
+      eventId: batch.eventId,
+      detail: {
+        archivo: batch.filename || "",
+        filasOriginales: batch.insertedRows,
+        estadoAntes: batch.status,
+      },
+    });
 
     return NextResponse.json({ ok: true, deletedId: batch.id });
   } catch (err) {

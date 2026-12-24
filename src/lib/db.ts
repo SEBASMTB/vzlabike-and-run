@@ -620,6 +620,27 @@ CREATE INDEX IF NOT EXISTS "ImportBatch_eventId_idx" ON "ImportBatch"("eventId")
 
 -- Lote de origen de una inscripción importada (null = manual/pública).
 CREATE INDEX IF NOT EXISTS "Registration_importBatchId_idx" ON "Registration"("importBatchId");
+
+-- Auditoría SIMPLE de cambios hechos por admins (blindaje antes del corte de
+-- DNS): cada acción delicada del panel deja UNA fila aquí — edición de
+-- dorsales, cambios de estado de inscripciones, edición/creación/borrado de
+-- categorías y reversión/eliminación/importación de lotes. Solo INSERT:
+-- jamás se edita ni borra una entrada (el historial es inmutable). detail
+-- lleva un JSON libre resumido (antes/después acotado) y actor es el rol que
+-- ejecutó (hoy un único "admin").
+CREATE TABLE IF NOT EXISTS "AuditLog" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "actor" TEXT NOT NULL DEFAULT 'admin',
+    "action" TEXT NOT NULL,
+    "entity" TEXT NOT NULL DEFAULT '',
+    "entityId" TEXT NOT NULL DEFAULT '',
+    "eventId" TEXT,
+    "detail" TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "AuditLog_createdAt_idx" ON "AuditLog"("createdAt");
+CREATE INDEX IF NOT EXISTS "AuditLog_eventId_idx" ON "AuditLog"("eventId");
 `;
 
 // ── Expected schema per table (column name → SQLite type for ALTER TABLE) ──

@@ -162,9 +162,44 @@ turso db create backup-vzla --from <nombre-bd>   # copia puntual completa
 ```
 
 ### Qué respaldar
-- Tablas operativas: `Registration`, `Runner`, `Event`, `Category`, `PaymentRecord`.
-- La BD entera es pequeña (las imágenes van base64 dentro de Event/Registration, el dump
-  crece con ellas; para respaldos ligeros exporta solo las tablas listadas).
+- Tablas operativas: `Registration`, `Runner`, `Event`, `Category`, `PaymentRecord`, `User`,
+  `EventDistance`, `ImportBatch` y `AuditLog` (rastro inmutable de acciones de admin).
+- Los COMPROBANTES DE PAGO NO viven en la BD: desde 2026-12-20 son archivos en **Vercel Blob**
+  (carpeta `comprobantes/{eventId}/`, URLs públicas en `Registration.paymentProofUrl`) — el
+  respaldo de BD los referencia pero NO incluye la imagen. Respaldar Blob aparte si se quiere
+  doble copia (el storage de Vercel es persistente y duradero; ver `src/lib/comprobante-storage.ts`
+  y `scripts/verify_blob_produccion.py`).
+
+## 5.1 Respaldo desde el PANEL (sin consola) — nuevo
+
+El panel de inscripciones tiene el botón **«Respaldo»** (endpoint
+`GET /api/admin/export/backup`, solo admin):
+
+- **JSON completo** por evento o GLOBAL: eventos + categorías (con lotes Desde–Hasta) +
+  modalidades (pestañas) + inscripciones (con TODOS los campos de pago y dorsal) + pagos
+  (`PaymentRecord`) + usuarios + corredores + lotes de importación. Los usuarios van
+  **sin hashes de contraseña** (una fuga del archivo no puede convertirse en fuga de
+  contraseñas; las cuentas se recuperan por correo).
+- **CSV por dataset**: inscripciones · pagos · usuarios · dorsales (UTF-8 con BOM,
+  separado por punto y coma — abre directo en Excel es-VE).
+
+Para cronometraje, además de ChuckScore/IPICO (.xlsx) existe **RACE RESULT 14 (.csv)**
+(`GET /api/admin/export/raceresult?eventId=…`): solo aprobados, dorsal limpio sin «#»,
+`Contest` = modalidad, fecha DD/MM/YYYY — listo para «Participants → Import».
+
+## 5.2 Snapshots / point-in-time recovery en Turso
+
+La plataforma Turso gestiona sus propios respaldos del servicio (backups automáticos del
+plan y copias bajo demanda); NO requieren configuración en el código:
+
+1. Verificar en **console.turso.net → base de datos → Backups**: la lista de snapshots
+   automáticos y su retención según el plan.
+2. **Point-in-time recovery** (restaurar la BD a un momento exacto) se opera desde esa
+   misma pantalla o con `turso db create <nueva> --timestamp <RFC3339>` (plan que lo incluya).
+3. Copia puntual manual equivalente: `turso db create backup-vzla --from <nombre-bd>`
+   (Opción C) — conserve N copias con fecha antes de cada operación masiva.
+4. Práctica recomendada antes del corte de DNS: dump semanal (Opción A) + copia `--from`
+   (Opción C) + respaldo JSON del panel (5.1) guardado fuera de la plataforma.
 
 ## 6. Verificación post-deploy (routine)
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useState, useRef, Suspense } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,11 @@ import { Label } from "@/components/ui/label";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
+import {
+  TurnstileWidget,
+  TURNSTILE_ENABLED_CLIENT,
+  type TurnstileWidgetHandle,
+} from "@/components/TurnstileWidget";
 import { Mail, KeyRound, AlertCircle, MailCheck } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 
@@ -16,27 +21,42 @@ function OlvidarContrasenaForm() {
   const [error, setError] = useState("");
   const [sentMessage, setSentMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  // Verificación humana (Cloudflare Turnstile) — mismo estándar que el
+  // registro: este formulario ENVÍA correos, así que se blinda contra el
+  // abuso automatizado además del rate limit server-side.
+  const [captchaToken, setCaptchaToken] = useState("");
+  const captchaRef = useRef<TurnstileWidgetHandle | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setSentMessage("");
+    if (TURNSTILE_ENABLED_CLIENT && !captchaToken.trim()) {
+      setError(
+        "Completa la verificación humana («No soy un robot») para pedir el enlace."
+      );
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/auth/recuperar-contrasena", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, captchaToken }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data?.error || "No pudimos procesar la solicitud");
+        // El token es de un solo uso: widget fresco para el próximo intento
+        captchaRef.current?.reset();
         setLoading(false);
         return;
       }
       // Mensaje público idéntico exista o no el correo (anti-enumeración)
       setSentMessage(data?.message || "Solicitud recibida.");
       setEmail("");
+      setCaptchaToken("");
+      captchaRef.current?.reset();
     } catch {
       setError("Error de conexión. Intenta de nuevo.");
     } finally {
@@ -95,6 +115,17 @@ function OlvidarContrasenaForm() {
                 />
               </div>
             </div>
+
+            {/* Verificación humana del envío de correos (mismo estándar que
+                el registro): se muestra solo con la site key configurada —
+                en desarrollo/E2E sin TURNSTILE el flujo queda igual. */}
+            {TURNSTILE_ENABLED_CLIENT && (
+              <TurnstileWidget
+                ref={captchaRef}
+                onToken={setCaptchaToken}
+                action="recuperar-contrasena"
+              />
+            )}
 
             <Button
               type="submit"

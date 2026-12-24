@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { parseBibBoxCuts } from "@/lib/payment-accounts";
+import { registrarAccion } from "@/lib/audit";
 
 /**
  * Gestión de categorías de un evento — FUENTE ÚNICA: modelo Prisma `Category`.
@@ -133,6 +134,14 @@ export async function POST(
       },
     });
 
+    await registrarAccion({
+      action: "categoria_creada",
+      entity: "Category",
+      entityId: created.id,
+      eventId: id,
+      detail: { nombre: created.name, genero: created.gender, minAge: created.minAge, maxAge: created.maxAge },
+    });
+
     return NextResponse.json(created, { status: 201 });
   } catch (err) {
     console.error("[API admin categories] POST error:", err);
@@ -183,9 +192,25 @@ export async function PUT(
           ? Math.round(Number(bibEnd))
           : null;
 
+    const previa = await db.category.findUnique({ where: { id: categoryId } });
     await db.category.updateMany({
       where: { id: categoryId, eventId },
       data,
+    });
+
+    await registrarAccion({
+      action: "categoria_editada",
+      entity: "Category",
+      entityId: categoryId,
+      eventId,
+      detail: {
+        nombre: previa?.name || "",
+        cambios: data,
+        // El lote Desde–Hasta es el cambio delicado (define los tramos de
+        // dorsales): se registra el antes y el después SIEMPRE.
+        loteAntes: previa ? { bibStart: previa.bibStart, bibEnd: previa.bibEnd } : null,
+        loteDespues: { bibStart: data.bibStart ?? previa?.bibStart ?? null, bibEnd: data.bibEnd ?? previa?.bibEnd ?? null },
+      },
     });
 
     return NextResponse.json({ success: true });
@@ -218,8 +243,17 @@ export async function DELETE(
       );
     }
 
+    const previa = await db.category.findUnique({ where: { id: categoryId } });
     await db.category.deleteMany({
       where: { id: categoryId, eventId },
+    });
+
+    await registrarAccion({
+      action: "categoria_eliminada",
+      entity: "Category",
+      entityId: categoryId,
+      eventId,
+      detail: { nombre: previa?.name || "", lote: previa ? { bibStart: previa.bibStart, bibEnd: previa.bibEnd } : null },
     });
 
     return NextResponse.json({ success: true });
