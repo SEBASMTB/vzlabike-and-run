@@ -69,7 +69,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { formatEventDateLong } from "@/lib/date-utils";
 import { esSportCiclismo } from "@/lib/reglamento";
-import { calculateAge } from "@/lib/categories";
+import { calculateAge, filtrarAlternativasMTB, notaAlternativaMTB, tipoCategoriaEspecialMTB } from "@/lib/categories";
 import { JerseySizeGuide } from "@/components/JerseySizeGuide";
 import {
   Dialog,
@@ -1511,27 +1511,101 @@ export function RegistrationWizard({
     partnerAge,
   ]);
 
-  // ─── Categoría: asignación automática y bloqueada ────────────────
+  // ─── Categoría: asignación automática + ALTERNATIVAS ELEGIBLES ───────
   // Al cambiar la fecha de nacimiento o el género, el sistema recalcula y
-  // reasigna solo la categoría que corresponde. El atleta NO la elige.
+  // reasigna la categoría que corresponde.
   // EXCEPCIÓN — Dupla: la categoría de dupla la ELIGE el corredor del
   // listado (Dupla Mixta, Dupla Familiar…), sin auto-asignación.
-  useEffect(() => {
-    if (duplaMode) return;
-    if (!calculatedAge || !formData.genero) return;
-    if (eligibleCategories.length === 0) return;
-    // Preferir género exacto y el rango de edad más estrecho que contenga la edad
+  // NUEVO — MTB/Ciclismo (La Ruta de la Campaña Admirable): el corredor
+  // TAMBIÉN puede ELEGIR una de las categorías alternativas compatibles
+  // («Otras categorías disponibles para ti»: Recreativo 25+, 100 kg,
+  // E-bike solo masculino, Organismos de Seguridad). La elección manual
+  // se RESPETA mientras siga vigente para su edad/género; si cambia la
+  // edad o el sexo y la alternativa ya no aplica, vuelve sola a la
+  // categoría por edad. El campo guardado sigue siendo categoryId: BD,
+  // Turso y los reportes de cronometraje (ChuckScore / RACE RESULT 14)
+  // no cambian.
+  const esCiclismoMTB = esSportCiclismo(event.sportType);
+
+  // Categoría por edad sugerida (mismo criterio histórico: género exacto
+  // primero y rango de edad más estrecho que contenga la edad).
+  const categoriaSugerida = useMemo<RegCategory | null>(() => {
+    if (duplaMode) return null;
+    if (eligibleCategories.length === 0) return null;
     const exactGender = eligibleCategories.filter(
       (c) => c.gender === formData.genero
     );
     const pool = exactGender.length > 0 ? exactGender : eligibleCategories;
-    const best = [...pool].sort(
-      (a, b) => a.maxAge - a.minAge - (b.maxAge - b.minAge)
-    )[0];
-    if (best && best.id !== formData.categoryId) {
-      update("categoryId", best.id);
+    return (
+      [...pool].sort(
+        (a, b) => a.maxAge - a.minAge - (b.maxAge - b.minAge)
+      )[0] || null
+    );
+  }, [duplaMode, eligibleCategories, formData.genero]);
+
+  // Alternativas compatibles («Otras categorías disponibles para ti»):
+  // filas especiales del pool de la pestaña (Recreativo / 100 kg / E-bike /
+  // Organismos de Seguridad) que aplican a SU edad y género ahora mismo.
+  // Solo en ciclismo, fuera de dupla y fuera del flujo Discapacidad.
+  const alternativasCategoria = useMemo<RegCategory[]>(() => {
+    if (!esCiclismoMTB || duplaMode || formData.discapacidad) return [];
+    if (calculatedAge === null || !formData.genero) return [];
+    return filtrarAlternativasMTB(
+      categoriesForDistance,
+      calculatedAge,
+      formData.genero
+    ).filter((c) => c.id !== categoriaSugerida?.id);
+  }, [
+    esCiclismoMTB,
+    duplaMode,
+    formData.discapacidad,
+    calculatedAge,
+    formData.genero,
+    categoriesForDistance,
+    categoriaSugerida,
+  ]);
+
+  // Selecciones VÁLIDAS ahora mismo: la sugerida por edad + las
+  // alternativas vigentes. Un categoryId fuera de este set (edad/sexo que
+  // cambió) se reasigna solo a la sugerida.
+  const idsCategoriaValida = useMemo(() => {
+    const ids = new Set<string>();
+    if (categoriaSugerida) ids.add(categoriaSugerida.id);
+    for (const a of alternativasCategoria) ids.add(a.id);
+    return ids;
+  }, [categoriaSugerida, alternativasCategoria]);
+
+  // ¿La selección actual es una ALTERNATIVA elegida por el corredor
+  // (no la categoría por edad)? Solo cambia la etiqueta del badge.
+  const esEleccionManual = useMemo(
+    () =>
+      !duplaMode &&
+      !!selectedCategory &&
+      !!categoriaSugerida &&
+      selectedCategory.id !== categoriaSugerida.id,
+    [duplaMode, selectedCategory, categoriaSugerida]
+  );
+
+  useEffect(() => {
+    if (duplaMode) return;
+    if (!calculatedAge || !formData.genero) return;
+    if (!categoriaSugerida) return;
+    // Respeta la elección MANUAL (alternativa) mientras siga vigente.
+    if (formData.categoryId && idsCategoriaValida.has(formData.categoryId)) {
+      return;
     }
-  }, [calculatedAge, formData.genero, formData.categoryId, eligibleCategories, duplaMode, update]);
+    if (categoriaSugerida.id !== formData.categoryId) {
+      update("categoryId", categoriaSugerida.id);
+    }
+  }, [
+    calculatedAge,
+    formData.genero,
+    formData.categoryId,
+    categoriaSugerida,
+    idsCategoriaValida,
+    duplaMode,
+    update,
+  ]);
 
   // Dupla: si la categoría elegida deja de existir en el pool (cambio de
   // pestaña de distancia, o el organizador quitó la dupla), se limpia para
@@ -2710,6 +2784,9 @@ export function RegistrationWizard({
                         bcvRates,
                         duplaMode,
                         partnerAge,
+                        categoriaSugerida,
+                        alternativasCategoria,
+                        esEleccionManual,
                       })}
                     {currentStep === 3 &&
                       renderStep3({
@@ -3949,6 +4026,12 @@ interface Step2Props {
   duplaMode: boolean;
   /** Edades de la dupla (integrante 2 — el 1 es calculatedAge) */
   partnerAge: number | null;
+  /** Categoría por edad auto-asignada (base) — las alternativas giran en torno a ella */
+  categoriaSugerida: RegCategory | null;
+  /** «Otras categorías disponibles para ti»: alternativas compatibles con edad/sexo actuales */
+  alternativasCategoria: RegCategory[];
+  /** La selección actual es una alternativa elegida por el corredor (badge «Elegida por ti») */
+  esEleccionManual: boolean;
 }
 
 function renderStep2({
@@ -3967,6 +4050,9 @@ function renderStep2({
   bcvRates,
   duplaMode,
   partnerAge,
+  categoriaSugerida,
+  alternativasCategoria,
+  esEleccionManual,
 }: Step2Props) {
   // El campo de texto aparece en DOS casos: «Otro club (especificar)»
   // (escritura obligatoria) y «No encuentro mi club» (escritura OPCIONAL —
@@ -4101,6 +4187,8 @@ function renderStep2({
           <p className="text-xs text-gray-500">
             {duplaMode
               ? "Elige la categoría para 2 integrantes — solo se listan las categorías de dupla/pareja del evento (ej. Dupla Mixta, Dupla Familiar)."
+              : alternativasCategoria.length > 0
+              ? "Tu categoría principal se asigna por tu fecha de nacimiento y género. Abajo tienes otras categorías compatibles que puedes elegir si aplican a ti."
               : "Se asigna automáticamente según tu fecha de nacimiento y género — no necesitas elegirla."}
           </p>
         </div>
@@ -4253,8 +4341,16 @@ function renderStep2({
                   <span className="text-lg font-bold text-gray-900">
                     {selectedCategory.name}
                   </span>
-                  <Badge className="bg-red-600 text-[10px] text-white hover:bg-red-600">
-                    Asignada automáticamente
+                  <Badge
+                    className={
+                      esEleccionManual
+                        ? "bg-blue-600 text-[10px] text-white hover:bg-blue-600"
+                        : "bg-red-600 text-[10px] text-white hover:bg-red-600"
+                    }
+                  >
+                    {esEleccionManual
+                      ? "Elegida por ti"
+                      : "Asignada automáticamente"}
                   </Badge>
                   {isDiscapacidadCategory && (
                     <Badge className="bg-purple-600 text-[10px] text-white hover:bg-purple-600">
@@ -4290,6 +4386,8 @@ function renderStep2({
                   <Lock className="size-3" />
                   {isDiscapacidadCategory
                     ? `Categoría Discapacidad de ${selectedDistance?.label || "esta distancia"} · tu edad real: ${calculatedAge} años`
+                    : esEleccionManual
+                    ? `Alternativa elegida por ti · tu categoría por edad sigue siendo ${categoriaSugerida?.name || "—"}`
                     : `Calculada con tu edad de competencia: ${calculatedAge} años`}
                 </p>
               </div>
@@ -4305,6 +4403,94 @@ function renderStep2({
             </div>
           </div>
         ))}
+
+        {/* ── Otras categorías disponibles para ti (MTB/Ciclismo) ──
+            Alternativas compatibles con la edad y el sexo ACTUALES: el
+            corredor elige una de ellas o vuelve a su categoría por edad.
+            No bloquea el envío ni pisa datos: la selección cae en el MISMO
+            campo categoryId que se guarda en BD/Turso y leen los reportes
+            de cronometraje (ChuckScore / RACE RESULT 14). Recreativo solo
+            25+ · 100 kg solo varones · E-bike SOLO masculino · Organismos
+            de Seguridad varones y damas. */}
+        {!duplaMode &&
+          !formData.discapacidad &&
+          alternativasCategoria.length > 0 &&
+          selectedCategory &&
+          categoriaSugerida && (
+            <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+              <p className="flex items-center gap-2 text-sm font-bold text-blue-900">
+                <Info className="size-4 text-blue-600" />
+                Otras categorías disponibles para ti
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-blue-700">
+                Tu categoría por edad es{" "}
+                <strong>{categoriaSugerida.name}</strong>. También puedes
+                inscribirte en estas categorías si aplican a ti — la eliges
+                tú, tu fecha de nacimiento y edad se conservan tal cual.
+              </p>
+              <RadioGroup
+                value={formData.categoryId}
+                onValueChange={(v) => update("categoryId", v)}
+                className="mt-3 grid gap-2"
+              >
+                {esEleccionManual && (
+                  <label
+                    htmlFor={`alt-cat-${categoriaSugerida.id}`}
+                    className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition-colors ${
+                      formData.categoryId === categoriaSugerida.id
+                        ? "border-red-400 bg-white ring-1 ring-red-200"
+                        : "border-blue-200 bg-white hover:border-blue-300"
+                    }`}
+                  >
+                    <RadioGroupItem
+                      value={categoriaSugerida.id}
+                      id={`alt-cat-${categoriaSugerida.id}`}
+                      className="size-4"
+                    />
+                    <span className="min-w-0 flex-1 font-semibold text-gray-900">
+                      Volver a mi categoría por edad —{" "}
+                      {categoriaSugerida.name}
+                    </span>
+                  </label>
+                )}
+                {alternativasCategoria.map((c) => {
+                  const tipo = tipoCategoriaEspecialMTB(c.name);
+                  const isSelected = formData.categoryId === c.id;
+                  return (
+                    <label
+                      key={c.id}
+                      htmlFor={`alt-cat-${c.id}`}
+                      className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors ${
+                        isSelected
+                          ? "border-red-400 bg-white ring-1 ring-red-200"
+                          : "border-blue-200 bg-white hover:border-blue-300"
+                      }`}
+                    >
+                      <RadioGroupItem
+                        value={c.id}
+                        id={`alt-cat-${c.id}`}
+                        className="size-4"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-gray-900">
+                          {c.name}
+                        </span>
+                        {tipo && (
+                          <span className="mt-0.5 block text-[11px] text-blue-600">
+                            {notaAlternativaMTB(tipo)}
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-sm font-bold text-red-600">
+                        {currency === "EUR" ? "€" : "$"}
+                        {c.price.toFixed(2)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </RadioGroup>
+            </div>
+          )}
         <FieldError message={errors.categoryId} />
       </div>
 

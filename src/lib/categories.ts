@@ -38,8 +38,9 @@ export interface MTBCategoryOptions {
  * 2. Élite: masculino ≥ 19 (always available as option)
  * 3. 100 Kilos: masculino only (always available as option)
  * 4. Recreativo: masculino ≥ 25 only (Femenino does NOT see this)
- * 5. E-bike, Dupla Familiar, Dupla Mixta, Seguridad: always available
- * 6. Femenino: NO Recreativo option
+ * 5. Dupla Familiar, Dupla Mixta, Seguridad: always available
+ * 6. Femenino: NO Recreativo, NO 100 Kilos, NO E-bike
+ *    (E-bike SOLO masculino — regla La Ruta de la Campaña Admirable)
  */
 export function getMTBCategoryOptions(
   age: number,
@@ -87,10 +88,16 @@ export function getMTBCategoryOptions(
   }
 
   // 5. Special categories (always available for anyone regardless of gender)
-  const specialCodes = ["MTB-DUP-FAM", "MTB-DUP-MIX", "MTB-EBK", "MTB-SEG"];
+  //    EXCEPTO E-bike: SOLO masculino (regla La Ruta de la Campaña Admirable —
+  //    una dama jamás ve ni puede elegir E-bike).
+  const specialCodes = ["MTB-DUP-FAM", "MTB-DUP-MIX", "MTB-SEG"];
   for (const code of specialCodes) {
     const special = categories.find(c => c.value === code);
     if (special) eligible.push(special);
+  }
+  if (isMale) {
+    const ebike = categories.find(c => c.value === "MTB-EBK");
+    if (ebike) eligible.push(ebike);
   }
 
   // Build message
@@ -107,6 +114,167 @@ export function getMTBCategoryOptions(
     eligible,
     message,
   };
+}
+
+// ============================================================
+// CATEGORÍAS ALTERNATIVAS — MTB/CICLISMO
+// (La Ruta de la Campaña Admirable · vzlabikeandrun.com)
+//
+// El corredor SIEMPRE ve su categoría por edad (auto-asignada) y además el
+// formulario le muestra «Otras categorías disponibles para ti»: filas
+// ESPECIALES del evento que puede ELEGIR como alternativa sin tocar la
+// categoría guardada en BD/Turso ni los reportes de cronometraje (la
+// selección cae en el MISMO campo categoryId de la inscripción).
+//
+// Reglas oficiales:
+//   MASCULINO (Caballeros) — base por edad + alternativas:
+//     · Recreativo: desde los 25 años en adelante.
+//     · 100 kg: criterio de peso AUTO-DECLARADO por el corredor (solo varones).
+//     · E-bike: SOLO masculino — jamás se ofrece ni se acepta en femenino.
+//     · Organismos de seguridad: personal de seguridad (auto-declarado).
+//   FEMENINO (Damas) — base por edad: Sport 15-29 · Máster A 30-39 ·
+//     Máster 40+ (filas del evento) + alternativa Organismos de seguridad
+//     en cualquier rango. SIN E-bike, SIN Recreativo, SIN 100 kg.
+// ============================================================
+
+export type TipoCategoriaMTBEspecial =
+  | "recreativo"
+  | "cien_kg"
+  | "ebike"
+  | "seguridad";
+
+/** Normaliza un nombre para detectar patrones: minúsculas y sin acentos. */
+function normalizarNombreCategoria(name: string): string {
+  return (name || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Detecta si el NOMBRE de una fila de categoría es una categoría especial
+ * seleccionable como alternativa. Data-driven: funciona con las filas reales
+ * del evento en BD/Turso sin importar cómo las nombró el organizador.
+ * Orden de detección: seguridad → e-bike → 100 kg → recreativo.
+ */
+export function tipoCategoriaEspecialMTB(
+  name: string
+): TipoCategoriaMTBEspecial | null {
+  const n = normalizarNombreCategoria(name);
+  if (!n) return null;
+  if (
+    /(organismo|seguridad|policia|guardia nacional|fuerzas armadas|militar|bombero)/.test(
+      n
+    )
+  ) {
+    return "seguridad";
+  }
+  if (/(e-?\s?bike|ebike|bicicleta electrica|bici electrica)/.test(n)) {
+    return "ebike";
+  }
+  if (/(100\s*-?\s*(kg|kilo)|cien\s*kilo)/.test(n)) {
+    return "cien_kg";
+  }
+  if (/recreativ/.test(n)) {
+    return "recreativo";
+  }
+  return null;
+}
+
+/** Nota visible en el formulario para cada tipo de categoría alternativa. */
+export function notaAlternativaMTB(tipo: TipoCategoriaMTBEspecial): string {
+  switch (tipo) {
+    case "recreativo":
+      return "Desde 25 años · Varones";
+    case "cien_kg":
+      return "Ciclista de más de 100 kg (auto-declarado)";
+    case "ebike":
+      return "Bicicleta eléctrica · solo masculino";
+    case "seguridad":
+      return "Personal de organismos de seguridad (auto-declarado)";
+  }
+}
+
+/**
+ * Regla de negocio de cada alternativa — la MISMA en cliente (qué se muestra)
+ * y servidor (qué se acepta), para que la vista previa y el guardado jamás
+ * diverjan.
+ *
+ * @param tipo      tipo especial detectado por nombre
+ * @param age       edad de competencia del corredor
+ * @param gender    género del corredor (M/F/…)
+ * @param rowGender género de la FILA del evento ("" = mixta/abierta)
+ */
+export function validarReglaAlternativaMTB(
+  tipo: TipoCategoriaMTBEspecial,
+  age: number,
+  gender: string | undefined,
+  rowGender?: string
+): { ok: boolean; error?: string } {
+  const g = normalizeGender(gender);
+  if (tipo === "recreativo" && g !== "M") {
+    return { ok: false, error: "Recreativo solo está disponible en masculino." };
+  }
+  if (tipo === "recreativo" && age < 25) {
+    return {
+      ok: false,
+      error: "Recreativo está disponible desde los 25 años en adelante.",
+    };
+  }
+  if (tipo === "cien_kg" && g !== "M") {
+    return { ok: false, error: "100 kg solo está disponible en masculino." };
+  }
+  if (tipo === "ebike" && g !== "M") {
+    return { ok: false, error: "E-Bike solo está disponible en masculino." };
+  }
+  // «seguridad»: cualquier género (M o F), sin tope de edad propio.
+  // Compatibilidad con el género de la fila del evento, si la fila es M/F:
+  const rg = normalizeGender(rowGender);
+  if (rg && g && rg !== g) {
+    return { ok: false, error: "Esta categoría no corresponde a tu género." };
+  }
+  return { ok: true };
+}
+
+/** Forma mínima de fila de categoría para el filtro de alternativas. */
+export interface FilaCategoriaBasica {
+  id: string;
+  name: string;
+  gender: string;
+  minAge: number;
+  maxAge: number;
+  isDiscapacidad?: boolean;
+  modality?: string;
+}
+
+/**
+ * Devuelve las filas del pool que el corredor puede elegir como ALTERNATIVA
+ * a su categoría por edad. Excluye por diseño: Discapacidad (flujo aparte con
+ * casilla), duplas (modalidad compartida con selector propio) y filas
+ * sintéticas (nunca llevan nombre especial). Aplica la regla de género/edad
+ * de cada tipo — instantáneo ante cualquier cambio de edad o sexo porque el
+ * wizard lo recalcula en un useMemo.
+ */
+export function filtrarAlternativasMTB<T extends FilaCategoriaBasica>(
+  pool: T[],
+  age: number,
+  genero: string
+): T[] {
+  const g = normalizeGender(genero);
+  if (!g || !Number.isFinite(age)) return [];
+  const out: T[] = [];
+  for (const row of pool) {
+    if (row.isDiscapacidad) continue;
+    if ((row.modality || "").toUpperCase() === "DUPLA") continue;
+    const tipo = tipoCategoriaEspecialMTB(row.name);
+    if (!tipo) continue;
+    const regla = validarReglaAlternativaMTB(tipo, age, genero, row.gender);
+    if (!regla.ok) continue;
+    out.push(row);
+  }
+  return out;
 }
 
 /**

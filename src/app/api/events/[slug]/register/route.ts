@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
-import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, type CategoryOption } from "@/lib/categories";
+import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, tipoCategoriaEspecialMTB, validarReglaAlternativaMTB, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
 import { shirtSizeValuesForEvent } from "@/lib/shirt-sizes";
@@ -519,6 +519,44 @@ export async function POST(
       if (legacyCats.length > 0) {
         validation = validateMTBCategory(category, age, legacyCats, gender, mtbProfile);
       } else {
+        // CATEGORÍAS ALTERNATIVAS (La Ruta de la Campaña Admirable): si el
+        // nombre elegido es una categoría especial (Recreativo / 100 kg /
+        // E-bike / Organismos de Seguridad), manda la REGLA DE NEGOCIO —
+        // la misma que usa el wizard para mostrar «Otras categorías
+        // disponibles para ti» (Recreativo M ≥25 · 100 kg M · E-bike SOLO
+        // M · Seguridad M y F). El rango de edad de la fila NO rechaza:
+        // son categorías auto-declaradas y el organizador suele
+        // configurarlas con rangos informativos.
+        const tipoEspecial = tipoCategoriaEspecialMTB(category);
+        if (tipoEspecial) {
+          let servedCats: CategoryOption[];
+          try {
+            const dbCats = await db.category.findMany({ where: { eventId: event.id } });
+            servedCats = dbCats.length > 0
+              ? dbCats.map((c) => ({
+                  value: c.name,
+                  label: c.name,
+                  minAge: c.minAge,
+                  maxAge: c.maxAge,
+                  gender: c.gender === "M" || c.gender === "F" ? c.gender : undefined,
+                }))
+              : getCategoriesForSport("mtb");
+          } catch {
+            servedCats = getCategoriesForSport("mtb");
+          }
+          const row = servedCats.find(
+            (c) => c.value === category || c.label === category
+          );
+          const regla = validarReglaAlternativaMTB(
+            tipoEspecial,
+            age,
+            gender,
+            row?.gender
+          );
+          validation = regla.ok
+            ? { valid: true }
+            : { valid: false, error: regla.error };
+        } else {
         let servedCats: CategoryOption[];
         try {
           const dbCats = await db.category.findMany({ where: { eventId: event.id } });
@@ -535,6 +573,7 @@ export async function POST(
           servedCats = getCategoriesForSport("mtb");
         }
         validation = validateGenericCategory(category, age, servedCats, gender);
+        }
       }
       if (!validation.valid) {
         return NextResponse.json(

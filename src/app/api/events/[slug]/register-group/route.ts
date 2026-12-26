@@ -7,7 +7,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
 import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
-import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, type CategoryOption } from "@/lib/categories";
+import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, tipoCategoriaEspecialMTB, validarReglaAlternativaMTB, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { shirtSizeValuesForEvent } from "@/lib/shirt-sizes";
 import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
@@ -414,15 +414,37 @@ export async function POST(
       for (const p of participants) {
         if (p.mtbProfile) {
           const age = calculateAge(p.dateOfBirth, event.date.toISOString(), event.ageCalcMode || "calendar_year");
-          const validation = legacyCats.length > 0
-            ? validateMTBCategory(
-                p.category,
-                age,
-                servedCats,
-                p.gender,
-                p.mtbProfile as "competitivo" | "recreativo"
-              )
-            : validateGenericCategory(p.category, age, servedCats, p.gender);
+          // CATEGORÍAS ALTERNATIVAS (misma regla que /register): si el nombre
+          // es especial (Recreativo/100 kg/E-bike/Seguridad), manda la REGLA
+          // DE NEGOCIO — no el rango de edad de la fila (auto-declarada).
+          const tipoEspecial = legacyCats.length === 0
+            ? tipoCategoriaEspecialMTB(p.category)
+            : null;
+          let validation: { valid: boolean; error?: string };
+          if (tipoEspecial) {
+            const row = servedCats.find(
+              (c) => c.value === p.category || c.label === p.category
+            );
+            const regla = validarReglaAlternativaMTB(
+              tipoEspecial,
+              age,
+              p.gender,
+              row?.gender
+            );
+            validation = regla.ok
+              ? { valid: true }
+              : { valid: false, error: regla.error };
+          } else if (legacyCats.length > 0) {
+            validation = validateMTBCategory(
+              p.category,
+              age,
+              servedCats,
+              p.gender,
+              p.mtbProfile as "competitivo" | "recreativo"
+            );
+          } else {
+            validation = validateGenericCategory(p.category, age, servedCats, p.gender);
+          }
           if (!validation.valid) {
             return NextResponse.json(
               { error: `${p.firstName} ${p.lastName}: ${validation.error || "Categoría no válida para el perfil seleccionado"}` },
