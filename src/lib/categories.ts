@@ -183,17 +183,93 @@ export function tipoCategoriaEspecialMTB(
   return null;
 }
 
-/** Nota visible en el formulario para cada tipo de categoría alternativa. */
-export function notaAlternativaMTB(tipo: TipoCategoriaMTBEspecial): string {
+/**
+ * EDAD EN TEXTO — singular correcto: «1 año», «N años». Compartida por el
+ * wizard público y los endpoints de registro para que NINGÚN mensaje diga
+ * «1 años» (carreras infantiles configuradas desde el panel empiezan en 1).
+ */
+export function edadTexto(n: number | null | undefined): string {
+  if (n === null || n === undefined || n === "") return "—";
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "—";
+  return v === 1 ? "1 año" : `${v} años`;
+}
+
+/**
+ * Rango de edad DINÁMICO de un evento a partir de SUS categorías del panel
+ * (fuente única de verdad). El organizador crea una carrera infantil (desde
+ * 4 o 6 años) o solo para mayores de 15 y el formulario se adapta SOLO:
+ * ningún valor quemado en el código. Filas con maxAge 0 o ≥100 cuentan como
+ * abiertas (999). `hasCats=false` → el evento no configuró categorías: el
+ * llamador decide el fallback (el servidor conserva su piso legado de 5).
+ */
+export interface RangoEdadEvento {
+  /** Piso dinámico (menor minAge de las filas). 0 = sin piso configurado. */
+  minAge: number;
+  /** Techo dinámico (mayor maxAge efectivo). 999 = sin techo configurado. */
+  maxAge: number;
+  /** ¿Se pudo derivar de filas reales del evento? */
+  hasCats: boolean;
+}
+
+export function rangoEdadDesdeCategorias(
+  rows: Array<{ minAge: number; maxAge: number }>
+): RangoEdadEvento {
+  const validas = (rows || []).filter(
+    (r) => Number.isFinite(r?.minAge) && Number.isFinite(r?.maxAge)
+  );
+  if (validas.length === 0) {
+    return { minAge: 0, maxAge: 999, hasCats: false };
+  }
+  const minAge = Math.min(...validas.map((r) => Math.max(0, r.minAge)));
+  const maxAge = Math.max(
+    ...validas.map((r) => (r.maxAge === 0 || r.maxAge >= 100 ? 999 : r.maxAge))
+  );
+  return { minAge, maxAge, hasCats: true };
+}
+
+/**
+ * Nota visible en el formulario para cada tipo de categoría alternativa.
+ * GOBERNADA POR LA FILA del panel: si la fila trae rango/género explícitos
+ * se muestran ellos; si no, el texto histórico del evento.
+ */
+export function notaAlternativaMTB(
+  tipo: TipoCategoriaMTBEspecial,
+  rowMinAge?: number,
+  rowMaxAge?: number,
+  rowGender?: string
+): string {
+  const rgRaw = (rowGender || "").toUpperCase();
+  const genero =
+    rgRaw === "M"
+      ? "Varones"
+      : rgRaw === "F"
+        ? "Damas"
+        : rowGender !== undefined
+          ? "Mixto"
+          : null;
+  const rangoEdad =
+    Number.isFinite(rowMinAge) && (rowMinAge as number) > 0
+      ? `Desde ${edadTexto(rowMinAge)}`
+      : null;
   switch (tipo) {
     case "recreativo":
-      return "Desde 25 años · Varones";
+      return [
+        rangoEdad || "Desde 25 años",
+        genero || "Varones",
+      ].join(" · ");
     case "cien_kg":
-      return "Ciclista de más de 100 kg (auto-declarado)";
+      return rangoEdad
+        ? `${rangoEdad} · ${genero || "Varones"} · peso auto-declarado`
+        : "Ciclista de más de 100 kg (auto-declarado)";
     case "ebike":
-      return "Bicicleta eléctrica · solo masculino";
+      return rangoEdad
+        ? `${rangoEdad} · ${genero || "solo masculino"}`
+        : "Bicicleta eléctrica · solo masculino";
     case "seguridad":
-      return "Personal de organismos de seguridad (auto-declarado)";
+      return rangoEdad
+        ? `${rangoEdad} · ${genero || "Mixto"} · personal de seguridad (auto-declarado)`
+        : "Personal de organismos de seguridad (auto-declarado)";
   }
 }
 
@@ -202,38 +278,93 @@ export function notaAlternativaMTB(tipo: TipoCategoriaMTBEspecial): string {
  * y servidor (qué se acepta), para que la vista previa y el guardado jamás
  * diverjan.
  *
+ * GOBERNADA POR LA CONFIGURACIÓN DEL PANEL (fuente única de verdad):
+ *  - GÉNERO: si la fila trae M/F, la fila manda (el organizador puede crear
+ *    «E-Bike Femenino» y sale para damas). Fila mixta/abierta → el fallback
+ *    histórico del tipo (Recreativo/100 kg/E-bike solo masculino, Seguridad
+ *    cualquier género).
+ *  - EDAD: si la fila trae rango explícito (minAge > 0 / maxAge entre 1 y 99),
+ *    la fila manda. Sin rango → fallback histórico (Recreativo ≥25, el resto
+ *    sin regla de edad propia).
+ *
  * @param tipo      tipo especial detectado por nombre
  * @param age       edad de competencia del corredor
  * @param gender    género del corredor (M/F/…)
  * @param rowGender género de la FILA del evento ("" = mixta/abierta)
+ * @param rowMinAge edad mínima configurada de la fila (0 = sin rango)
+ * @param rowMaxAge edad máxima configurada de la fila (0/≥100 = abierta)
  */
 export function validarReglaAlternativaMTB(
   tipo: TipoCategoriaMTBEspecial,
   age: number,
   gender: string | undefined,
-  rowGender?: string
+  rowGender?: string,
+  rowMinAge?: number,
+  rowMaxAge?: number
 ): { ok: boolean; error?: string } {
   const g = normalizeGender(gender);
-  if (tipo === "recreativo" && g !== "M") {
-    return { ok: false, error: "Recreativo solo está disponible en masculino." };
-  }
-  if (tipo === "recreativo" && age < 25) {
+  // Género de la FILA: solo M/F son restrictivos. «»/«MIXTO»/«MIX»/«ALL» =
+  // fila ABIERTA del panel (cualquier género). `undefined` (fila no hallada —
+  // llamadas legacy sin fila) conserva el fallback histórico del tipo.
+  const rgRaw = normalizeGender(rowGender);
+  const rg = rgRaw === "M" || rgRaw === "F" ? rgRaw : undefined;
+  const filaAbierta = rowGender !== undefined && !rg;
+  // ── GÉNERO: la fila manda cuando trae M/F; fallback histórico solo sin fila ──
+  if (rg && g && rg !== g) {
+    // La fila es de un género concreto y el corredor no es: el mensaje cita
+    // el género de la fila («masculino»/«femenino») para que el motivo sea
+    // claro aunque el organizador haya creado variantes nuevas.
     return {
       ok: false,
-      error: "Recreativo está disponible desde los 25 años en adelante.",
+      error: `Esta categoría está disponible solo para ${
+        rg === "M" ? "masculino" : "femenino"
+      }.`,
     };
   }
-  if (tipo === "cien_kg" && g !== "M") {
-    return { ok: false, error: "100 kg solo está disponible en masculino." };
+  if (!rg && !filaAbierta) {
+    if (tipo === "recreativo" && g !== "M") {
+      return { ok: false, error: "Recreativo solo está disponible en masculino." };
+    }
+    if (tipo === "cien_kg" && g !== "M") {
+      return { ok: false, error: "100 kg solo está disponible en masculino." };
+    }
+    if (tipo === "ebike" && g !== "M") {
+      return { ok: false, error: "E-Bike solo está disponible en masculino." };
+    }
+    // «seguridad»: cualquier género (M o F), sin regla de género propia.
   }
-  if (tipo === "ebike" && g !== "M") {
-    return { ok: false, error: "E-Bike solo está disponible en masculino." };
+  // ── EDAD: la fila manda cuando trae rango explícito; fallback histórico ──
+  const minFila =
+    Number.isFinite(rowMinAge) && (rowMinAge as number) > 0
+      ? (rowMinAge as number)
+      : tipo === "recreativo"
+        ? 25
+        : 0;
+  const maxFila =
+    Number.isFinite(rowMaxAge) &&
+    (rowMaxAge as number) > 0 &&
+    (rowMaxAge as number) < 100
+      ? (rowMaxAge as number)
+      : 999;
+  if (age < minFila) {
+    const nombreTipo =
+      tipo === "recreativo"
+        ? "Recreativo"
+        : tipo === "cien_kg"
+          ? "100 kg"
+          : tipo === "ebike"
+            ? "E-Bike"
+            : "Organismos de Seguridad";
+    return {
+      ok: false,
+      error: `${nombreTipo} está disponible desde ${edadTexto(minFila)} en adelante.`,
+    };
   }
-  // «seguridad»: cualquier género (M o F), sin tope de edad propio.
-  // Compatibilidad con el género de la fila del evento, si la fila es M/F:
-  const rg = normalizeGender(rowGender);
-  if (rg && g && rg !== g) {
-    return { ok: false, error: "Esta categoría no corresponde a tu género." };
+  if (maxFila < 999 && age > maxFila) {
+    return {
+      ok: false,
+      error: `Esta categoría está disponible hasta ${edadTexto(maxFila)}.`,
+    };
   }
   return { ok: true };
 }
@@ -270,7 +401,16 @@ export function filtrarAlternativasMTB<T extends FilaCategoriaBasica>(
     if ((row.modality || "").toUpperCase() === "DUPLA") continue;
     const tipo = tipoCategoriaEspecialMTB(row.name);
     if (!tipo) continue;
-    const regla = validarReglaAlternativaMTB(tipo, age, genero, row.gender);
+    // La FILA del panel manda: su género y su rango de edad cruzan con el
+    // corredor (fallback histórico del tipo si la fila no trae rango).
+    const regla = validarReglaAlternativaMTB(
+      tipo,
+      age,
+      genero,
+      row.gender,
+      row.minAge,
+      row.maxAge
+    );
     if (!regla.ok) continue;
     out.push(row);
   }

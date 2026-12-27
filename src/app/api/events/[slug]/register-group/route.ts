@@ -7,7 +7,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
 import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
-import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, tipoCategoriaEspecialMTB, validarReglaAlternativaMTB, type CategoryOption } from "@/lib/categories";
+import { calculateAge, edadTexto, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, tipoCategoriaEspecialMTB, validarReglaAlternativaMTB, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { shirtSizeValuesForEvent } from "@/lib/shirt-sizes";
 import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
@@ -429,7 +429,9 @@ export async function POST(
               tipoEspecial,
               age,
               p.gender,
-              row?.gender
+              row?.gender,
+              row?.minAge,
+              row?.maxAge
             );
             validation = regla.ok
               ? { valid: true }
@@ -560,7 +562,7 @@ export async function POST(
               const minA = Math.min(...rows.map((c) => c.minAge));
               return NextResponse.json(
                 {
-                  error: `${p.firstName} ${p.lastName}: la edad de competencia (${pAge} años) no entra en ninguna categoría de este evento — la categoría más joven pide mínimo ${minA} años bajo la regla de edad del evento. No se completó la inscripción del grupo.`,
+                  error: `${p.firstName} ${p.lastName}: la edad de competencia (${edadTexto(pAge)}) no entra en ninguna categoría de este evento — la categoría más joven pide mínimo ${edadTexto(minA)} bajo la regla de edad del evento. No se completó la inscripción del grupo.`,
                 },
                 { status: 400 }
               );

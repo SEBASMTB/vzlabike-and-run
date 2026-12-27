@@ -69,7 +69,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { formatEventDateLong } from "@/lib/date-utils";
 import { esSportCiclismo } from "@/lib/reglamento";
-import { calculateAge, filtrarAlternativasMTB, notaAlternativaMTB, tipoCategoriaEspecialMTB } from "@/lib/categories";
+import { calculateAge, edadTexto, filtrarAlternativasMTB, notaAlternativaMTB, rangoEdadDesdeCategorias, tipoCategoriaEspecialMTB } from "@/lib/categories";
 import { JerseySizeGuide } from "@/components/JerseySizeGuide";
 import {
   Dialog,
@@ -1139,31 +1139,9 @@ export function RegistrationWizard({
     return calculateAge(formData.partnerFechaNacimiento, event.date, event.ageCalcMode);
   }, [duplaMode, formData.partnerFechaNacimiento, event.date, event.ageCalcMode]);
 
-  const partnerBirthDateIssue = useMemo(() => {
-    if (!duplaMode || !formData.partnerFechaNacimiento) return null;
-    const d = parseAnyDate(formData.partnerFechaNacimiento);
-    if (!d) return "Fecha inválida — selecciona día, mes y año";
-    const age = calcAge(d);
-    if (age < 0) return "La fecha no puede ser futura — verifica el año";
-    if (age < 5) return "Edad mínima para inscribirse: 5 años";
-    if (age > 100) return "Verifica el año — la edad supera 100 años";
-    return null;
-  }, [duplaMode, formData.partnerFechaNacimiento]);
-
-  // Diagnóstico EN VIVO de la fecha de nacimiento: se muestra al instante
-  // bajo el campo (sin esperar al botón "Siguiente") para que el atleta
-  // nunca vea una edad absurda (p. ej. "-1 años") sin explicación. Esto
-  // ocurre cuando el año se escribe mal (p. ej. "27" → 2027 en el input).
-  const birthDateIssue = useMemo(() => {
-    if (!formData.fechaNacimiento) return null;
-    const d = parseAnyDate(formData.fechaNacimiento);
-    if (!d) return "Fecha inválida — selecciona día, mes y año";
-    const age = calcAge(d);
-    if (age < 0) return "La fecha no puede ser futura — verifica el año";
-    if (age < 5) return "Edad mínima para inscribirse: 5 años";
-    if (age > 100) return "Verifica el año — la edad supera 100 años";
-    return null;
-  }, [formData.fechaNacimiento]);
+  // (El diagnóstico EN VIVO de la fecha de nacimiento —birthDateIssue y
+  // partnerBirthDateIssue— vive junto al rango dinámico del evento, más
+  // abajo, porque depende de las categorías configuradas en el panel.)
 
   // ── Distancias (pestañas) del evento ──
   const eventDistances = useMemo(() => event.distances || [], [event.distances]);
@@ -1278,7 +1256,7 @@ export function RegistrationWizard({
       if (calculatedAge === null || partnerAge === null) return null;
       if (pool.some((c) => fits(c, calculatedAge) && fits(c, partnerAge)))
         return null;
-      return `Ninguna categoría de dupla acepta las edades de competencia de los dos integrantes (${calculatedAge} y ${partnerAge} años) bajo la regla de este evento. Verifica las fechas de nacimiento o contacta al organizador.`;
+      return `Ninguna categoría de dupla acepta las edades de competencia de los dos integrantes (${edadTexto(calculatedAge)} y ${edadTexto(partnerAge)}) bajo la regla de este evento. Verifica las fechas de nacimiento o contacta al organizador.`;
     }
     if (calculatedAge === null) return null;
     if (pool.some((c) => fits(c, calculatedAge))) return null;
@@ -1289,11 +1267,11 @@ export function RegistrationWizard({
     // Por debajo del mínimo configurado (caso típico: menores de 15 en
     // carreras 15+) → mensaje de edad mínima; encima del rango → rango.
     if (calculatedAge < minAge) {
-      return `La edad de competencia (${calculatedAge} años) no alcanza la edad mínima de esta modalidad (${minAge} años) bajo la regla del evento. Verifica la fecha de nacimiento o contacta al organizador.`;
+      return `La edad de competencia (${edadTexto(calculatedAge)}) no alcanza la edad mínima de esta modalidad (${edadTexto(minAge)}) bajo la regla del evento. Verifica la fecha de nacimiento o contacta al organizador.`;
     }
     return maxAge >= 999
-      ? `La edad de competencia (${calculatedAge} años) no entra en ninguna categoría de esta modalidad — la categoría más joven pide mínimo ${minAge} años. Verifica la fecha de nacimiento o contacta al organizador.`
-      : `La edad de competencia (${calculatedAge} años) no entra en ninguna categoría de esta modalidad (rango configurado: ${minAge}–${maxAge} años). Verifica la fecha de nacimiento o contacta al organizador.`;
+      ? `La edad de competencia (${edadTexto(calculatedAge)}) no entra en ninguna categoría de esta modalidad — la categoría más joven pide mínimo ${edadTexto(minAge)}. Verifica la fecha de nacimiento o contacta al organizador.`
+      : `La edad de competencia (${edadTexto(calculatedAge)}) no entra en ninguna categoría de esta modalidad (rango configurado: ${minAge}–${maxAge} años). Verifica la fecha de nacimiento o contacta al organizador.`;
   }, [
     categoriesForDistance,
     calculatedAge,
@@ -1303,10 +1281,90 @@ export function RegistrationWizard({
     formData.distanceId,
   ]);
 
+  // ─── RANGO DE EDAD DINÁMICO — CATEGORÍAS DEL EVENTO EN EL PANEL ───
+  // Fuente única de verdad: las filas de categoría que el organizador crea
+  // en el administrador (minAge/maxAge por fila y pestaña). Carrera infantil
+  // desde 4 o 6 años, carrera 15+, carrera solo para mayores — el formulario
+  // se adapta SOLO, sin valores quemados en el código. Usa el MISMO pool
+  // efectivo que el bloqueo por categoría (pestaña elegida → generales;
+  // dupla/individual/discapacidad) y excluye filas sintéticas (__…) para no
+  // inventar rangos de pestañas sin categorías.
+  const rangoEdad = useMemo(() => {
+    const reales = categoriesForDistance.filter(
+      (c) => !String(c.id || "").startsWith("__")
+    );
+    return rangoEdadDesdeCategorias(reales);
+  }, [categoriesForDistance]);
+
+  // Límites del <input type="date"> de nacimiento derivados del MISMO rango:
+  // el selector del navegador no ofrece fechas fuera de lo configurado en el
+  // panel (una fecha escrita a mano sigue cayendo en la validación en vivo).
+  // Año calendario: el más joven que cumple el piso nace el 31/12 de
+  // (año del evento − piso); el más viejo del techo, el 01/01 de
+  // (año del evento − techo). Event_day: fecha del evento − N años exactos.
+  const limitesFechaNacimiento = useMemo((): { min?: string; max: string } => {
+    const hoyISO = toInputDate(new Date());
+    const fechaEvento = parseAnyDate(String(event.date));
+    if (!fechaEvento || !rangoEdad.hasCats) return { max: hoyISO };
+    const modoEventDay =
+      (event.ageCalcMode || "calendar_year") === "event_day";
+    let maxDate: Date;
+    let minDate: Date | null = null;
+    if (modoEventDay) {
+      maxDate = new Date(fechaEvento);
+      maxDate.setFullYear(maxDate.getFullYear() - rangoEdad.minAge);
+      if (rangoEdad.maxAge < 999) {
+        minDate = new Date(fechaEvento);
+        minDate.setFullYear(minDate.getFullYear() - rangoEdad.maxAge);
+      }
+    } else {
+      const anioEvento = fechaEvento.getFullYear();
+      maxDate = new Date(anioEvento - rangoEdad.minAge, 11, 31);
+      if (rangoEdad.maxAge < 999) {
+        minDate = new Date(anioEvento - rangoEdad.maxAge, 0, 1);
+      }
+    }
+    const maxISO = toInputDate(maxDate);
+    return {
+      min: minDate ? toInputDate(minDate) : undefined,
+      max: maxISO > hoyISO ? hoyISO : maxISO,
+    };
+  }, [event.date, event.ageCalcMode, rangoEdad]);
+
+  // Diagnóstico EN VIVO de la fecha de nacimiento (titular): se muestra al
+  // instante bajo el campo, sin esperar al botón "Siguiente". El PISO de edad
+  // ya NO es un valor quemado (antes «5 años»): lo impone ageCategoryIssue
+  // con el rango configurado en el panel para ESTE evento (carrera infantil
+  // 4+, 15+, etc.). Aquí queda solo el sanity de la fecha: inválida, futura
+  // y el anti-error tipográfico >100 cuando el evento no cierra su techo por
+  // debajo de 100 (si lo cierra, ageCategoryIssue bloquea con el rango exacto).
+  const birthDateIssue = useMemo(() => {
+    if (!formData.fechaNacimiento) return null;
+    const d = parseAnyDate(formData.fechaNacimiento);
+    if (!d) return "Fecha inválida — selecciona día, mes y año";
+    const age = calcAge(d);
+    if (age < 0) return "La fecha no puede ser futura — verifica el año";
+    if (age > 100 && rangoEdad.maxAge >= 100)
+      return "Verifica el año — la edad supera 100 años";
+    return null;
+  }, [formData.fechaNacimiento, rangoEdad.maxAge]);
+
+  // Integrante 2 de la dupla: mismo sanity, mismo rango dinámico.
+  const partnerBirthDateIssue = useMemo(() => {
+    if (!duplaMode || !formData.partnerFechaNacimiento) return null;
+    const d = parseAnyDate(formData.partnerFechaNacimiento);
+    if (!d) return "Fecha inválida — selecciona día, mes y año";
+    const age = calcAge(d);
+    if (age < 0) return "La fecha no puede ser futura — verifica el año";
+    if (age > 100 && rangoEdad.maxAge >= 100)
+      return "Verifica el año — la edad supera 100 años";
+    return null;
+  }, [duplaMode, formData.partnerFechaNacimiento, rangoEdad.maxAge]);
+
   // Diagnóstico COMPLETO del campo fecha de nacimiento: sanity de la fecha
-  // (futura, <5, >100 — edad real de hoy) + bloqueo por edad de competencia
-  // (no entra en ninguna categoría bajo la regla del evento). Ambos bloquean
-  // el avance del Paso 1 y el envío final.
+  // (inválida, futura, >100 solo con techo abierto) + bloqueo por edad de
+  // competencia contra las categorías configuradas en el panel. Ambos
+  // bloquean el avance del Paso 1 y el envío final.
   const fechaNacimientoIssue = birthDateIssue || ageCategoryIssue;
   // Dupla: el integrante 2 comparte el bloqueo conjunto por edades
   const partnerFechaNacimientoIssue =
@@ -2318,7 +2376,7 @@ export function RegistrationWizard({
                     <span className="font-semibold text-gray-900">
                       {successData.fechaNacimiento}
                       {successData.edad !== null
-                        ? ` (${successData.edad} años)`
+                        ? ` (${edadTexto(successData.edad)})`
                         : ""}
                     </span>
                   </div>
@@ -2397,7 +2455,7 @@ export function RegistrationWizard({
                       <span className="font-semibold text-gray-900">
                         {successData.partnerFechaNacimiento || "—"}
                         {successData.partnerEdad !== null
-                          ? ` (${successData.partnerEdad} años)`
+                          ? ` (${edadTexto(successData.partnerEdad)})`
                           : ""}
                       </span>
                     </div>
@@ -2749,6 +2807,7 @@ export function RegistrationWizard({
                         calculatedAge,
                         birthDateIssue,
                         fechaNacimientoIssue,
+                        limitesFechaNacimiento,
                         errors,
                         update,
                         handleCedulaChange,
@@ -3004,6 +3063,9 @@ interface Step1Props {
   /** Diagnóstico COMPLETO de la fecha (sanity + bloqueo por edad de
    *  competencia bajo la regla del evento) — manda sobre birthDateIssue */
   fechaNacimientoIssue: string | null;
+  /** Límites min/max del <input type="date"> de nacimiento, derivados de
+   *  las categorías del evento configuradas en el panel (rango dinámico). */
+  limitesFechaNacimiento: { min?: string; max: string };
   errors: Partial<Record<keyof RegFormData | "waiverAccepted" | "reglamentoAccepted", string>>;
   update: <K extends keyof RegFormData>(field: K, value: RegFormData[K]) => void;
   handleCedulaChange: (value: string) => void;
@@ -3043,6 +3105,7 @@ function renderStep1({
   calculatedAge,
   birthDateIssue,
   fechaNacimientoIssue,
+  limitesFechaNacimiento,
   errors,
   update,
   handleCedulaChange,
@@ -3477,7 +3540,8 @@ function renderStep1({
             type="date"
             value={formData.fechaNacimiento}
             onChange={(e) => update("fechaNacimiento", e.target.value)}
-            max={toInputDate(new Date())}
+            min={limitesFechaNacimiento.min}
+            max={limitesFechaNacimiento.max}
             aria-invalid={!!errors.fechaNacimiento || !!fechaNacimientoIssue}
           />
           <FieldError message={errors.fechaNacimiento} />
@@ -3500,7 +3564,7 @@ function renderStep1({
                   fechaNacimientoIssue ? "text-red-600" : "text-gray-800"
                 }`}
               >
-                {calculatedAge} años
+                {edadTexto(calculatedAge)}
               </span>
             ) : (
               <span className="text-gray-400">
@@ -3845,7 +3909,8 @@ function renderStep1({
                 type="date"
                 value={formData.partnerFechaNacimiento}
                 onChange={(e) => update("partnerFechaNacimiento", e.target.value)}
-                max={toInputDate(new Date())}
+                min={limitesFechaNacimiento.min}
+                max={limitesFechaNacimiento.max}
                 aria-invalid={!!errors.partnerFechaNacimiento || !!partnerFechaNacimientoIssue}
               />
               <FieldError message={errors.partnerFechaNacimiento} />
@@ -3868,7 +3933,7 @@ function renderStep1({
                       partnerFechaNacimientoIssue ? "text-red-600" : "text-gray-800"
                     }`}
                   >
-                    {partnerAge} años
+                    {edadTexto(partnerAge)}
                   </span>
                 ) : (
                   <span className="text-gray-400">
@@ -4242,9 +4307,9 @@ function renderStep2({
                 </p>
                 <p className="mt-0.5 leading-relaxed">
                   {calculatedAge !== null
-                    ? `Edad del titular: ${calculatedAge} años${
+                    ? `Edad del titular: ${edadTexto(calculatedAge)}${
                         partnerAge !== null
-                          ? ` · edad del integrante 2: ${partnerAge} años`
+                          ? ` · edad del integrante 2: ${edadTexto(partnerAge)}`
                           : " · falta la fecha del integrante 2 en el Paso 1"
                       }. `
                     : ""}
@@ -4326,7 +4391,7 @@ function renderStep2({
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-6 text-center">
             <AlertCircle className="mx-auto size-6 text-red-500" />
             <p className="mt-2 text-sm font-semibold text-red-700">
-              No hay categoría disponible para {calculatedAge} años
+              No hay categoría disponible para {edadTexto(calculatedAge)}
               {formData.genero === "F" ? " (Femenino)" : formData.genero === "M" ? " (Masculino)" : ""}
             </p>
             <p className="mt-1 text-xs text-red-500">
@@ -4385,10 +4450,10 @@ function renderStep2({
                 <p className="mt-2 flex items-center gap-1 text-[11px] text-gray-400">
                   <Lock className="size-3" />
                   {isDiscapacidadCategory
-                    ? `Categoría Discapacidad de ${selectedDistance?.label || "esta distancia"} · tu edad real: ${calculatedAge} años`
+                    ? `Categoría Discapacidad de ${selectedDistance?.label || "esta distancia"} · tu edad real: ${edadTexto(calculatedAge)}`
                     : esEleccionManual
                     ? `Alternativa elegida por ti · tu categoría por edad sigue siendo ${categoriaSugerida?.name || "—"}`
-                    : `Calculada con tu edad de competencia: ${calculatedAge} años`}
+                    : `Calculada con tu edad de competencia: ${edadTexto(calculatedAge)}`}
                 </p>
               </div>
               <div className="shrink-0 text-right">
@@ -4477,7 +4542,7 @@ function renderStep2({
                         </span>
                         {tipo && (
                           <span className="mt-0.5 block text-[11px] text-blue-600">
-                            {notaAlternativaMTB(tipo)}
+                            {notaAlternativaMTB(tipo, c.minAge, c.maxAge, c.gender)}
                           </span>
                         )}
                       </span>

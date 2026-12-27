@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendPreRegistrationEmail, sendOrganizerNotificationEmail } from "@/lib/email";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
-import { calculateAge, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, tipoCategoriaEspecialMTB, validarReglaAlternativaMTB, type CategoryOption } from "@/lib/categories";
+import { calculateAge, edadTexto, parseEventCategories, validateMTBCategory, validateGenericCategory, getCategoriesForSport, parseDateDDMMYYYY, rangoEdadDesdeCategorias, tipoCategoriaEspecialMTB, validarReglaAlternativaMTB, type CategoryOption } from "@/lib/categories";
 import { rateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { verifyTurnstile, turnstileErrorResponse } from "@/lib/turnstile";
 import { shirtSizeValuesForEvent } from "@/lib/shirt-sizes";
@@ -156,8 +156,10 @@ export async function POST(
     }
 
     // ── Validación server-side de la fecha de nacimiento (anti-basura) ──
-    // Acepta DD/MM/YYYY (wizard) o YYYY-MM-DD; rechaza fechas futuras,
-    // menores de 5 años y edades imposibles (>100).
+    // Acepta DD/MM/YYYY (wizard) o YYYY-MM-DD; rechaza fechas futuras aquí,
+    // y el PISO/TECHO de edad se valida MÁS ABAJO con el rango DINÁMICO de
+    // las categorías del evento configuradas en el panel (carrera infantil
+    // desde 4 o 6 años, carrera 15+, etc.) — nada de valores quemados.
     const dobParsed = dateOfBirth.includes("/")
       ? parseDateDDMMYYYY(dateOfBirth)
       : /^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)
@@ -182,12 +184,9 @@ export async function POST(
         { status: 400 }
       );
     }
-    if (ageToday < 5 || ageToday > 100) {
-      return NextResponse.json(
-        { error: "Fecha de nacimiento no válida. Verifica el año." },
-        { status: 400 }
-      );
-    }
+    // (El piso de edad legado 5/techo 100 se aplica MÁS ABAJO, tras cargar
+    // el evento y sus categorías: si el organizador configuró una carrera
+    // infantil o 15+, el rango de SUS categorías manda sobre el legado.)
 
     if (!paymentMethod) {
       return NextResponse.json(
@@ -242,6 +241,40 @@ export async function POST(
       event.date.toISOString(),
       event.ageCalcMode || "calendar_year"
     );
+
+    // ── EDAD MÍNIMA DINÁMICA desde las CATEGORÍAS DEL EVENTO (panel admin) ──
+    // Fuente única de verdad: las filas de categoría del organizador
+    // (minAge/maxAge por fila). Si creó una carrera infantil (4+, 6+) o solo
+    // para mayores de 15/18, el servidor se adapta SOLO — igual que el
+    // formulario público, que deriva el MISMO rango de /categories. Sin
+    // categorías configuradas se conserva el piso LEGADO de 5 años
+    // (compatibilidad con eventos antiguos sin configuración). El techo
+    // >100 queda como anti-error tipográfico.
+    let edadMinimaEvento = 5;
+    try {
+      const filasEvento = await db.category.findMany({
+        where: { eventId: event.id },
+        select: { minAge: true, maxAge: true },
+      });
+      const rango = rangoEdadDesdeCategorias(filasEvento);
+      if (rango.hasCats) edadMinimaEvento = rango.minAge;
+    } catch {
+      // Categorías no legibles → piso legado (no bloquea por falla técnica)
+    }
+    if (competitionAge < edadMinimaEvento) {
+      return NextResponse.json(
+        {
+          error: `La edad de competencia (${edadTexto(competitionAge)}) no alcanza la edad mínima del evento (${edadTexto(edadMinimaEvento)}), configurada en sus categorías. No se completó la inscripción.`,
+        },
+        { status: 400 }
+      );
+    }
+    if (ageToday > 100) {
+      return NextResponse.json(
+        { error: "Fecha de nacimiento no válida. Verifica el año." },
+        { status: 400 }
+      );
+    }
 
     // ── Métodos y pasarelas habilitados por el organizador (sección 3) ──
     // El filtro que ve el formulario público se refuerza AQUÍ server-side:
@@ -551,7 +584,9 @@ export async function POST(
             tipoEspecial,
             age,
             gender,
-            row?.gender
+            row?.gender,
+            row?.minAge,
+            row?.maxAge
           );
           validation = regla.ok
             ? { valid: true }
@@ -809,10 +844,10 @@ export async function POST(
             // rango completo → mensaje de rango.
             const msg =
               competitionAge < minA
-                ? `La edad de competencia (${competitionAge} años) no alcanza la edad mínima del evento (${minA} años) bajo la regla de edad: ${modoRegla}. No se completó la inscripción.`
+                ? `La edad de competencia (${edadTexto(competitionAge)}) no alcanza la edad mínima del evento (${edadTexto(minA)}) bajo la regla de edad: ${modoRegla}. No se completó la inscripción.`
                 : maxA >= 999
-                  ? `La edad de competencia (${competitionAge} años) no entra en ninguna categoría de este evento — la categoría más joven pide mínimo ${minA} años (regla de edad: ${modoRegla}). No se completó la inscripción.`
-                  : `La edad de competencia (${competitionAge} años) no entra en ninguna categoría de este evento (rango configurado: ${minA}–${maxA} años). No se completó la inscripción.`;
+                  ? `La edad de competencia (${edadTexto(competitionAge)}) no entra en ninguna categoría de este evento — la categoría más joven pide mínimo ${edadTexto(minA)} (regla de edad: ${modoRegla}). No se completó la inscripción.`
+                  : `La edad de competencia (${edadTexto(competitionAge)}) no entra en ninguna categoría de este evento (rango configurado: ${minA}–${maxA} años). No se completó la inscripción.`;
             return NextResponse.json(
               { error: msg },
               { status: 400 }

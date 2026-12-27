@@ -5,7 +5,9 @@ import { composeReglamentoEvento } from "@/lib/reglamento-documento";
 import { evaluateRegistrationWindow } from "@/lib/registration-window";
 import {
   calculateAge,
+  edadTexto,
   parseEventCategories,
+  rangoEdadDesdeCategorias,
   validateMTBCategory,
   validateGenericCategory,
   getCategoriesForSport,
@@ -74,8 +76,17 @@ interface DuplaMember {
   shirtSize?: string;
 }
 
-/** Valida y normaliza UN integrante (mismas reglas anti-basura que /register) */
-function validateMember(m: DuplaMember): { error: string } | { dob: Date } {
+/** Valida y normaliza UN integrante (mismas reglas anti-basura que /register).
+ *  `edadMinimaEvento`: piso DINÁMICO derivado de las categorías del evento
+ *  configuradas en el panel (carrera infantil 4+, 15+, etc.). Sin categorías
+ *  configuradas el llamador conserva el piso LEGADO de 5. El piso compara la
+ *  EDAD DE COMPETENCIA bajo la regla del evento — LA MISMA regla que
+ *  /register y el wizard — y el >100 queda como anti-error tipográfico. */
+function validateMember(
+  m: DuplaMember,
+  edadMinimaEvento: number,
+  event: { date: Date; ageCalcMode?: string | null }
+): { error: string } | { dob: Date } {
   if (
     !m.firstName ||
     !m.lastName ||
@@ -110,9 +121,23 @@ function validateMember(m: DuplaMember): { error: string } | { dob: Date } {
       error: `La fecha de nacimiento de ${m.firstName} no puede ser futura. Verifica el año.`,
     };
   }
-  if (ageToday < 5 || ageToday > 100) {
+  if (ageToday > 100) {
     return {
       error: `Fecha de nacimiento de ${m.firstName} no válida. Verifica el año.`,
+    };
+  }
+  // El piso compara la EDAD DE COMPETENCIA bajo la regla del evento (Año
+  // Calendario por defecto) — la MISMA regla que aplica /register: un
+  // muchacho que cumple el piso durante el año de la carrera pasa, aunque
+  // hoy aún no lo haya cumplido.
+  const competitionAge = calculateAge(
+    m.dateOfBirth,
+    event.date.toISOString(),
+    event.ageCalcMode || "calendar_year"
+  );
+  if (competitionAge < edadMinimaEvento) {
+    return {
+      error: `${m.firstName} no alcanza la edad mínima del evento (${edadTexto(edadMinimaEvento)}), configurada en sus categorías. Verifica la fecha de nacimiento.`,
     };
   }
   return { dob: dobParsed };
@@ -270,10 +295,40 @@ export async function POST(
       );
     }
 
-    // ── Validación de ambos integrantes ──
-    const v1 = validateMember(member);
+    // ── El evento se carga ANTES de validar a los integrantes: la edad
+    // mínima de la dupla es DINÁMICA, derivada de las categorías que el
+    // organizador configuró en el panel (mismo criterio que /register y el
+    // wizard — carrera infantil 4+, carrera 15+, sin valores quemados).
+    const event = await db.event.findUnique({ where: { slug } });
+    if (!event) {
+      return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
+    }
+
+    // ── BORRADOR (clonación de eventos): published = 0 → sin inscripciones ──
+    // Idéntico al guard del registro individual: el clon inactivo responde
+    // 404 (como un evento inexistente) hasta que el admin lo active.
+    if (!event.published) {
+      return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
+    }
+
+    // Piso de edad del evento: el MENOR minAge de sus categorías. Sin
+    // categorías configuradas → piso legado de 5 (compatibilidad).
+    let edadMinimaEvento = 5;
+    try {
+      const filasEvento = await db.category.findMany({
+        where: { eventId: event.id },
+        select: { minAge: true, maxAge: true },
+      });
+      const rango = rangoEdadDesdeCategorias(filasEvento);
+      if (rango.hasCats) edadMinimaEvento = rango.minAge;
+    } catch {
+      // Categorías no legibles → piso legado (no bloquea por falla técnica)
+    }
+
+    // ── Validación de ambos integrantes (con el piso dinámico) ──
+    const v1 = validateMember(member, edadMinimaEvento, event);
     if ("error" in v1) return NextResponse.json({ error: v1.error }, { status: 400 });
-    const v2 = validateMember(partner);
+    const v2 = validateMember(partner, edadMinimaEvento, event);
     if ("error" in v2) return NextResponse.json({ error: v2.error }, { status: 400 });
 
     const cedula1 = (member.idNumber || "").toUpperCase().trim();
@@ -314,17 +369,9 @@ export async function POST(
       );
     }
 
-    const event = await db.event.findUnique({ where: { slug } });
-    if (!event) {
-      return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
-    }
-
-    // ── BORRADOR (clonación de eventos): published = 0 → sin inscripciones ──
-    // Idéntico al guard del registro individual: el clon inactivo responde
-    // 404 (como un evento inexistente) hasta que el admin lo active.
-    if (!event.published) {
-      return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
-    }
+    // (La carga del evento y su guard de publicación viven MÁS ARRIBA:
+    // la edad mínima dinámica de las categorías rige la validación de los
+    // integrantes antes que cualquier otra regla.)
 
     // ── Métodos y pasarelas habilitados (mismo guard server-side que
     // /register): la selección explícita del panel manda también en dupla.

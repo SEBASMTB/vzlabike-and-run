@@ -115,6 +115,7 @@ B14 = {
     "estado": "Distrito Capital",
     "ciudad": "Caracas",
     "waiverAccepted": True,
+    "reglamentoAccepted": True,
 }
 b = dict(B14, category="Juvenil Varones", paymentMethod="movil", paymentRef="E2EEDADCAL01", paymentBank="Banesco")
 st, hd, body = req("POST", "/api/events/e2e-edad-cal/register", b, USER_COOKIE)
@@ -165,6 +166,7 @@ B30 = {
     "estado": "Distrito Capital",
     "ciudad": "Caracas",
     "waiverAccepted": True,
+    "reglamentoAccepted": True,
 }
 b = dict(B30, category="Juvenil Damas", paymentMethod="movil", paymentRef="E2EEDADRE01")
 st, hd, body = req("POST", "/api/events/e2e-edad-cal/register", b, USER_COOKIE)
@@ -234,15 +236,17 @@ PARTNER16 = {
 }
 b = dict({"member": MEMBER30, "partner": PARTNER14, "category": "Libre",
           "estado": "Distrito Capital", "ciudad": "Caracas", "pais": "Venezuela"},
-         paymentMethod="movil", paymentRef="E2EEDADDUP01", waiverAccepted=True)
+         paymentMethod="movil", paymentRef="E2EEDADDUP01", waiverAccepted=True, reglamentoAccepted=True)
 st, hd, body = req("POST", "/api/events/e2e-edad-cal/register-dupla", b, USER_COOKIE)
 err = err_of(body)
 check("dupla 30 + 14(calendario) → 400 (ninguna fila acepta a ambos)", st == 400, f"{st} {err[:110]}")
-check("mensaje conjunta de edades de competencia", "edades de competencia" in err, err[:110])
+# El piso DINÁMICO del evento (categorías del panel: 15+) rechaza al menor
+# ANTES del chequeo conjunta — mismo 400, motivo más preciso.
+check("motivo cita la edad mínima del evento (15 años)", "15 años" in err, err[:110])
 
 b = dict({"member": MEMBER30, "partner": PARTNER16, "category": "Libre",
           "estado": "Distrito Capital", "ciudad": "Caracas", "pais": "Venezuela"},
-         paymentMethod="movil", paymentRef="E2EEDADDUP02", waiverAccepted=True)
+         paymentMethod="movil", paymentRef="E2EEDADDUP02", waiverAccepted=True, reglamentoAccepted=True)
 st, hd, body = req("POST", "/api/events/e2e-edad-cal/register-dupla", b, USER_COOKIE)
 check("dupla 30 + 16 → 201 (Libre 15-99 acepta a ambos)", st in (200, 201), f"{st} {err_of(body)[:110]}")
 
@@ -264,6 +268,7 @@ b = {
     "paymentMethod": "movil",
     "paymentRef": "E2EEDADGRP01",
     "waiverAccepted": True,
+    "reglamentoAccepted": True,
     "estado": "Distrito Capital",
     "ciudad": "Caracas",
     "pais": "Venezuela",
