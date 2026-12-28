@@ -12,6 +12,7 @@
 export const dynamic = "force-dynamic";
 
 import { db } from "@/lib/db";
+import { quotaWhere } from "@/lib/quotas";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(
@@ -32,6 +33,14 @@ export async function GET(
         distance: true,
         maxParticipants: true,
         status: true,
+        // Interruptores/números «al público» configurados en el panel: la
+        // tarjeta de cupos de ESTA página lee EXACTAMENTE la misma
+        // configuración que la tarjeta del evento (showQuotaBar gobierna la
+        // visibilidad; publicSpotsRemaining/publicSpotsMax son los números
+        // «de vitrina» editables a mano, NULL = mostrar los reales).
+        showQuotaBar: true,
+        publicSpotsRemaining: true,
+        publicSpotsMax: true,
         // Interruptor del organizador: ocultar la lista pública de inscritos
         // (el enlace «Ver lista de inscritos» desaparece de la ficha y esta
         // API responde 403). La vista de administrador NUNCA se afecta (el
@@ -127,6 +136,44 @@ export async function GET(
 
     const confirmed = participants.filter((p) => p.status === "CONFIRMADO").length;
 
+    // ── CUPOS AL PÚBLICO: MISMO estado y MISMO valor que la tarjeta ──
+    // La tarjeta del evento muestra la barra/contador gobernada por
+    // showQuotaBar con los números «de vitrina» (publicSpotsRemaining /
+    // publicSpotsMax) o los reales si el organizador no fija ninguno. El
+    // recuadro de cupos de la lista de inscritos lee EXACTAMENTE la misma
+    // configuración del admin (mismo estado, mismo número) — y cuando el
+    // organizador apaga el contador, el cliente esconde aquí la tarjeta
+    // «Cupos libres» y el bloque «Quedan N cupos disponibles».
+    // El conteo REAL (quotaTaken/maxParticipants) queda INTACTO para el
+    // admin y el cronometraje (Chrone Score / RACE RESULT 14).
+    const showQuotaBar = (event.showQuotaBar as unknown) !== false;
+
+    // Cupo ocupado REAL con el MISMO criterio de la ficha pública
+    // (quotaWhere: APPROVED + PENDING — REJECTED libera cupo de inmediato).
+    let quotaTaken = participants.length;
+    try {
+      quotaTaken = await db.registration.count({
+        where: quotaWhere(event.id),
+      });
+    } catch {
+      // fallback: el total publicado de esta lista
+    }
+    const realRemaining = Math.max(0, event.maxParticipants - quotaTaken);
+
+    // Números «de vitrina»: los del panel si existen; si no, los reales
+    // (misma fórmula que EventDetailPage — nunca divergen).
+    const cuposShown =
+      event.publicSpotsRemaining != null &&
+      Number.isFinite(Number(event.publicSpotsRemaining))
+        ? Math.max(0, Math.floor(Number(event.publicSpotsRemaining)))
+        : realRemaining;
+    const cuposMaxShown =
+      event.publicSpotsMax != null &&
+      Number.isFinite(Number(event.publicSpotsMax)) &&
+      Number(event.publicSpotsMax) > 0
+        ? Math.floor(Number(event.publicSpotsMax))
+        : event.maxParticipants;
+
     return NextResponse.json(
       {
         event: {
@@ -142,8 +189,14 @@ export async function GET(
           total: participants.length,
           confirmed,
           pending: participants.length - confirmed,
-          cupos: Math.max(0, event.maxParticipants - participants.length),
+          // «Cupos disponibles» que ve el público — el MISMO valor que la
+          // tarjeta del evento (vitrina del admin o reales por defecto).
+          cupos: cuposShown,
+          cuposMax: cuposMaxShown,
         },
+        // Interruptor del panel: el cliente esconde el contador de cupos
+        // (tarjeta «Cupos libres» + bloque «Quedan N cupos…») si está apagado.
+        showQuotaBar,
         participants,
       },
       {

@@ -39,7 +39,11 @@ interface Stats {
   total: number;
   confirmed: number;
   pending: number;
+  /** «Cupos disponibles» que ve el público — MISMO valor que la tarjeta
+   *  del evento (vitrina del admin o reales por defecto). */
   cupos: number;
+  /** Tope «de vitrina» mostrado — mismo tope que la tarjeta del evento. */
+  cuposMax?: number;
 }
 
 interface Participante {
@@ -57,6 +61,9 @@ interface Participante {
 interface ParticipantesResponse {
   event: EventInfo;
   stats: Stats;
+  /** Interruptor del panel (showQuotaBar): false = el organizador ocultó
+   *  el contador de cupos — aquí también se esconde. */
+  showQuotaBar?: boolean;
   participants: Participante[];
 }
 
@@ -158,6 +165,11 @@ export function ListaInscritosClient({ slug }: { slug: string }) {
 
   const { event, stats } = data;
 
+  // Interruptor del organizador (panel admin): el contador de cupos de esta
+  // página lee el MISMO estado que la tarjeta del evento. Apagado → se
+  // esconden la tarjeta «Cupos libres» y el bloque «Quedan N cupos…».
+  const showQuotaBar = data.showQuotaBar !== false;
+
   // ============================================================
   // Content
   // ============================================================
@@ -196,8 +208,17 @@ export function ListaInscritosClient({ slug }: { slug: string }) {
               </span>
             </div>
 
-            {/* Stats */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-7">
+            {/* Stats — la tarjeta «Cupos libres» sigue el interruptor del
+                panel (showQuotaBar): ocultada junto con el bloque de cupos
+                cuando el organizador apaga el contador; «Mostrando N de M
+                participantes» (la lista en sí) la gobierna el interruptor
+                independiente de la lista. */}
+            <div
+              className={cn(
+                "grid grid-cols-2 gap-3 mt-7",
+                showQuotaBar ? "sm:grid-cols-4" : "sm:grid-cols-3"
+              )}
+            >
               <div className="bg-white/10 backdrop-blur rounded-xl px-4 py-3 border border-white/20">
                 <p className="text-xs text-white/75 flex items-center gap-1.5">
                   <ListOrdered className="size-3.5" /> Inscritos
@@ -220,12 +241,14 @@ export function ListaInscritosClient({ slug }: { slug: string }) {
                   {stats.pending}
                 </p>
               </div>
-              <div className="bg-white/10 backdrop-blur rounded-xl px-4 py-3 border border-white/20">
-                <p className="text-xs text-white/75 flex items-center gap-1.5">
-                  <Users className="size-3.5" /> Cupos libres
-                </p>
-                <p className="text-2xl font-bold mt-0.5">{stats.cupos}</p>
-              </div>
+              {showQuotaBar && (
+                <div className="bg-white/10 backdrop-blur rounded-xl px-4 py-3 border border-white/20">
+                  <p className="text-xs text-white/75 flex items-center gap-1.5">
+                    <Users className="size-3.5" /> Cupos libres
+                  </p>
+                  <p className="text-2xl font-bold mt-0.5">{stats.cupos}</p>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -343,8 +366,11 @@ export function ListaInscritosClient({ slug }: { slug: string }) {
             </div>
           </div>
 
-          {/* CTA inscripción */}
-          {event.status !== "cancelled" && stats.cupos > 0 && (
+          {/* CTA inscripción — el recuadro de cupos lee el MISMO estado y el
+              MISMO valor configurado en el admin que la tarjeta del evento:
+              si el contador está apagado se esconde; si está encendido muestra
+              el número «de vitrina» (o los reales si no se configuró uno). */}
+          {event.status !== "cancelled" && showQuotaBar && stats.cupos > 0 && (
             <div className="mt-6 bg-gray-50 rounded-xl border p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
                 <p className="font-semibold text-foreground">
