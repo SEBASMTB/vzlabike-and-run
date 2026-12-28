@@ -260,3 +260,47 @@
 .vbr-scroll [data-slot="table-container"] {
   overflow-x: visible !important;
 }
+
+/* ═══ CAMPOS OBLIGATORIOS del wizard de inscripción — visibles de un vistazo ═══
+   Cada grupo obligatorio es <div><label>…<span.req-star>*</span></label>
+   <input|select></div>. Con :has() se destaca el campo completo SIN tocar el
+   JSX de los 30+ campos: borde más definido/contrastado, fondo sutil mientras
+   está vacío, etiqueta reforzada y buen target táctil en pantallas pequeñas.
+   (:has() — soportado por Chrome/Edge 105+, Safari 15.4+, Firefox 121+;
+   navegadores sin soporte simplemente conservan el aspecto actual, sin rotura.) */
+.vbr-wizard div:has(> label .req-star) > label {
+  font-weight: 600;
+  color: #111827;
+}
+.vbr-wizard div:has(> label .req-star) > input,
+.vbr-wizard div:has(> label .req-star) > button[data-slot="select-trigger"] {
+  border-color: rgb(100, 116, 139);
+  box-shadow: 0 0 0 1px rgba(100, 116, 139, 0.22);
+}
+/* Vacío (placeholder del input visible) → fondo ámbar sutil de «pendiente» */
+.vbr-wizard div:has(> label .req-star) > input:placeholder-shown:not(:focus) {
+  background-color: rgba(254, 249, 231, 0.75);
+  border-color: rgb(217, 119, 6);
+}
+/* Con error de validación → rojo dominante (mismo tono que FieldError) */
+.vbr-wizard div:has(> label .req-star) > input[aria-invalid="true"],
+.vbr-wizard div:has(> label .req-star) > button[data-slot="select-trigger"][aria-invalid="true"] {
+  border-color: var(--destructive);
+  background-color: rgba(254, 226, 226, 0.55);
+}
+/* Móvil: targets táctiles cómodos, tipografía que evita el zoom de iOS y
+   respiración vertical extra entre campos obligatorios */
+@media (max-width: 640px) {
+  .vbr-wizard div:has(> label .req-star) > input,
+  .vbr-wizard div:has(> label .req-star) > button[data-slot="select-trigger"] {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .vbr-wizard div:has(> label .req-star) > label {
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+  .vbr-wizard div:has(> label .req-star) {
+    margin-bottom: 0.375rem;
+  }
+}

@@ -7,7 +7,19 @@
 ## 📋 PROMPT DE RESUMEN Y ESTADO ACTUAL
 
 ```
-Estoy trabajando en el proyecto VzlaBike and Run, una plataforma de cronometraje deportivo
+Estoy trabajando en el proyecto VzlaBike and Run
+
+== LO MÁS RECIENTE (2026-12-28, §CUPOS-PUB de PROYECTO-ESTADO.md) ==
+- CUPOS AL PÚBLICO: 4 columnas nuevas en Event (showQuotaBar, publicSpotsRemaining,
+  publicSpotsMax, showParticipantsList) — interruptores y números de vitrina
+  («25 de 1400») editables desde el panel SIN tocar el conteo real de Turso:
+  la inscripción, el botón de agotado y el panel siguen gobernados por
+  quotaTaken/maxParticipants reales. Página /inscritos bloqueada con 403 cuando
+  el enlace está oculto. UI en EventFormPage (editor completo) y en el diálogo
+  del listado. Banner CUPOS AGOTADOS con tipografía industrial + botón rojo sólido.
+  Campos obligatorios (*) del wizard destacados con CSS :has() (.req-star +
+  .vbr-wizard en globals.css). E2E e2e_cupos_publico.py 33/33.
+, una plataforma de cronometraje deportivo
 en Next.js 16 + Prisma 6 + Tailwind CSS 4 + Turso.
 
 == ESTADO DEL PROYECTO ==

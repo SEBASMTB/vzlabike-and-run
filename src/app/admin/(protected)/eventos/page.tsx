@@ -101,6 +101,11 @@ interface Event {
   quotaTaken?: number;
   // Total de inscripciones del evento (todas las estados) — viene de la API.
   registrationCount?: number;
+  // ── Cupos AL PÚBLICO (config editable en el diálogo) ──
+  showQuotaBar?: boolean | number;
+  publicSpotsRemaining?: number | null;
+  publicSpotsMax?: number | null;
+  showParticipantsList?: boolean | number;
 }
 
 interface FormData {
@@ -128,6 +133,16 @@ interface FormData {
   ageCalcMode: string;
   categoryInterval: string;
   hasShirt: boolean;
+  // ── Cupos AL PÚBLICO (visualización editable; el conteo REAL de la BD
+  //    y el cupo máximo real NUNCA cambian — solo lo que ve el público) ──
+  // Interruptor de la barra/contador «Cupos disponibles» público
+  showQuotaBar: boolean;
+  // Número de disponibles que ve el público — "" = mostrar el real
+  publicSpotsRemaining: string;
+  // Cupo máximo total que ve el público — "" = mostrar el real
+  publicSpotsMax: string;
+  // Interruptor del enlace público «Ver lista de inscritos (N)»
+  showParticipantsList: boolean;
 }
 
 const emptyForm: FormData = {
@@ -155,6 +170,11 @@ const emptyForm: FormData = {
   ageCalcMode: "calendar_year",
   categoryInterval: "10",
   hasShirt: true,
+  // Cupos al público: por defecto se muestra TODO con los números reales
+  showQuotaBar: true,
+  publicSpotsRemaining: "",
+  publicSpotsMax: "",
+  showParticipantsList: true,
 };
 
 // ============================================================
@@ -287,6 +307,18 @@ export default function AdminEventosPage() {
       ageCalcMode: event.ageCalcMode || "calendar_year",
       categoryInterval: (event as any).categoryInterval || "10",
       hasShirt: event.hasShirt !== undefined ? event.hasShirt : true,
+      // Cupos al público (0/1 de SQLite → boolean; null → "" = reales)
+      showQuotaBar: event.showQuotaBar !== undefined ? Boolean(event.showQuotaBar) : true,
+      publicSpotsRemaining:
+        event.publicSpotsRemaining === null || event.publicSpotsRemaining === undefined
+          ? ""
+          : String(event.publicSpotsRemaining),
+      publicSpotsMax:
+        event.publicSpotsMax === null || event.publicSpotsMax === undefined
+          ? ""
+          : String(event.publicSpotsMax),
+      showParticipantsList:
+        event.showParticipantsList !== undefined ? Boolean(event.showParticipantsList) : true,
     });
     setFormError("");
     setDialogOpen(true);
@@ -654,6 +686,17 @@ export default function AdminEventosPage() {
         ...formData,
         slug: finalSlug,
         date: new Date(formData.date).toISOString(),
+        // Cupos al público: "" = mostrar los números reales (null en BD).
+        // La API POST (crear) y PUT (editar) aceptan string/number/null y
+        // validan el entero ≥ 0 — el conteo real jamás se toca.
+        publicSpotsRemaining:
+          formData.publicSpotsRemaining === ""
+            ? null
+            : Number(formData.publicSpotsRemaining),
+        publicSpotsMax:
+          formData.publicSpotsMax === ""
+            ? null
+            : Number(formData.publicSpotsMax),
       };
 
       const url = editingEvent
@@ -1053,6 +1096,99 @@ export default function AdminEventosPage() {
             <div>
               <Label htmlFor="maxParticipants">Máx. Participantes</Label>
               <Input id="maxParticipants" type="number" min={1} value={formData.maxParticipants} onChange={(e) => setFormData((p) => ({ ...p, maxParticipants: parseInt(e.target.value) || 500 }))} className="mt-1" />
+              <p className="text-xs text-muted-foreground mt-1">
+                Cupo máximo REAL del evento (control interno y validación de inscripciones).
+              </p>
+            </div>
+
+            {/* ── CUPOS AL PÚBLICO (creación de urgencia, SOLO visual) ──
+                El conteo REAL de inscritos (quotaTaken) y el cupo máximo real
+                quedan INTACTOS en BD para el control interno y el
+                cronometraje: aquí se decide únicamente lo que ve el público
+                en la tarjeta del evento. */}
+            <SectionTitle>Cupos al público (urgencia)</SectionTitle>
+
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-4 sm:col-span-2">
+              {/* Interruptor: barra y contador «Cupos disponibles» */}
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">
+                    Mostrar barra «Cupos disponibles» al público
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Apaga para OCULTAR la barra y el contador de cupos en la tarjeta pública del evento.
+                  </p>
+                </div>
+                <Switch
+                  checked={formData.showQuotaBar}
+                  onCheckedChange={(v) => setFormData((p) => ({ ...p, showQuotaBar: v }))}
+                  aria-label="Mostrar barra de cupos disponibles al público"
+                />
+              </div>
+
+              <div className="border-t" />
+
+              {/* Números que ve el público (editables a mano) */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="publicSpotsRemaining">Cupos disponibles que ve el público</Label>
+                  <Input
+                    id="publicSpotsRemaining"
+                    type="number"
+                    min={0}
+                    value={formData.publicSpotsRemaining}
+                    onChange={(e) => setFormData((p) => ({ ...p, publicSpotsRemaining: e.target.value.replace(/[^0-9]/g, "") }))}
+                    placeholder={editingEvent ? String(Math.max(0, (editingEvent.maxParticipants || 0) - (editingEvent.quotaTaken ?? editingEvent.registrationCount ?? 0))) : ""}
+                    className="mt-1"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Vacío = mostrar el real. Escribe un número (ej. 25) para que el público lo vea como disponibles — ideal para crear urgencia aunque la BD diga otra cosa.
+                  </p>
+                </div>
+                <div>
+                  <Label htmlFor="publicSpotsMax">Cupo máximo que ve el público</Label>
+                  <Input
+                    id="publicSpotsMax"
+                    type="number"
+                    min={0}
+                    value={formData.publicSpotsMax}
+                    onChange={(e) => setFormData((p) => ({ ...p, publicSpotsMax: e.target.value.replace(/[^0-9]/g, "") }))}
+                    placeholder={editingEvent ? String(editingEvent.maxParticipants || "") : ""}
+                    className="mt-1"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Vacío = mostrar el real (Máx. Participantes). Ej.: mostrar «25 de 100» sin cambiar el cupo real.
+                  </p>
+                </div>
+              </div>
+
+              {editingEvent && (
+                <p className="text-xs text-muted-foreground">
+                  Real en BD (solo tu control interno, nunca se muestra alterado aquí): {editingEvent.quotaTaken ?? editingEvent.registrationCount ?? 0} inscritos
+                  {editingEvent.quotaTaken != null && editingEvent.registrationCount != null && editingEvent.registrationCount > editingEvent.quotaTaken
+                    ? ` (+${editingEvent.registrationCount - editingEvent.quotaTaken} liberados)`
+                    : ""} · máximo {editingEvent.maxParticipants}.
+                </p>
+              )}
+
+              <div className="border-t" />
+
+              {/* Interruptor: enlace «Ver lista de inscritos» */}
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">
+                    Mostrar enlace «Ver lista de inscritos» al público
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Apaga para OCULTAR el enlace público (la página de inscritos también se bloquea). Tu vista de administrador nunca cambia.
+                  </p>
+                </div>
+                <Switch
+                  checked={formData.showParticipantsList}
+                  onCheckedChange={(v) => setFormData((p) => ({ ...p, showParticipantsList: v }))}
+                  aria-label="Mostrar enlace de lista de inscritos al público"
+                />
+              </div>
             </div>
 
             <div>

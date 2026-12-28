@@ -120,6 +120,24 @@ export default function EventEditPage({
       Boolean(eventData.soldOutManual) || eventData.soldOutManual === 1,
     // Imagen de aviso «Cupos agotados» del evento (data URL base64)
     soldOutImage: String(eventData.soldOutImage || ""),
+    // ── Cupos AL PÚBLICO (SQLite puede traer 0/1 y NULL = reales) ──
+    showQuotaBar:
+      eventData.showQuotaBar === undefined
+        ? true
+        : Boolean(eventData.showQuotaBar),
+    publicSpotsRemaining:
+      eventData.publicSpotsRemaining === null ||
+      eventData.publicSpotsRemaining === undefined
+        ? ""
+        : String(eventData.publicSpotsRemaining),
+    publicSpotsMax:
+      eventData.publicSpotsMax === null || eventData.publicSpotsMax === undefined
+        ? ""
+        : String(eventData.publicSpotsMax),
+    showParticipantsList:
+      eventData.showParticipantsList === undefined
+        ? true
+        : Boolean(eventData.showParticipantsList),
     // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
     routeLinks: String(eventData.routeLinks || "[]"),
     // Mapas / Recorridos (croquis por distancia o general): JSON array

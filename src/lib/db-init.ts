@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS "Event" (
     -- Cupos / agotamiento: interruptor manual + imagen de aviso por evento
     "soldOutManual" BOOLEAN NOT NULL DEFAULT 0,
     "soldOutImage" TEXT NOT NULL DEFAULT '',
+    -- Cupos AL PÚBLICO (visualización editable desde el panel): el conteo
+    -- REAL y el cupo máximo real NUNCA cambian — solo lo que ve el público.
+    "showQuotaBar" BOOLEAN NOT NULL DEFAULT 1,
+    "publicSpotsRemaining" INTEGER,
+    "publicSpotsMax" INTEGER,
+    "showParticipantsList" BOOLEAN NOT NULL DEFAULT 1,
     "featured" BOOLEAN NOT NULL DEFAULT 0,
     -- Publicación (clonación): 1 = activo/visible, 0 = BORRADOR oculto del público
     "published" BOOLEAN NOT NULL DEFAULT 1,
@@ -485,6 +491,13 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // Cupos / agotamiento: interruptor manual + imagen de aviso por evento
     soldOutManual: 'BOOLEAN NOT NULL DEFAULT 0',
     soldOutImage: "TEXT NOT NULL DEFAULT ''",
+    // Cupos AL PÚBLICO: barra/contador visibles (DEFAULT 1) + números que ve
+    // el público (NULL = mostrar los reales — el conteo real de inscripciones
+    // y el cupo máximo real quedan intactos para el admin y el cronometraje).
+    showQuotaBar: 'BOOLEAN NOT NULL DEFAULT 1',
+    publicSpotsRemaining: 'INTEGER',
+    publicSpotsMax: 'INTEGER',
+    showParticipantsList: 'BOOLEAN NOT NULL DEFAULT 1',
     featured: 'BOOLEAN NOT NULL DEFAULT 0',
     // Publicación (clonación): 1 = activo/visible, 0 = BORRADOR (oculto del público)
     published: 'BOOLEAN NOT NULL DEFAULT 1',

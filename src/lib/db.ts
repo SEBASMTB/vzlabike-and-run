@@ -243,6 +243,14 @@ CREATE TABLE IF NOT EXISTS "Event" (
     -- Cupos / agotamiento: interruptor manual + imagen de aviso por evento
     "soldOutManual" BOOLEAN NOT NULL DEFAULT 0,
     "soldOutImage" TEXT NOT NULL DEFAULT '',
+    -- Cupos AL PÚBLICO (visualización editable desde el panel): el conteo
+    -- REAL (quotaTaken) y el cupo máximo real NUNCA cambian — estos campos
+    -- solo controlan lo que ve el público en la ficha. DEFAULTs =
+    -- comportamiento actual (barra visible, números reales).
+    "showQuotaBar" BOOLEAN NOT NULL DEFAULT 1,
+    "publicSpotsRemaining" INTEGER,
+    "publicSpotsMax" INTEGER,
+    "showParticipantsList" BOOLEAN NOT NULL DEFAULT 1,
     "featured" BOOLEAN NOT NULL DEFAULT 0,
     -- Publicación (clonación): 1 = activo/visible, 0 = BORRADOR oculto del
     -- público. DEFAULT 1 → eventos existentes y creados a mano nunca cambian
@@ -777,6 +785,24 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // corre en producción al primer acceso — sin la columna, Prisma cae con
     // "no such column".
     soldOutImage: "TEXT NOT NULL DEFAULT ''",
+    // ── Cupos AL PÚBLICO (visualización editable desde el panel) ──
+    // showQuotaBar: mostrar/ocultar la barra y contador «Cupos disponibles»
+    // al público (DEFAULT 1 = eventos existentes sin cambio). Las dos
+    // INTEGER admiten NULL = «mostrar el número real» — el organizador
+    // escribe un número manual y el público lo ve tal cual SIN que el
+    // conteo real de inscripciones ni el cupo máximo cambien jamás
+    // (el admin y el cronometraje siguen leyendo la realidad). La
+    // inscripción real sigue gobernada por maxParticipants − quotaTaken.
+    // showParticipantsList: mostrar/ocultar el enlace público «Ver lista
+    // de inscritos (N)» (DEFAULT 1). La página /inscritos también se
+    // bloquea; la vista admin jamás se afecta.
+    // OBLIGATORIAS aquí (como soldOutImage): esta es la migración que
+    // corre en producción (Turso) al primer acceso — sin las columnas,
+    // Prisma cae con "no such column".
+    showQuotaBar: 'BOOLEAN NOT NULL DEFAULT 1',
+    publicSpotsRemaining: 'INTEGER',
+    publicSpotsMax: 'INTEGER',
+    showParticipantsList: 'BOOLEAN NOT NULL DEFAULT 1',
     createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
     updatedAt: 'DATETIME NOT NULL',
   },

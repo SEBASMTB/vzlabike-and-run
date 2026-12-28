@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Respaldo por defecto de VBR para el aviso «Cupos agotados».
-     Medida recomendada para la imagen personalizada del organizador:
-     1200×630 px (horizontal) — este SVG usa exactamente ese lienzo. -->
+     Lienzo 1200×630 (medida recomendada de la imagen personalizada).
+     TIPOGRAFÍA DEPORTIVA condensada/industrial (estilo Hyrox): titulares
+     apilados CUPOS/AGOTADOS en versalitas gigantes con sesgo de velocidad,
+     trazo negro de contorno y gradiente rojo — legible también en los
+     navegadores que no traen la fuente negrita (textLength la comprime). -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="Cupos agotados — Venezuela Bike and Run">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -13,18 +16,30 @@
       <stop offset="0" stop-color="#DC2626"/>
       <stop offset="1" stop-color="#EF4444"/>
     </linearGradient>
+    <linearGradient id="hot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F87171"/>
+      <stop offset="1" stop-color="#B91C1C"/>
+    </linearGradient>
     <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
       <path d="M48 0H0V48" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
     </pattern>
+    <!-- Rayas diagonales deportivas (fondo, esquina inferior derecha) -->
+    <pattern id="stripes" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="10" height="28" fill="rgba(220,38,38,0.10)"/>
+    </pattern>
+    <filter id="ombra" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="7" stdDeviation="9" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
   </defs>
 
   <rect width="1200" height="630" fill="url(#bg)"/>
   <rect width="1200" height="630" fill="url(#grid)"/>
-  <rect x="0" y="0" width="1200" height="10" fill="url(#accent)"/>
-  <rect x="0" y="620" width="1200" height="10" fill="url(#accent)"/>
+  <rect x="760" y="470" width="440" height="160" fill="url(#stripes)"/>
+  <rect x="0" y="0" width="1200" height="12" fill="url(#accent)"/>
+  <rect x="0" y="618" width="1200" height="12" fill="url(#accent)"/>
 
   <!-- Logo VBR (vector oficial) -->
-  <g transform="translate(470 92) scale(1.02)" fill="#FFFFFF" opacity="0.98">
+  <g transform="translate(499 52) scale(0.72)" fill="#FFFFFF" opacity="0.98">
     <path d="M124.61,81.68h-11.09h-6.25l-37.45,72.01L60.3,95.95c-0.05-0.28-0.1-0.56-0.15-0.82l-0.44-2.65
 	c-0.7-4.3-2.21-7.25-4.54-8.86c-2.33-1.59-5.18-2.29-8.56-2.1c-3.74,0.22-6.65,1.21-8.74,2.97c-2.09,1.77-3.36,4.66-3.85,8.68
 	l-0.43,4.01l6.27-0.36c1.25-0.07,2.13,0.12,2.65,0.58c0.52,0.46,0.9,1.22,1.14,2.27l0.18,0.99l11.2,68.19
@@ -38,7 +53,16 @@
 	C168.9,97.3,168.89,97.75,168.86,98.21"/>
   </g>
 
-  <text x="600" y="400" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="96" font-weight="900" letter-spacing="10" fill="#FFFFFF">CUPOS AGOTADOS</text>
-  <text x="600" y="465" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="600" letter-spacing="2" fill="rgba(255,255,255,0.72)">La inscripción de este evento está cerrada</text>
-  <text x="600" y="545" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" letter-spacing="6" fill="#EF4444">VENEZUELA BIKE AND RUN®</text>
+  <!-- Titular industrial: dos líneas apiladas, sesgo de velocidad (-6°),
+       contorno negro grueso + sombra. textLength fija el ancho de cada
+       línea (condensado garantizado con cualquier fuente de respaldo). -->
+  <g transform="translate(600 0) skewX(-6) translate(-600 0)" filter="url(#ombra)">
+    <text x="600" y="355" text-anchor="middle" font-family="'Archivo Black','Arial Black','Impact','Haettenschweiler','Franklin Gothic Bold',Arial,sans-serif" font-size="148" font-weight="900" letter-spacing="6" textLength="520" lengthAdjust="spacingAndGlyphs" fill="#FFFFFF" stroke="#000000" stroke-width="3">CUPOS</text>
+    <text x="600" y="495" text-anchor="middle" font-family="'Archivo Black','Arial Black','Impact','Haettenschweiler','Franklin Gothic Bold',Arial,sans-serif" font-size="148" font-weight="900" letter-spacing="4" textLength="920" lengthAdjust="spacingAndGlyphs" fill="url(#hot)" stroke="#000000" stroke-width="3">AGOTADOS</text>
+  </g>
+  <!-- Subrayado rojo deportivo bajo el titular -->
+  <rect x="140" y="522" width="920" height="7" rx="3.5" fill="url(#accent)" transform="skewX(-6)" opacity="0.95"/>
+
+  <text x="600" y="566" text-anchor="middle" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif" font-size="27" font-weight="600" letter-spacing="3" fill="rgba(255,255,255,0.78)">LA INSCRIPCIÓN DE ESTE EVENTO ESTÁ CERRADA</text>
+  <text x="600" y="600" text-anchor="middle" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif" font-size="20" font-weight="700" letter-spacing="6" fill="#EF4444">VENEZUELA BIKE AND RUN®</text>
 </svg>

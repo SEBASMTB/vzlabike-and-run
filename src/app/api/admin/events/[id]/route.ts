@@ -206,6 +206,13 @@ export async function PUT(
       // Imagen de aviso «Cupos agotados» por evento (base64 data URL subida
       // desde el panel; sin ella el público muestra el respaldo de VBR).
       soldOutImage: "soldOutImage",
+      // ── Cupos AL PÚBLICO (visualización editable desde el panel) ──
+      // El conteo REAL de inscripciones y el cupo máximo real NUNCA cambian:
+      // estos switches/números solo controlan lo que ve el público.
+      // publicSpotsRemaining/publicSpotsMax NO van aquí: admiten NULL
+      // («mostrar los reales») y se manejan en el bloque dedicado de abajo.
+      showQuotaBar: "showQuotaBar",
+      showParticipantsList: "showParticipantsList",
       // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
       routeLinks: "routeLinks",
       // Cronograma del evento: JSON array [{hora, titulo, detalle}]
@@ -379,6 +386,32 @@ export async function PUT(
     if (body.shirtPrice !== undefined) {
       fields.push(`"shirtPrice" = ?`);
       values.push(body.shirtPrice != null ? Number(body.shirtPrice) : 0);
+    }
+
+    // ── Cupos AL PÚBLICO: números que ve el público (NULL = reales) ──
+    // Se manejan FUERA del fieldMap porque admiten NULL — el interpolador
+    // del SET convierte cada value a string citado ('null' no es NULL en
+    // SQLite), así que un null real va como fragmento "= NULL" sin "?"
+    // (mismo patrón de la ventana de inscripción: sentinel alinea índices).
+    // VALIDACIÓN: entero ≥ 0 (o vacío/null = mostrar los reales). Un valor
+    // inválido se ignora silenciosamente para no romper guardados existentes.
+    for (const key of ["publicSpotsRemaining", "publicSpotsMax"] as const) {
+      if (body[key] !== undefined) {
+        const raw = body[key];
+        const n =
+          raw === null || raw === "" || raw === undefined
+            ? null
+            : Number(raw);
+        if (n === null) {
+          fields.push(`"${key}" = NULL`);
+          values.push(null); // sentinel: mantiene fields/values alineados
+        } else if (Number.isFinite(n) && n >= 0) {
+          fields.push(`"${key}" = ?`);
+          values.push(Math.floor(n));
+        }
+        // valor inválido (negativo, NaN, texto): se ignora — la BD conserva
+        // el valor anterior y el guardado del resto de campos sigue OK.
+      }
     }
 
     // Add updatedAt

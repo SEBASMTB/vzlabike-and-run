@@ -228,6 +228,12 @@ interface EventFormData {
   // ── Cupos / agotamiento ──
   soldOutManual: boolean;          // Interruptor manual «Cupos agotados»
   soldOutImage: string;            // Imagen de aviso «Cupos agotados» (base64)
+  // ── Cupos AL PÚBLICO (visualización editable; el conteo REAL de la BD y
+  //    el cupo máximo real NUNCA cambian — solo lo que ve el público) ──
+  showQuotaBar: boolean;           // Barra/contador «Cupos disponibles» público
+  publicSpotsRemaining: string;    // Disponibles que ve el público ("" = real)
+  publicSpotsMax: string;          // Máximo que ve el público ("" = real)
+  showParticipantsList: boolean;   // Enlace «Ver lista de inscritos» público
   routeLinks: string;              // JSON array de {label, url} — enlaces de recorrido (PlotARoute)
   routeMaps: string;               // JSON array de {id, distanceId, title, note, image} — mapas/recorridos (croquis por distancia o general)
   cronograma: string;              // JSON array ordenado de {hora, titulo, detalle} — programa del día
@@ -294,6 +300,11 @@ const defaultFormData: EventFormData = {
   registrationForceOpen: false,
   // Cupos / agotamiento: por defecto abierto y con respaldo visual de VBR
   soldOutManual: false,
+  // Cupos al público: por defecto todo visible con los números reales
+  showQuotaBar: true,
+  publicSpotsRemaining: "",
+  publicSpotsMax: "",
+  showParticipantsList: true,
   soldOutImage: "",
   routeLinks: "[]",
   routeMaps: "[]",
@@ -2395,6 +2406,18 @@ export default function EventFormPage({
         // ── Cupos / agotamiento ── interruptor manual + imagen de aviso
         soldOutManual: formData.soldOutManual,
         soldOutImage: formData.soldOutImage,
+        // ── Cupos AL PÚBLICO ── "" = mostrar los números reales (null en BD);
+        // el API valida el entero ≥ 0 — el conteo real jamás se toca
+        showQuotaBar: formData.showQuotaBar,
+        publicSpotsRemaining:
+          formData.publicSpotsRemaining === ""
+            ? null
+            : parseInt(formData.publicSpotsRemaining, 10) || 0,
+        publicSpotsMax:
+          formData.publicSpotsMax === ""
+            ? null
+            : parseInt(formData.publicSpotsMax, 10) || 0,
+        showParticipantsList: formData.showParticipantsList,
         // Enlaces de recorrido (PlotARoute) — el API sanea y persiste el JSON
         routeLinks: formData.routeLinks,
         // Mapas / Recorridos (croquis por distancia o general) — el API sanea
@@ -3162,6 +3185,110 @@ export default function EventFormPage({
                   agotados.
                 </p>
               )}
+            </div>
+
+            {/* ── Cupos AL PÚBLICO (creación de urgencia, SOLO visual) ──
+                El conteo REAL de inscritos y el cupo máximo real quedan
+                INTACTOS en BD (control interno y cronometraje): esto decide
+                únicamente lo que ve el público en la tarjeta del evento. */}
+            <div className="border-t pt-4 space-y-4">
+              <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <Users className="size-4 text-amber-600" />
+                Cupos que ve el PÚBLICO (urgencia)
+              </p>
+
+              {/* Interruptor: barra y contador «Cupos disponibles» */}
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="showQuotaBar"
+                  checked={formData.showQuotaBar}
+                  onCheckedChange={(checked) =>
+                    updateField("showQuotaBar", !!checked)
+                  }
+                />
+                <div className="space-y-0.5">
+                  <Label htmlFor="showQuotaBar" className="cursor-pointer text-sm font-semibold">
+                    Mostrar barra «Cupos disponibles» al público
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Desmárcalo para OCULTAR la barra y el contador de cupos en
+                    la tarjeta pública del evento (el público ve solo el botón
+                    de inscripción y la consulta de dorsal).
+                  </p>
+                </div>
+              </div>
+
+              {/* Números que ve el público (editables a mano) */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="publicSpotsRemaining">
+                    Cupos disponibles que ve el público
+                  </Label>
+                  <Input
+                    id="publicSpotsRemaining"
+                    type="text"
+                    inputMode="numeric"
+                    value={formData.publicSpotsRemaining}
+                    onChange={(e) =>
+                      updateField(
+                        "publicSpotsRemaining",
+                        e.target.value.replace(/[^0-9]/g, "")
+                      )
+                    }
+                    placeholder="Real (máx. − inscritos)"
+                    autoComplete="off"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Vacío = mostrar el real. Escribe un número (ej. 25) para
+                    que el público lo vea como disponibles — ideal para crear
+                    urgencia aunque la BD diga otra cosa.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="publicSpotsMax">
+                    Cupo máximo que ve el público
+                  </Label>
+                  <Input
+                    id="publicSpotsMax"
+                    type="text"
+                    inputMode="numeric"
+                    value={formData.publicSpotsMax}
+                    onChange={(e) =>
+                      updateField(
+                        "publicSpotsMax",
+                        e.target.value.replace(/[^0-9]/g, "")
+                      )
+                    }
+                    placeholder="Real (Máx. Participantes)"
+                    autoComplete="off"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Vacío = mostrar el real. Ej.: el público ve «25 de 100»
+                    sin cambiar el cupo máximo real del evento.
+                  </p>
+                </div>
+              </div>
+
+              {/* Interruptor: enlace «Ver lista de inscritos» */}
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="showParticipantsList"
+                  checked={formData.showParticipantsList}
+                  onCheckedChange={(checked) =>
+                    updateField("showParticipantsList", !!checked)
+                  }
+                />
+                <div className="space-y-0.5">
+                  <Label htmlFor="showParticipantsList" className="cursor-pointer text-sm font-semibold">
+                    Mostrar enlace «Ver lista de inscritos» al público
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Desmárcalo para OCULTAR el enlace público (la página de
+                    inscritos también se bloquea). Tu vista de administrador
+                    y el conteo real NUNCA cambian.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 

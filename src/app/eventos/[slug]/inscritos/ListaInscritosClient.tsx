@@ -75,7 +75,13 @@ export function ListaInscritosClient({ slug }: { slug: string }) {
       try {
         const res = await fetch(`/api/events/${slug}/participantes`);
         if (!res.ok) {
-          setError("No se pudo cargar la lista de participantes");
+          // Mensaje EXACTO del servidor (p. ej. «La lista de inscritos de este
+          // evento no está disponible» cuando el organizador la oculta desde
+          // el panel) — con respaldo genérico si el cuerpo no trae error.
+          const payload = await res.json().catch(() => null);
+          setError(
+            payload?.error || "No se pudo cargar la lista de participantes"
+          );
           setLoading(false);
           return;
         }

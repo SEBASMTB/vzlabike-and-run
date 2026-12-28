@@ -124,6 +124,16 @@ interface EventData {
   quotaTaken?: number;
   /** Interruptor manual «Cupos agotados» del organizador (cierre inmediato) */
   soldOutManual?: boolean;
+  /** Cupos AL PÚBLICO (config del panel): barra/contador visibles al público.
+      El conteo REAL y el agotamiento del botón nunca dependen de esto. */
+  showQuotaBar?: boolean;
+  /** Número de cupos disponibles que ve el público (null = el real) — SOLO visual */
+  publicSpotsRemaining?: number | null;
+  /** Cupo máximo total que ve el público (null = el real) — SOLO visual */
+  publicSpotsMax?: number | null;
+  /** Enlace público «Ver lista de inscritos (N)» visible (la página /inscritos
+      también se bloquea server-side). La vista admin nunca se afecta. */
+  showParticipantsList?: boolean;
   hasShirt: boolean;
   includesJersey?: boolean;   // El evento incluye maillot/jersey (Ajuste FIT)
   hasJerseyGuide?: boolean;   // Mostrar la guía ilustrada de tallas del jersey
@@ -408,6 +418,34 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
   const spotsLeft = event.maxParticipants - quotaOccupied;
   // Agotado REAL o cierre MANUAL del organizador (bloquea de una vez)
   const soldOut = spotsLeft <= 0 || event.soldOutManual === true;
+
+  // ── Cupos AL PÚBLICO (config editable del panel) ──
+  // showQuotaBar: la barra y el contador «Cupos disponibles» pueden OCULTARSE
+  // al público (switch del panel). showParticipantsList: igual para el enlace
+  // «Ver lista de inscritos». Los NÚMEROS pueden ser editados a mano
+  // (publicSpotsRemaining/publicSpotsMax) para crear urgencia — SOLO son
+  // visuales: el agotamiento real del botón y la validación del servidor
+  // siguen usando quotaTaken/maxParticipants (el conteo real de la BD queda
+  // intacto para el admin y el cronometraje).
+  const showQuotaBar = event.showQuotaBar !== false;
+  const showParticipantsList = event.showParticipantsList !== false;
+  const spotsRemainingShown =
+    event.publicSpotsRemaining != null &&
+    Number.isFinite(Number(event.publicSpotsRemaining))
+      ? Math.max(0, Math.floor(Number(event.publicSpotsRemaining)))
+      : spotsLeft;
+  const spotsMaxShown =
+    event.publicSpotsMax != null &&
+    Number.isFinite(Number(event.publicSpotsMax)) &&
+    Number(event.publicSpotsMax) > 0
+      ? Math.floor(Number(event.publicSpotsMax))
+      : event.maxParticipants;
+  // Ocupación mostrada (para la barra) derivada de los números mostrados:
+  // max − remaining = ocupados «visibles» — coherente con lo que se lee arriba.
+  const quotaOccupiedShown = Math.max(
+    0,
+    Math.min(spotsMaxShown, spotsMaxShown - spotsRemainingShown)
+  );
 
   // Ventana de inscripción: se evalúa en el cliente (post-mount) para evitar
   // mismatch de hidratación; se re-chequea cada 60 s para que la apertura/
@@ -1722,40 +1760,54 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
 
                     <Separator className="lg:order-5" />
 
-                    {/* Spots */}
+                    {/* Spots — barra/contador controlables por el organizador
+                        (showQuotaBar) y números editables (creación de
+                        urgencia): el conteo REAL de la BD queda intacto para
+                        el admin y el cronometraje; el bloqueo del botón
+                        sigue siendo SIEMPRE el real. */}
                     <div className="space-y-1 lg:order-6">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-muted-foreground">{t("detalle.cuposDisponibles")}</span>
-                        <span className={soldOut ? "text-red-600 font-semibold" : spotsLeft <= 10 ? "text-red-600 font-semibold" : "font-medium"}>
-                          {spotsLeft > 0 ? spotsLeft : 0} {t("detalle.de")} {event.maxParticipants}
-                        </span>
-                      </div>
-                      <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full gradient-primary rounded-full transition-all duration-500"
-                          style={{ width: `${Math.min((quotaOccupied / event.maxParticipants) * 100, 100)}%` }}
-                        />
-                      </div>
-                      {/* Sin cierre manual: aviso de pocos/ningún cupo según el
-                          conteo REAL. Con cierre manual, el aviso vive en el
-                          bloque de agotamiento de abajo. */}
-                      {!event.soldOutManual && spotsLeft <= 10 && spotsLeft > 0 && (
-                        <p className="text-xs text-red-500 font-medium">
-                          {t("detalle.pocosCupos")}
-                        </p>
+                      {showQuotaBar && (
+                        <>
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-muted-foreground">{t("detalle.cuposDisponibles")}</span>
+                            <span className={soldOut ? "text-red-600 font-semibold" : spotsRemainingShown <= 10 ? "text-red-600 font-semibold" : "font-medium"}>
+                              {spotsRemainingShown > 0 ? spotsRemainingShown : 0} {t("detalle.de")} {spotsMaxShown}
+                            </span>
+                          </div>
+                          <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+                            <div
+                              className="h-full gradient-primary rounded-full transition-all duration-500"
+                              style={{ width: `${Math.min((quotaOccupiedShown / spotsMaxShown) * 100, 100)}%` }}
+                            />
+                          </div>
+                          {/* Sin cierre manual: aviso de pocos/ningún cupo según
+                              el número MOSTRADO (así trabaja la urgencia que el
+                              organizador configura); con cierre manual, el
+                              aviso vive en el bloque de agotamiento de abajo. */}
+                          {!event.soldOutManual && spotsRemainingShown <= 10 && spotsRemainingShown > 0 && (
+                            <p className="text-xs text-red-500 font-medium">
+                              {t("detalle.pocosCupos")}
+                            </p>
+                          )}
+                          {!event.soldOutManual && spotsRemainingShown <= 0 && (
+                            <p className="text-xs text-red-500 font-medium">
+                              {t("detalle.cuposAgotados")}
+                            </p>
+                          )}
+                        </>
                       )}
-                      {!event.soldOutManual && spotsLeft <= 0 && (
-                        <p className="text-xs text-red-500 font-medium">
-                          {t("detalle.cuposAgotados")}
-                        </p>
+                      {/* Enlace «Ver lista de inscritos» — interruptor
+                          independiente del panel (showParticipantsList); la
+                          página /inscritos también se bloquea server-side. */}
+                      {showParticipantsList && (
+                        <Link
+                          href={`/eventos/${event.slug}/inscritos`}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600 hover:text-red-700 mt-1"
+                        >
+                          <Users className="size-3.5" />
+                          {t("detalle.verInscritos")} ({event.registrationCount})
+                        </Link>
                       )}
-                      <Link
-                        href={`/eventos/${event.slug}/inscritos`}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600 hover:text-red-700 mt-1"
-                      >
-                        <Users className="size-3.5" />
-                        {t("detalle.verInscritos")} ({event.registrationCount})
-                      </Link>
 
                       {/* Consulta de dorsal + caja de retiro */}
                       <div className="mt-3">
@@ -1817,7 +1869,17 @@ export function EventDetailPage({ event, categories }: EventDetailPageProps) {
                             ? t("detalle.cuposAgotadosManual")
                             : t("detalle.cuposAgotadosNota")}
                         </p>
-                        <Button disabled className="w-full" size="lg">
+                        <Button
+                          disabled
+                          className="w-full text-white border-0 h-11"
+                          size="lg"
+                          style={{
+                            // ROJO SÓLIDO ALTO CONTRASTE (inline gana siempre:
+                            // el disabled:opacity-50 global nunca lo apaga)
+                            background: "linear-gradient(135deg, #B91C1C 0%, #DC2626 100%)",
+                            opacity: 1,
+                          }}
+                        >
                           {t("detalle.cuposAgotados")}
                         </Button>
                       </div>

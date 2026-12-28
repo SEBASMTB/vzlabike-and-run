@@ -143,6 +143,13 @@ export async function GET(request: NextRequest) {
                 COALESCE("includesJersey", 0) AS "includesJersey",
                 -- Interruptor manual «Cupos agotados» (panel lo alterna con PUT)
                 COALESCE("soldOutManual", 0) AS soldOutManual,
+                -- Cupos AL PÚBLICO: el panel necesita la configuración para
+                -- editarla (barra visible + números que ve el público +
+                -- enlace de inscritos). El conteo real sigue intacto abajo.
+                COALESCE("showQuotaBar", 1) AS "showQuotaBar",
+                "publicSpotsRemaining",
+                "publicSpotsMax",
+                COALESCE("showParticipantsList", 1) AS "showParticipantsList",
                 (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id) AS registrationCount,
                 -- Cupo REAL (anti-sobreventa): solo APPROVED + PENDING
                 (SELECT COUNT(*) FROM Registration r WHERE r.eventId = Event.id AND r.status IN ('APPROVED','PENDING')) AS quotaTaken,
@@ -279,6 +286,9 @@ export async function POST(request: NextRequest) {
       registrationOpensAt, registrationClosesAt, registrationForceOpen,
       // ── Cupos / agotamiento ── interruptor manual + imagen de aviso
       soldOutManual, soldOutImage,
+      // ── Cupos AL PÚBLICO ── barra/contador visibles + números que ve el
+      // público (null = reales) + enlace de inscritos visible
+      showQuotaBar, publicSpotsRemaining, publicSpotsMax, showParticipantsList,
       // Enlaces de recorrido (PlotARoute): JSON array [{label, url}]
       routeLinks,
       // Mapas / Recorridos (croquis por distancia o general): JSON array
@@ -359,6 +369,24 @@ export async function POST(request: NextRequest) {
         // ── Cupos / agotamiento ──
         soldOutManual: soldOutManual === true || soldOutManual === 1,
         soldOutImage: soldOutImage || "",
+        // ── Cupos AL PÚBLICO (visualización editable en el panel) ──
+        // El conteo REAL de inscripciones y el cupo máximo real NUNCA
+        // dependen de estos campos: solo controlan lo que ve el público.
+        // null = «mostrar los números reales» (comportamiento por defecto).
+        showQuotaBar: showQuotaBar === false || showQuotaBar === 0 ? false : true,
+        publicSpotsRemaining:
+          publicSpotsRemaining === null || publicSpotsRemaining === ""
+            ? null
+            : Number.isFinite(Number(publicSpotsRemaining)) && Number(publicSpotsRemaining) >= 0
+              ? Math.floor(Number(publicSpotsRemaining))
+              : null,
+        publicSpotsMax:
+          publicSpotsMax === null || publicSpotsMax === ""
+            ? null
+            : Number.isFinite(Number(publicSpotsMax)) && Number(publicSpotsMax) >= 0
+              ? Math.floor(Number(publicSpotsMax))
+              : null,
+        showParticipantsList: showParticipantsList === false || showParticipantsList === 0 ? false : true,
         featured: featured || false,
         status: status || "upcoming",
         organizer: organizer || "",

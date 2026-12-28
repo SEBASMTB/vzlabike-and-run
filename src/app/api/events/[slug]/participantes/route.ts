@@ -32,6 +32,11 @@ export async function GET(
         distance: true,
         maxParticipants: true,
         status: true,
+        // Interruptor del organizador: ocultar la lista pública de inscritos
+        // (el enlace «Ver lista de inscritos» desaparece de la ficha y esta
+        // API responde 403). La vista de administrador NUNCA se afecta (el
+        // panel lee la BD directamente por otra ruta). null/true = visible.
+        showParticipantsList: true,
       },
     });
 
@@ -39,6 +44,19 @@ export async function GET(
       return NextResponse.json(
         { error: "Evento no encontrado" },
         { status: 404 }
+      );
+    }
+
+    // ── Lista OCULTADA por el organizador (showParticipantsList = false) ──
+    // El interruptor del panel no solo esconde el enlace en la ficha: la
+    // lista deja de servirse por completo (nadie la abre por URL directa).
+    // Prisma devuelve el BOOLEAN tipado (true/false); se acepta también la
+    // forma numérica por robustez ante lecturas raw (SQLite 0/1).
+    const listaVisible = (event.showParticipantsList as unknown) !== false;
+    if (!listaVisible) {
+      return NextResponse.json(
+        { error: "La lista de inscritos de este evento no está disponible." },
+        { status: 403 }
       );
     }
 

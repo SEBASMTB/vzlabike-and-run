@@ -2733,7 +2733,7 @@ export function RegistrationWizard({
   // ─── Main render ───────────────────────────────────────────
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 vbr-wizard">
       {/* Header */}
       <header className="gradient-primary text-white">
         <div className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
@@ -3048,7 +3048,10 @@ function FieldError({ message }: { message?: string }) {
 }
 
 function RequiredMark() {
-  return <span className="ml-0.5 text-red-500">*</span>;
+  // req-star: marca CSS que el estilo global usa para destacar TODO el grupo
+  // obligatorio (borde más definido, fondo sutil vacío, etiqueta reforzada,
+  // target táctil 44px en móvil) — ver «Campos OBLIGATORIOS» en globals.css.
+  return <span className="ml-0.5 text-red-500 req-star">*</span>;
 }
 
 // ============================================================

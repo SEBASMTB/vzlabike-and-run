@@ -176,6 +176,26 @@ model Event {
   // /api/events/[slug]/image?variant=soldout — nunca dentro del JSON público.
   soldOutImage  String  @default("")
 
+  // ── Cupos AL PÚBLICO (visualización editable desde el panel) ──
+  // El conteo REAL de inscripciones (quotaTaken) y el cupo máximo real
+  // (maxParticipants) NUNCA cambian: siguen mandando en la inscripción y en
+  // el panel admin. Estos campos solo controlan lo que ve el público.
+  // Interruptor: mostrar/ocultar la barra y el contador «Cupos disponibles»
+  // en la ficha pública. DEFAULT true = eventos existentes sin cambio.
+  showQuotaBar Boolean @default(true)
+  // Número de cupos DISPONIBLES que ve el público (para crear urgencia).
+  // null = mostrar el real (maxParticipants − quotaTaken). 0..N = número
+  // manual; SOLO es visual: la inscripción sigue gobernada por el conteo real.
+  publicSpotsRemaining Int?
+  // Cupo máximo TOTAL que ve el público («X de N»). null = el real
+  // (maxParticipants). Solo visual; el real queda intacto para el admin.
+  publicSpotsMax Int?
+  // Interruptor independiente: mostrar/ocultar el enlace público
+  // «Ver lista de inscritos (N)» (la página /inscritos también se bloquea).
+  // DEFAULT true = comportamiento actual. La vista de administrador nunca
+  // se afecta (el panel lee la BD directamente).
+  showParticipantsList Boolean @default(true)
+
   // --- Moneda base del evento (tasa BCV) ---
   // Los precios del evento (y de sus categorías generales) se fijan en esta
   // divisa; el monto en Bolívares se calcula con la tasa BCV correspondiente.
