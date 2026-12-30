@@ -48,8 +48,13 @@ import { registrarAccion } from "@/lib/audit";
  *    (assignBibForRegistration).
  *  - Correo masivo: NUNCA se envía aquí (separado en lotes de 50 desde el
  *    panel): la fila queda notificationStatus = 'PENDIENTE' | 'SIN_CORREO'.
+ *  - FLUJO 2 PASOS (options.holdReview=true, «Retener correos hasta
+ *    revisión»): las filas nacen bibStatus='BORRADOR' — dorsal asignado pero
+ *    EN REVISIÓN; la aprobación por categoría/lote y el envío EXPLÍCITO de
+ *    correos se hacen luego desde el panel (Auditoría por categoría).
+ *    DEFAULT false = comportamiento actual intacto (bibStatus='').
  *
- * Body JSON: { eventId, batchId?, options: { createUsers, bibStart? }, rows: ParsedRow[] }
+ * Body JSON: { eventId, batchId?, options: { createUsers, bibStart?, holdReview? }, rows: ParsedRow[] }
  */
 const MAX_ROWS_PER_CHUNK = 40;
 
@@ -67,6 +72,11 @@ export async function POST(request: NextRequest) {
     const batchId = String(body.batchId || "");
     const options = body.options || {};
     const createUsers = options.createUsers !== false; // default true
+    // ── FLUJO 2 PASOS («Retener correos hasta revisión») ──
+    // true → filas del lote nacen bibStatus='BORRADOR' (dorsal asignado, en
+    // revisión, SIN correos hasta la aprobación por categoría y el envío
+    // explícito). false (DEFAULT) → flujo actual SIN NINGÚN CAMBIO.
+    const holdReview = options.holdReview === true;
     const rows: unknown[] = Array.isArray(body.rows) ? body.rows : [];
 
     if (!eventId) {
@@ -129,6 +139,7 @@ export async function POST(request: NextRequest) {
           insertedRows: 0,
           skippedRows: 0,
           status: "APPLIED",
+          holdReview,
         },
       });
     }
@@ -506,6 +517,9 @@ export async function POST(request: NextRequest) {
             waiverAccepted: true,
             importBatchId: batch.id,
             notificationStatus: row.email ? "PENDIENTE" : "SIN_CORREO",
+            // Flujo 2 pasos: BORRADOR = dorsal asignado en revisión; el correo
+            // sale SOLO con el botón explícito tras la aprobación por categoría.
+            bibStatus: holdReview ? "BORRADOR" : "",
           },
         });
         insertedIds.push(created.id);

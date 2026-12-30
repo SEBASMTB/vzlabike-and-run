@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { FileSpreadsheet, Download, UploadCloud, CheckCircle2, AlertTriangle, XCircle, RotateCcw, History, Info, Mail, Trash2 } from "lucide-react";
+import { FileSpreadsheet, Download, UploadCloud, CheckCircle2, AlertTriangle, XCircle, RotateCcw, History, Info, Mail, Trash2, ShieldCheck, RefreshCw, Send, ListChecks } from "lucide-react";
 import { VbrLoader } from "@/components/VbrLoader";
 import { sendNotificationBatchBlocks } from "@/lib/notificaciones-cliente";
 
@@ -133,6 +133,49 @@ interface BatchRow {
   currentRows: number;
 }
 
+// ── Flujo 2 pasos: auditoría por categoría (GET /importaciones/auditoria) ──
+interface AlertaFilaUI {
+  id: string;
+  nombre: string;
+  dorsal: number | null;
+  detalle: string;
+}
+interface CategoriaAuditoriaUI {
+  categoryId: string;
+  nombre: string;
+  distanceId: string | null;
+  rango: { desde: number | null; hasta: number | null };
+  total: number;
+  conDorsal: number;
+  sinDorsal: number;
+  borradores: number;
+  aprobados: number;
+  flujoNormal: number;
+  correo: { pendiente: number; enviado: number; error: number; sinCorreo: number };
+  alertas: {
+    duplicados: AlertaFilaUI[];
+    fueraRango: AlertaFilaUI[];
+    edadInconsistente: AlertaFilaUI[];
+    correoInvalido: AlertaFilaUI[];
+  };
+}
+interface AuditoriaResponse {
+  event: { id: string; title: string };
+  lote: { id: string; filename: string; holdReview: boolean } | null;
+  lotes: Array<{
+    id: string;
+    filename: string;
+    createdAt: string;
+    status: string;
+    insertedRows: number;
+    holdReview: boolean;
+  }>;
+  categorias: CategoriaAuditoriaUI[];
+  sinCategoria: CategoriaAuditoriaUI | null;
+  totalGeneral: number;
+  rechazadas: number;
+}
+
 /** Fecha/hora de VENEZUELA explícita (America/Caracas): las etiquetas del
  *  historial (creado / REVERTIDO) no dependen de la zona horaria del
  *  navegador ni del servidor — siempre la hora local venezolana real. */
@@ -230,6 +273,17 @@ export default function ImportacionesPage() {
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [revertingId, setRevertingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // ── FLUJO 2 PASOS («Retener correos hasta revisión») ──
+  // ON → las filas del lote nacen bibStatus='BORRADOR' (dorsal asignado, en
+  // revisión, SIN correos): la aprobación por categoría y el envío explícito
+  // se hacen abajo en «Auditoría y aprobación por categoría».
+  // OFF (DEFAULT) → el comportamiento actual queda EXACTAMENTE igual.
+  const [holdReview, setHoldReview] = useState(false);
+  const [audit, setAudit] = useState<AuditoriaResponse | null>(null);
+  const [auditBatchId, setAuditBatchId] = useState<string>("__TODOS__");
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditBusy, setAuditBusy] = useState<string | null>(null);
+  const [auditProgress, setAuditProgress] = useState<{ done: number; total: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const loadEvents = useCallback(async () => {
@@ -302,6 +356,40 @@ export default function ImportacionesPage() {
   useEffect(() => {
     loadBatches();
   }, [loadBatches]);
+
+  // ── Auditoría por categoría (flujo 2 pasos): se recarga al cambiar de
+  // evento o de lote del filtro. SOLO LECTURA — nunca muta inscripciones. ──
+  const loadAuditoria = useCallback(async () => {
+    if (!eventId) {
+      setAudit(null);
+      return;
+    }
+    setAuditLoading(true);
+    try {
+      const params = new URLSearchParams({ eventId });
+      if (auditBatchId && auditBatchId !== "__TODOS__") params.set("batchId", auditBatchId);
+      const res = await fetch(
+        `/api/admin/importaciones/auditoria?${params.toString()}`,
+        { cache: "no-store" }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Error al cargar la auditoría");
+      setAudit(data);
+    } catch (err) {
+      // silencioso en el arranque: el panel de auditoría es complementario
+      setAudit(null);
+      console.error("auditoría:", err);
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [eventId, auditBatchId]);
+
+  useEffect(() => {
+    setAudit(null);
+  }, [eventId]);
+  useEffect(() => {
+    if (eventId) loadAuditoria();
+  }, [eventId, auditBatchId, loadAuditoria]);
 
   /** Input de lote inicial: solo dígitos ≥ 1, SIN ceros a la izquierda. */
   const onBibStartChange = (v: string) => {
@@ -389,9 +477,11 @@ export default function ImportacionesPage() {
     const cuentasTxt = createUsers
       ? `Se crearán ${preview.cuentas.nuevas} cuentas de usuario sin contraseña (activación por correo).`
       : "NO se crearán cuentas de usuario.";
-    const correosTxt = noAutoEmails
-      ? "NO se enviarán correos ahora: quedan «Pendiente» para enviarlos por lotes de 50 desde Inscripciones."
-      : "AL TERMINAR se enviarán los correos de confirmación automáticamente (pausa 1,2 s entre cada envío).";
+    const correosTxt = holdReview
+      ? "FLUJO 2 PASOS: NO se enviará NINGÚN correo — las filas quedan en BORRADOR (dorsal en revisión); aprobarás por categoría y enviarás los correos con un botón explícito al final."
+      : noAutoEmails
+        ? "NO se enviarán correos ahora: quedan «Pendiente» para enviarlos por lotes de 50 desde Inscripciones."
+        : "AL TERMINAR se enviarán los correos de confirmación automáticamente (pausa 1,2 s entre cada envío).";
     const loteTxt = bibStart
       ? `Dorsal inicial: #${bibStart} — LOTE DEL EVENTO (se guardará para respetarlo en todas sus importaciones). La vista previa ya muestra el dorsal real de cada fila.`
       : "Dorsal inicial: automático — el motor del panel asignará el primer libre del tramo de la categoría de cada quien.";
@@ -403,7 +493,11 @@ export default function ImportacionesPage() {
       !window.confirm(
         `¿Importar ${importables.length} inscripciones al evento seleccionado?
 
-Estado: CONFIRMADO (aprobado) desde el primer momento — suma a los cupos.
+Estado: CONFIRMADO (aprobado) desde el primer momento — suma a los cupos.${
+  holdReview
+    ? "\nDORSALES EN REVISIÓN (borrador): la numeración no se congela hasta que apruebes por categoría."
+    : ""
+}
 ${loteTxt}
 ${rangoTxt}
 Categoría: automática por fecha de nacimiento, género real de la fila y pestaña de su modalidad (la columna Categoría del archivo solo manda si coincide con una categoría real COMPATIBLE con el género y la edad).
@@ -445,6 +539,7 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
             options: {
               createUsers,
               bibStart: bibStart ? Number(bibStart) : null,
+              holdReview,
             },
             rows: chunks[ci].map((r) => ({
               row: r.row,
@@ -471,7 +566,9 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
       // los correos salen igual de UNA VEZ con UN clic — el cliente reparte
       // los ids en bloques pequeños y /notificar-bulk los procesa en cola
       // server-side con pausa de 0,9 s entre envíos (anti límite de Resend).
-      if (!noAutoEmails && insertedIds.length > 0) {
+      // Con el flujo 2 pasos (holdReview) NUNCA hay envío automático: el
+      // correo sale solo con el botón explícito tras aprobar por categoría.
+      if (!noAutoEmails && !holdReview && insertedIds.length > 0) {
         setProgress({
           done: 0,
           total: insertedIds.length,
@@ -486,7 +583,7 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
       toast.success(
         `Importación aplicada: ${acum.inserted} inscripciones CONFIRMADAS · ${acum.accountsCreated} cuentas nuevas sin contraseña${
           acum.skipped ? ` · ${acum.skipped} omitidas` : ""
-        }`,
+        }${holdReview ? " · CORREOS RETENIDOS hasta revisión por categoría" : ""}`,
         { duration: 8000 }
       );
       setPreview(null);
@@ -494,6 +591,17 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
       setBibStart("");
       if (inputRef.current) inputRef.current.value = "";
       await loadBatches();
+      // Flujo 2 pasos: al terminar, deja el lote nuevo seleccionado y baja
+      // la vista a la auditoría por categoría para aprobar y enviar.
+      if (holdReview && batchId) {
+        setAuditBatchId(batchId);
+        window.setTimeout(() => {
+          document
+            .getElementById("auditoria-categorias")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 400);
+      }
+      await loadAuditoria();
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -563,6 +671,119 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
       toast.error(err instanceof Error ? err.message : "Error al revertir");
     } finally {
       setRevertingId(null);
+    }
+  };
+
+  // ── PASO 2 del flujo de lotes: APROBAR DORSALES (sin correos) ──
+  // Por categoría (o todo el alcance del filtro lote/evento). Congela la
+  // numeración en el audit log, asigna dorsales faltantes con el motor del
+  // panel y NUNCA envía correos ni toca las demás categorías.
+  const aprobarDorsales = async (cat?: CategoriaAuditoriaUI) => {
+    if (!eventId || !audit) return;
+    const pendientes = cat
+      ? cat.total - cat.aprobados
+      : audit.categorias.reduce((a, c) => a + (c.total - c.aprobados), 0) +
+        (audit.sinCategoria ? audit.sinCategoria.total - audit.sinCategoria.aprobados : 0);
+    if (pendientes <= 0) {
+      toast.info("Nada por aprobar en este alcance — todos los dorsales ya están aprobados");
+      return;
+    }
+    const alcanceTxt = cat
+      ? `la categoría «${cat.nombre}»`
+      : auditBatchId !== "__TODOS__"
+        ? "el lote seleccionado"
+        : "TODO el evento";
+    if (
+      !window.confirm(
+        `¿Aprobar los dorsales de ${alcanceTxt}?\n\nSe aprobará ${pendientes} dorsal(es): la numeración queda CONGELADA en el audit log.\nNO se envía NINGÚN correo — el envío es un paso separado y explícito.\nLas demás categorías del evento no se tocan.`
+      )
+    ) {
+      return;
+    }
+    setAuditBusy(cat?.categoryId || "__TODOS__");
+    try {
+      const res = await fetch("/api/admin/importaciones/aprobar-bibs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId,
+          batchId: auditBatchId !== "__TODOS__" ? auditBatchId : undefined,
+          categoryId:
+            cat && cat.categoryId !== "__SIN_CAT__" ? cat.categoryId : undefined,
+          expectedCount: pendientes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Error al aprobar los dorsales");
+      toast.success(
+        `Dorsales aprobados: ${data.aprobados}${
+          data.sinDorsal ? ` · ${data.sinDorsal} sin dorsal (lote lleno — revisa la auditoría)` : ""
+        } · numeración congelada en el audit log`,
+        { duration: 8000 }
+      );
+      await loadAuditoria();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Error al aprobar los dorsales");
+    } finally {
+      setAuditBusy(null);
+    }
+  };
+
+  // ── PASO 3 del flujo de lotes: ENVIAR CORREOS (explícito + idempotente) ──
+  // Muestra el CONTEO EXACTO antes de enviar; reutiliza el remitente por
+  // bloques existente (anti rate-limit Resend); nunca reenvía a ya enviados
+  // y reintentar solo toca los fallidos/pendientes.
+  const enviarCorreos = async (cat?: CategoriaAuditoriaUI) => {
+    if (!eventId) return;
+    setAuditBusy(cat?.categoryId || "__envio__");
+    try {
+      const params = new URLSearchParams({ eventId });
+      if (auditBatchId !== "__TODOS__") params.set("batchId", auditBatchId);
+      if (cat && cat.categoryId !== "__SIN_CAT__") params.set("categoryId", cat.categoryId);
+      const res = await fetch(`/api/admin/importaciones/enviar-correos?${params.toString()}`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Error al preparar el envío");
+      const ids: string[] = Array.isArray(data.ids) ? data.ids : [];
+      if (ids.length === 0) {
+        toast.info(
+          `No hay correos por enviar en este alcance — ya enviados: ${data.yaEnviados} · retenidos en borrador: ${data.retenidos} · sin correo válido: ${data.sinCorreo}`
+        );
+        return;
+      }
+      const retenidoTxt =
+        data.retenidos > 0
+          ? `\n\n⚠ ${data.retenidos} fila(s) en BORRADOR quedan RETENIDAS: aprueba sus dorsales primero para poder enviarles correo.`
+          : "";
+      const errorestxt = data.erroresPrevios > 0 ? `\nReintentos de envíos fallidos anteriores: ${data.erroresPrevios}` : "";
+      if (
+        !window.confirm(
+          `¿Enviar ${ids.length} correo(s) de confirmación?\n\nYa enviados antes: ${data.yaEnviados} (NO se reenvían — nunca duplicados)\nSin correo válido: ${data.sinCorreo}${errorestxt}${retenidoTxt}\n\nEl envío va por bloques con pausa (anti límite de Resend) y puedes cancelarlo.`
+        )
+      ) {
+        return;
+      }
+      setAuditProgress({ done: 0, total: ids.length });
+      const summary = await sendNotificationBatchBlocks(ids, {
+        onProgress: (p) => setAuditProgress({ done: p.done, total: p.total }),
+      });
+      setAuditProgress(null);
+      toast.success(
+        `Correos: ${summary.sent} enviados · ${summary.failed} fallidos · ${summary.skippedAlreadySent} ya estaban enviados`,
+        { duration: 8000 }
+      );
+      if (summary.failed > 0) {
+        toast.error(
+          `${summary.failed} fallido(s): pulsa «Enviar correos» otra vez — SOLO se reintentan los fallidos y pendientes, jamás los ya enviados`
+        );
+      }
+      await loadAuditoria();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Error al enviar los correos");
+    } finally {
+      setAuditBusy(null);
+      setAuditProgress(null);
     }
   };
 
@@ -665,6 +886,20 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
                 <span>
                   <strong>No enviar correos automáticamente al importar</strong>
                   (recomendado: revisa primero y envía luego por lotes de 50)
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer sm:col-span-1">
+                <input
+                  type="checkbox"
+                  checked={holdReview}
+                  onChange={(e) => setHoldReview(e.target.checked)}
+                  className="size-4 mt-0.5 accent-red-600"
+                />
+                <span>
+                  <strong className="text-amber-800">Retener correos hasta revisión (flujo 2 pasos)</strong>
+                  — las filas nacen con el dorsal <em>en revisión</em> (BORRADOR):
+                  audita por categoría, aprueba dorsales y envía los correos con
+                  un botón explícito al final. Ideal para cargas masivas.
                 </span>
               </label>
               <div className="space-y-1">
@@ -1030,6 +1265,299 @@ Podrás revertir este lote completo desde el historial si algo sale mal.`
           </CardContent>
         </Card>
       )}
+
+      {/* ── Flujo 2 pasos: AUDITORÍA, APROBACIÓN Y ENVÍO POR CATEGORÍA ── */}
+      <Card id="auditoria-categorias">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base flex items-center gap-2 flex-wrap">
+            <ShieldCheck className="size-4 text-red-500" />
+            Auditoría y aprobación por categoría
+            <span className="text-xs font-normal text-gray-500">
+              — resumen dinámico de las categorías del evento, alertas
+              automáticas y envío controlado de correos (flujo 2 pasos)
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {!eventId ? (
+            <p className="text-sm text-gray-500 py-2 text-center">
+              Selecciona el evento arriba para auditar sus categorías, aprobar
+              dorsales y enviar correos de los lotes.
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-[220px] flex-1 max-w-sm">
+                  <Select value={auditBatchId} onValueChange={(v) => setAuditBatchId(v)}>
+                    <SelectTrigger className="h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__TODOS__">
+                        Todo el evento (todas las inscripciones)
+                      </SelectItem>
+                      {(audit?.lotes || []).map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {b.filename}
+                          {b.holdReview ? " · retenido" : ""}
+                          {b.status === "REVERTED" ? " · revertido" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9"
+                  onClick={loadAuditoria}
+                  disabled={auditLoading}
+                >
+                  {auditLoading ? (
+                    <VbrLoader className="size-3.5 mr-1" />
+                  ) : (
+                    <RefreshCw className="size-3.5 mr-1" />
+                  )}
+                  Actualizar
+                </Button>
+              </div>
+
+              {auditLoading && !audit && (
+                <p className="text-sm text-gray-500 flex items-center gap-2 py-2">
+                  <VbrLoader className="size-4" /> Calculando la auditoría…
+                </p>
+              )}
+
+              {audit && (
+                <>
+                  {/* Resumen del alcance */}
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700 flex flex-wrap gap-x-5 gap-y-1">
+                    <span>
+                      <strong>{audit.totalGeneral}</strong> inscripciones activas en el alcance
+                    </span>
+                    {audit.rechazadas > 0 && (
+                      <span className="text-red-600">
+                        <strong>{audit.rechazadas}</strong> rechazadas (excluidas de la auditoría)
+                      </span>
+                    )}
+                    {audit.lote && (
+                      <span>
+                        Lote filtrado: <strong>{audit.lote.filename}</strong>
+                        {audit.lote.holdReview ? " (retenido — flujo 2 pasos)" : ""}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Acciones del alcance completo */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="border-red-200 text-red-700 hover:bg-red-50"
+                      onClick={() => aprobarDorsales()}
+                      disabled={auditBusy !== null || auditLoading}
+                      title="Aprobar TODOS los dorsales pendientes del alcance actual (evento o lote filtrado) — sin correos"
+                    >
+                      {auditBusy === "__TODOS__" ? (
+                        <VbrLoader className="size-3.5 mr-1" />
+                      ) : (
+                        <ListChecks className="size-3.5 mr-1" />
+                      )}
+                      Aprobar dorsales del alcance
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="gradient-primary text-white"
+                      onClick={() => enviarCorreos()}
+                      disabled={auditBusy !== null || auditLoading}
+                      title="Envío EXPLÍCITO con conteo exacto: pide confirmación antes de salir ningún correo"
+                    >
+                      {auditBusy === "__envio__" ? (
+                        <VbrLoader className="size-3.5 mr-1" />
+                      ) : (
+                        <Send className="size-3.5 mr-1" />
+                      )}
+                      Enviar correos pendientes
+                    </Button>
+                    {auditProgress && (
+                      <span className="text-xs text-blue-700 flex items-center gap-2">
+                        <VbrLoader className="size-3.5" />
+                        Enviando {auditProgress.done}/{auditProgress.total}…
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Una tarjeta por categoría configurada del evento */}
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    {[
+                      ...audit.categorias,
+                      ...(audit.sinCategoria ? [audit.sinCategoria] : []),
+                    ].map((cat) => {
+                      const pendientesAprobar = cat.total - cat.aprobados;
+                      const nAlertas =
+                        cat.alertas.duplicados.length +
+                        cat.alertas.fueraRango.length +
+                        cat.alertas.edadInconsistente.length +
+                        cat.alertas.correoInvalido.length;
+                      return (
+                        <div
+                          key={cat.categoryId}
+                          className={`rounded-lg border p-3 space-y-2 ${
+                            nAlertas > 0
+                              ? "border-red-200 bg-red-50/40"
+                              : "border-gray-200"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold text-gray-900">
+                                {cat.nombre}
+                              </p>
+                              <p className="text-[11px] text-gray-500">
+                                Tramo preestablecido:{" "}
+                                {cat.rango.desde != null && cat.rango.hasta != null
+                                  ? `#${cat.rango.desde}–#${cat.rango.hasta}`
+                                  : "sin tramo fijo (automático)"}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {cat.aprobados > 0 && (
+                                <Badge className="bg-emerald-100 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">
+                                  {cat.aprobados} aprobados
+                                </Badge>
+                              )}
+                              {cat.borradores > 0 && (
+                                <Badge className="bg-amber-100 text-amber-800 border border-amber-200 hover:bg-amber-100">
+                                  {cat.borradores} en revisión
+                                </Badge>
+                              )}
+                              {cat.flujoNormal > 0 && (
+                                <Badge variant="outline" className="text-gray-500">
+                                  {cat.flujoNormal} flujo normal
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 text-[11px] text-gray-600">
+                            <span>
+                              Total inscritos: <strong>{cat.total}</strong>
+                            </span>
+                            <span>
+                              Con dorsal: <strong>{cat.conDorsal}</strong>
+                            </span>
+                            <span className={cat.sinDorsal > 0 ? "text-amber-700" : ""}>
+                              Sin dorsal: <strong>{cat.sinDorsal}</strong>
+                            </span>
+                            <span>
+                              Correos enviados: <strong>{cat.correo.enviado}</strong>
+                            </span>
+                            <span>
+                              Pendientes: <strong>{cat.correo.pendiente}</strong>
+                            </span>
+                            <span className={cat.correo.error > 0 ? "text-red-600" : ""}>
+                              Error: <strong>{cat.correo.error}</strong> · sin correo:{" "}
+                              <strong>{cat.correo.sinCorreo}</strong>
+                            </span>
+                          </div>
+
+                          {nAlertas > 0 && (
+                            <div className="rounded-md border border-red-200 bg-white p-2 space-y-1">
+                              <p className="text-[11px] font-semibold text-red-700 flex items-center gap-1">
+                                <AlertTriangle className="size-3" />
+                                Alertas automáticas ({nAlertas})
+                              </p>
+                              {cat.alertas.duplicados.map((a) => (
+                                <p
+                                  key={`d-${a.id}`}
+                                  className="text-[11px] text-red-700 break-words"
+                                >
+                                  • Dorsal duplicado — {a.nombre}
+                                  {a.dorsal != null ? ` (#${a.dorsal})` : ""}: {a.detalle}
+                                </p>
+                              ))}
+                              {cat.alertas.fueraRango.map((a) => (
+                                <p
+                                  key={`r-${a.id}`}
+                                  className="text-[11px] text-red-700 break-words"
+                                >
+                                  • Fuera de rango — {a.nombre}
+                                  {a.dorsal != null ? ` (#${a.dorsal})` : ""}: {a.detalle}
+                                </p>
+                              ))}
+                              {cat.alertas.edadInconsistente.map((a) => (
+                                <p
+                                  key={`e-${a.id}`}
+                                  className="text-[11px] text-amber-700 break-words"
+                                >
+                                  • Edad — {a.nombre}
+                                  {a.dorsal != null ? ` (#${a.dorsal})` : ""}: {a.detalle}
+                                </p>
+                              ))}
+                              {cat.alertas.correoInvalido.map((a) => (
+                                <p
+                                  key={`c-${a.id}`}
+                                  className="text-[11px] text-amber-700 break-words"
+                                >
+                                  • Correo inválido — {a.nombre}
+                                  {a.dorsal != null ? ` (#${a.dorsal})` : ""}: {a.detalle}
+                                </p>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 border-red-200 text-red-700 hover:bg-red-50"
+                              onClick={() => aprobarDorsales(cat)}
+                              disabled={
+                                auditBusy !== null ||
+                                auditLoading ||
+                                pendientesAprobar === 0
+                              }
+                              title="Aprueba los dorsales de ESTA categoría sin tocar las demás — numeración congelada en el audit log, sin correos"
+                            >
+                              {auditBusy === cat.categoryId ? (
+                                <VbrLoader className="size-3 mr-1" />
+                              ) : (
+                                <ListChecks className="size-3 mr-1" />
+                              )}
+                              Aprobar dorsales ({pendientesAprobar})
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8"
+                              onClick={() => enviarCorreos(cat)}
+                              disabled={auditBusy !== null || auditLoading}
+                              title="Envío explícito con conteo exacto para esta categoría — nunca reenvía a ya enviados"
+                            >
+                              <Mail className="size-3 mr-1" />
+                              Enviar correos de esta categoría
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <p className="text-[11px] text-gray-400">
+                    Flujo 2 pasos de lotes: 1) importar con «Retener correos
+                    hasta revisión» (filas en BORRADOR, sin correos) → 2)
+                    aprobar dorsales por categoría (numeración congelada en el
+                    audit log, sin correos) → 3) botón «Enviar correos» con
+                    conteo exacto (nunca reenvía a ya enviados; reintentar solo
+                    toca fallidos). Las inscripciones individuales por la web
+                    siguen su flujo actual intacto.
+                  </p>
+                </>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Historial de lotes */}
       <Card>

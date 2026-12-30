@@ -339,6 +339,14 @@ CREATE TABLE IF NOT EXISTS "Registration" (
     "notificationStatus" TEXT NOT NULL DEFAULT 'PENDIENTE',
     "notificationSentAt" DATETIME,
     "notificationError" TEXT,
+    -- Flujo 2 PASOS de lotes/cargas masivas (retener correo hasta revisión):
+    -- '' (vacío, DEFAULT) = flujo actual sin cambio — inscripción web, lotes
+    -- legacy y todo lo operativo quedan intactos; 'BORRADOR' = fila importada
+    -- con dorsal asignado pero EN REVISIÓN (sin correos hasta aprobación);
+    -- 'BIB_APROBADO' = dorsal aprobado por el organizador (numeración
+    -- congelada en el audit log; el correo sale SOLO con el botón explícito).
+    "bibStatus" TEXT NOT NULL DEFAULT '',
+    "bibApprovedAt" DATETIME,
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
@@ -622,6 +630,10 @@ CREATE TABLE IF NOT EXISTS "ImportBatch" (
     "status" TEXT NOT NULL DEFAULT 'APPLIED',
     "notes" TEXT NOT NULL DEFAULT '',
     "revertedAt" DATETIME,
+    -- true = lote importado con «Retener correos hasta revisión» (flujo 2
+    -- pasos): filas nacen BORRADOR y los correos salen solo con el envío
+    -- explícito por categoría/lote. DEFAULT 0 = lotes anteriores sin cambio.
+    "holdReview" BOOLEAN NOT NULL DEFAULT 0,
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "ImportBatch_eventId_idx" ON "ImportBatch"("eventId");
@@ -904,6 +916,13 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     notificationStatus: "TEXT NOT NULL DEFAULT 'PENDIENTE'",
     notificationSentAt: 'DATETIME',
     notificationError: 'TEXT',
+    // ── Flujo 2 pasos de lotes/cargas masivas (retener correo hasta revisión)
+    // bibStatus: '' = flujo actual (DEFAULT retrocompatible) | 'BORRADOR' =
+    // dorsal asignado en revisión | 'BIB_APROBADO' = aprobado por categoría
+    // (numeración congelada en audit log). bibApprovedAt: cuándo se aprobó.
+    // Con DEFAULT/NULL para que ALTER TABLE pueda añadirlas a BDs antiguas.
+    bibStatus: "TEXT NOT NULL DEFAULT ''",
+    bibApprovedAt: 'DATETIME',
     updatedAt: 'DATETIME',
     // ── Reglamento General de Competencia aceptado (AUDITORÍA) ──
     // Versión (sha256-16) del documento de reglamento generado para el
@@ -1096,6 +1115,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     status: "TEXT NOT NULL DEFAULT 'APPLIED'",
     notes: "TEXT NOT NULL DEFAULT ''",
     revertedAt: 'DATETIME',
+    // true = lote importado con «Retener correos hasta revisión» (flujo 2 pasos)
+    holdReview: 'BOOLEAN NOT NULL DEFAULT 0',
   },
 };
 

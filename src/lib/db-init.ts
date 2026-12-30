@@ -236,6 +236,8 @@ CREATE TABLE IF NOT EXISTS "ImportBatch" (
     "status" TEXT NOT NULL DEFAULT 'APPLIED',
     "notes" TEXT NOT NULL DEFAULT '',
     "revertedAt" DATETIME,
+    -- true = lote importado con «Retener correos hasta revisión» (flujo 2 pasos)
+    "holdReview" BOOLEAN NOT NULL DEFAULT 0,
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "ImportBatch_eventId_idx" ON "ImportBatch"("eventId");
@@ -562,6 +564,11 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     // Reglamento General aceptado (auditoría): versión + snapshot del texto
     reglamentoVersion: "TEXT NOT NULL DEFAULT ''",
     reglamentoSnapshot: 'TEXT',
+    // ── Flujo 2 pasos de lotes (retener correo hasta revisión): '' = flujo
+    // actual (DEFAULT retrocompatible) | 'BORRADOR' = dorsal en revisión |
+    // 'BIB_APROBADO' = aprobado por categoría/lote (numeración congelada).
+    bibStatus: "TEXT NOT NULL DEFAULT ''",
+    bibApprovedAt: 'DATETIME',
   },
   // Pop-ups del sitio (panel admin → Pop-ups)
   Popup: {
@@ -594,6 +601,8 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     status: "TEXT NOT NULL DEFAULT 'APPLIED'",
     notes: "TEXT NOT NULL DEFAULT ''",
     revertedAt: 'DATETIME',
+    // true = lote importado con «Retener correos hasta revisión» (flujo 2 pasos)
+    holdReview: 'BOOLEAN NOT NULL DEFAULT 0',
   },
   Runner: {
     id: 'TEXT NOT NULL PRIMARY KEY',

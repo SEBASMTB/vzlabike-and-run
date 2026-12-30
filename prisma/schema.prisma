@@ -550,6 +550,15 @@ model Registration {
   notificationSentAt  DateTime?
   notificationError   String?
 
+  // --- Flujo 2 pasos de lotes/cargas masivas (retener correo hasta revisión) ---
+  // '' (vacío, DEFAULT) = flujo actual sin cambio (inscripción web y lotes
+  // legacy intactos); 'BORRADOR' = fila importada con dorsal asignado pero EN
+  // REVISIÓN (sin correos hasta la aprobación); 'BIB_APROBADO' = dorsal
+  // aprobado por categoría/lote (numeración congelada en el audit log; el
+  // correo sale SOLO con el botón explícito de envío).
+  bibStatus     String    @default("")
+  bibApprovedAt DateTime?
+
   @@index([eventId])
   @@index([runnerId])
   @@index([categoryId])
@@ -758,6 +767,10 @@ model ImportBatch {
   status       String    @default("APPLIED") // APPLIED | REVERTED
   notes        String    @default("") // resumen: filas omitidas y motivos
   revertedAt   DateTime?
+  // true = lote importado con «Retener correos hasta revisión» (flujo 2
+  // pasos): las filas nacen BORRADOR y los correos salen solo con el envío
+  // explícito por categoría/lote. DEFAULT false = lotes anteriores sin cambio.
+  holdReview   Boolean   @default(false)
 
   registrations Registration[]
 
