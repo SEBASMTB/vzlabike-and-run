@@ -339,12 +339,14 @@ CREATE TABLE IF NOT EXISTS "Registration" (
     "notificationStatus" TEXT NOT NULL DEFAULT 'PENDIENTE',
     "notificationSentAt" DATETIME,
     "notificationError" TEXT,
-    -- Flujo 2 PASOS de lotes/cargas masivas (retener correo hasta revisión):
+    -- Flujo 2 PASOS de lotes/cargas masivas (retener correo hasta revisión).
+    -- OJO: los comentarios DDL NO pueden llevar punto y coma — el inicializador
+    -- parte el SQL por ese carácter y lo partiría al propio CREATE TABLE.
     -- '' (vacío, DEFAULT) = flujo actual sin cambio — inscripción web, lotes
-    -- legacy y todo lo operativo quedan intactos; 'BORRADOR' = fila importada
-    -- con dorsal asignado pero EN REVISIÓN (sin correos hasta aprobación);
+    -- legacy y todo lo operativo quedan intactos. 'BORRADOR' = fila importada
+    -- con dorsal asignado pero EN REVISIÓN (sin correos hasta aprobación).
     -- 'BIB_APROBADO' = dorsal aprobado por el organizador (numeración
-    -- congelada en el audit log; el correo sale SOLO con el botón explícito).
+    -- congelada en el audit log, el correo sale SOLO con el botón explícito).
     "bibStatus" TEXT NOT NULL DEFAULT '',
     "bibApprovedAt" DATETIME,
     FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE
