@@ -128,6 +128,10 @@ export function ServicesSection() {
           />
 
           <div className="relative rounded-2xl overflow-hidden bg-[#0B0D17]">
+            {/* El arte envuelto en su propio relative: los sellos quedan
+                anclados al borde inferior de la IMAGEN — el CTA integrado va
+                debajo, dentro de la misma tarjeta. */}
+            <div className="relative">
             <img
               src="/cronometraje-ecosistema.webp"
               alt={t("servicios.ecosistema.alt")}
@@ -158,6 +162,32 @@ export function ServicesSection() {
               <span className="inline-flex items-center rounded-full bg-black/55 backdrop-blur-sm border border-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/85">
                 {t("servicios.ecosistema.disciplinas")}
               </span>
+            </div>
+            </div>
+
+            {/* ── CTA «COTIZA TU EVENTO» INTEGRADO justo bajo la ilustración —
+                lo primero que se ve al llegar a la sección Servicios, en PC y
+                en el teléfono, sin tanto scroll (botón a todo el ancho en
+                móvil). El configurador estilo Race Result vive en /cotizar y
+                NO toca las inscripciones del día a día. ── */}
+            <div className="border-t border-white/10 bg-black/40 px-4 py-5 sm:px-6 sm:py-6">
+              <div className="flex flex-col md:flex-row md:items-center gap-4 md:gap-6">
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-lg sm:text-xl md:text-2xl font-bold text-white">
+                    {t("servicios.cotizar.titulo")}
+                  </h3>
+                  <p className="text-white/70 text-xs sm:text-sm mt-1 leading-relaxed">
+                    {t("servicios.cotizar.sub")}
+                  </p>
+                </div>
+                <Link
+                  href="/cotizar"
+                  className="inline-flex w-full md:w-auto items-center justify-center gap-2 gradient-primary text-white font-semibold px-7 py-3.5 rounded-xl transition-all duration-300 hover:shadow-lg hover:shadow-red-500/25 text-sm shrink-0"
+                >
+                  {t("servicios.cotizar.cta")}
+                  <ArrowRight className="size-4" />
+                </Link>
+              </div>
             </div>
           </div>
         </motion.div>
@@ -251,38 +281,6 @@ export function ServicesSection() {
           ))}
         </motion.div>
 
-        {/* ── CTA «COTIZA TU EVENTO» (/cotizar): el configurador estilo Race
-            Result para organizadores — página independiente que NO toca las
-            inscripciones del día a día. ── */}
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: "-50px" }}
-          transition={{ duration: 0.6 }}
-          className="mt-12 relative overflow-hidden rounded-2xl gradient-dark px-6 sm:px-10 py-8 sm:py-10"
-        >
-          <div
-            aria-hidden
-            className="absolute -top-16 -right-16 w-56 h-56 rounded-full bg-red-500/20 blur-3xl"
-          />
-          <div className="relative flex flex-col md:flex-row md:items-center gap-5 md:gap-8">
-            <div className="flex-1">
-              <h3 className="text-2xl sm:text-3xl font-bold text-white">
-                {t("servicios.cotizar.titulo")}
-              </h3>
-              <p className="text-white/70 text-sm sm:text-base mt-2 leading-relaxed max-w-2xl">
-                {t("servicios.cotizar.sub")}
-              </p>
-            </div>
-            <Link
-              href="/cotizar"
-              className="inline-flex items-center justify-center gap-2 gradient-primary text-white font-semibold px-7 py-3.5 rounded-xl transition-all duration-300 hover:shadow-lg hover:shadow-red-500/25 text-sm shrink-0"
-            >
-              {t("servicios.cotizar.cta")}
-              <ArrowRight className="size-4" />
-            </Link>
-          </div>
-        </motion.div>
       </div>
     </section>
   );

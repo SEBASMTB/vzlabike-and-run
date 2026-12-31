@@ -9,9 +9,13 @@ import {
   Bike,
   Check,
   CheckCircle2,
+  Cpu,
+  FileText,
   Flag,
   Footprints,
+  Handshake,
   Mountain,
+  PhoneCall,
   Repeat,
   Route,
   Send,
@@ -31,6 +35,7 @@ import {
   Mail,
   Loader2,
   TimerReset,
+  Building2,
 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
@@ -110,20 +115,57 @@ const EXTRAS = [
   { value: "video-meta", label: "Video de meta", icon: Video, desc: "Clip de llegada por atleta" },
 ] as const;
 
+/** Opciones rápidas del formulario final (checkboxes) — claves estables =
+    whitelist del endpoint (lo desconocido se filtra server-side). */
+const OPCIONES_RAPIDAS = [
+  { value: "alquilar-cronometraje", label: "Quiero alquilar/contratar el servicio de cronometraje", icon: Handshake },
+  { value: "llamenme", label: "Por favor llámenme", icon: PhoneCall },
+  { value: "propuesta-detallada", label: "Enviar propuesta detallada", icon: FileText },
+] as const;
+
+/** Puntos de control intermedios (selector del paso 2 cuando el recorrido
+    es «splits») — salida y meta van SIEMPRE. */
+const PUNTOS_CONTROL = ["1", "2", "3", "4"] as const;
+
+/** Chip recomendado según la disciplina — nombres del catálogo real de
+    equipamiento de la web (TAG Multisport / TAG Road-MTB / Shoe Tag). */
+const CHIP_RECOMENDADO: Record<string, { tipo: "retornables" | "desechables"; detalle: string }> = {
+  running: { tipo: "desechables", detalle: "chip desechable en el dorsal (Shoe Tag) — cero logística en meta" },
+  trail: { tipo: "desechables", detalle: "chip desechable en el dorsal — resiste lodo y lluvia" },
+  ruta: { tipo: "retornables", detalle: "TAG Road-MTB montado en la bici (retornable) — lectura precisa a alta velocidad" },
+  mtb: { tipo: "retornables", detalle: "TAG Road-MTB montado en la bici (retornable) — aguanta lodo y lavadas" },
+  triatlon: { tipo: "retornables", detalle: "TAG Multisport de tobillo (retornable) — resiste la natación y cruza la transición" },
+};
+
+/** Puntos de cronometraje estimados: salida + meta (+ intermedios según el
+    selector) y la alfombra de transición en Triatlón / Duatlón. */
+function totalPuntos(modalidad: string, recorrido: string, puntosControl: string): number {
+  const base =
+    recorrido === "circuito"
+      ? 1
+      : recorrido === "punto-a-punto"
+        ? 2
+        : 2 + (Math.min(Math.max(Number.parseInt(puntosControl || "2", 10) || 2, 1), 4));
+  return modalidad === "triatlon" ? base + 1 : base;
+}
+
 const PASOS = ["Modalidad", "Recorrido", "Volumen y extras", "Tus datos"] as const;
 
 interface WizardState {
   modalidad: string;
   recorrido: string;
+  puntosControl: string;
   volumen: string;
   chips: string;
   extras: string[];
   organizador: string;
+  clubEmpresa: string;
   whatsapp: string;
   correo: string;
   fechaTentativa: string;
   ciudadEstado: string;
   notas: string;
+  opciones: string[];
 }
 
 const WHATSAPP_NUMBER = "584120162685";
@@ -133,15 +175,18 @@ export default function CotizarPage() {
   const [w, setW] = useState<WizardState>({
     modalidad: "",
     recorrido: "",
+    puntosControl: "2",
     volumen: "",
     chips: "",
     extras: [],
     organizador: "",
+    clubEmpresa: "",
     whatsapp: "",
     correo: "",
     fechaTentativa: "",
     ciudadEstado: "",
     notas: "",
+    opciones: [],
   });
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
@@ -172,6 +217,19 @@ export default function CotizarPage() {
         ? prev.extras.filter((e) => e !== value)
         : [...prev.extras, value],
     }));
+
+  const toggleOpcion = (value: string) =>
+    setW((prev) => ({
+      ...prev,
+      opciones: prev.opciones.includes(value)
+        ? prev.opciones.filter((o) => o !== value)
+        : [...prev.opciones, value],
+    }));
+
+  /** Si el recorrido deja de ser «splits», el selector de puntos queda sin
+      efecto (el endpoint lo ignora para otros recorridos). */
+  const totalPuntosEstimado = totalPuntos(w.modalidad, w.recorrido, w.puntosControl);
+  const chipRecomendado = CHIP_RECOMENDADO[w.modalidad];
 
   const enviar = async () => {
     setError("");
@@ -242,15 +300,18 @@ export default function CotizarPage() {
                     setW({
                       modalidad: "",
                       recorrido: "",
+                      puntosControl: "2",
                       volumen: "",
                       chips: "",
                       extras: [],
                       organizador: "",
+                      clubEmpresa: "",
                       whatsapp: "",
                       correo: "",
                       fechaTentativa: "",
                       ciudadEstado: "",
                       notas: "",
+                      opciones: [],
                     });
                   }}
                   className="rounded-xl border border-gray-200 bg-white px-5 py-2.5 text-sm font-medium text-foreground hover:bg-gray-50 transition-colors"
@@ -410,6 +471,37 @@ export default function CotizarPage() {
                       </button>
                     ))}
                   </div>
+
+                  {/* Selector de puntos de control intermedios (solo «splits»):
+                      define el estimado de alfombras/puntos de la tarjeta de
+                      configuración recomendada del paso 4. */}
+                  {w.recorrido === "splits" && (
+                    <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
+                      <p className="text-sm font-semibold text-foreground mb-1">
+                        ¿Cuántos puntos de control intermedios?
+                      </p>
+                      <p className="text-xs text-muted-foreground mb-3">
+                        Además de salida y meta — cada uno reporta parciales en
+                        vivo. Puedes ajustarlo más tarde con nuestro equipo.
+                      </p>
+                      <div className="grid grid-cols-4 gap-2 max-w-[240px]">
+                        {PUNTOS_CONTROL.map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => set({ puntosControl: n })}
+                            className={`rounded-lg border px-3 py-2.5 text-sm font-bold transition-all ${
+                              w.puntosControl === n
+                                ? "border-blue-400 bg-blue-600 text-white ring-2 ring-blue-500/30"
+                                : "border-gray-200 bg-white text-foreground hover:border-blue-300"
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </motion.div>
               )}
 
@@ -498,9 +590,142 @@ export default function CotizarPage() {
                 </motion.div>
               )}
 
-              {/* PASO 4 — Datos del organizador */}
+              {/* PASO 4 — Configuración recomendada + Datos del organizador */}
               {paso === 3 && (
                 <motion.div initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
+                  {/* ── CONFIGURACIÓN RECOMENDADA (estilo configurador Race
+                      Result): pills con todo lo elegido + nota corta con el
+                      equipamiento real — alfombras azules IPICO Sport, puntos
+                      estimados y chip recomendado por disciplina. ── */}
+                  <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-5 sm:p-6 mb-7">
+                    <div className="flex items-start gap-2 mb-1">
+                      <Cpu className="size-5 text-blue-700 shrink-0 mt-0.5" />
+                      <h3 className="font-bold text-foreground text-base sm:text-lg leading-snug">
+                        Esta es la configuración ideal recomendada para tu
+                        evento
+                      </h3>
+                    </div>
+                    <p className="text-xs text-muted-foreground mb-4">
+                      Nuestro equipamiento real estimado según lo que
+                      seleccionaste — la propuesta formal se ajusta a la
+                      medida.
+                    </p>
+
+                    {/* Pills: todo lo que el usuario seleccionó */}
+                    <div className="flex flex-wrap gap-2 mb-4">
+                      {modalidadElegida && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 text-white px-3 py-1 text-xs font-bold">
+                          <modalidadElegida.icon className="size-3.5" />
+                          {modalidadElegida.label}
+                        </span>
+                      )}
+                      {volumenElegido && (
+                        <span className="inline-flex items-center rounded-full border border-gray-300 bg-white px-3 py-1 text-xs font-semibold text-foreground">
+                          {volumenElegido.label} atletas
+                        </span>
+                      )}
+                      {recorridoElegido && (
+                        <span className="inline-flex items-center rounded-full border border-gray-300 bg-white px-3 py-1 text-xs font-semibold text-foreground">
+                          {recorridoElegido.label}
+                          {w.recorrido === "splits"
+                            ? ` · ${w.puntosControl} intermedio${w.puntosControl === "1" ? "" : "s"}`
+                            : ""}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center rounded-full bg-blue-600 text-white px-3 py-1 text-xs font-bold">
+                        ≈ {totalPuntosEstimado} {totalPuntosEstimado === 1 ? "punto" : "puntos"} IPICO
+                      </span>
+                      {chipsElegido && (
+                        <span className="inline-flex items-center rounded-full border border-gray-300 bg-white px-3 py-1 text-xs font-semibold text-foreground">
+                          {chipsElegido.label}
+                        </span>
+                      )}
+                      {w.extras.map((e) => (
+                        <span
+                          key={e}
+                          className="inline-flex items-center rounded-full border border-gray-300 bg-white px-3 py-1 text-xs font-semibold text-foreground"
+                        >
+                          {EXTRAS.find((x) => x.value === e)?.label}
+                        </span>
+                      ))}
+                      {!w.extras.length && (
+                        <span className="inline-flex items-center rounded-full border border-dashed border-gray-300 bg-white px-3 py-1 text-xs font-medium text-gray-400">
+                          Sin extras
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Nota corta con el equipamiento real */}
+                    <ul className="space-y-2 text-sm text-foreground/90">
+                      <li className="flex gap-2">
+                        <Check className="size-4 text-blue-700 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Alfombras azules IPICO Sport</strong> en
+                          salida y meta
+                          {w.recorrido === "splits" && (
+                            <>
+                              {" "}
+                              + {w.puntosControl} punto{w.puntosControl === "1" ? "" : "s"}
+                              {" "}
+                              intermedio{w.puntosControl === "1" ? "" : "s"}
+                            </>
+                          )}
+                          {w.recorrido === "circuito" &&
+                            " (un punto dual cubre salida = meta y el conteo de vueltas)"}
+                          {w.recorrido === "punto-a-punto" &&
+                            " — doble equipo: alfombra y staff en salida y en meta"}
+                          {" "}
+                          — <strong>≈ {totalPuntosEstimado} {totalPuntosEstimado === 1 ? "punto" : "puntos"} de cronometraje</strong>.
+                        </span>
+                      </li>
+                      {chipRecomendado && (
+                        <li className="flex gap-2">
+                          <Check className="size-4 text-blue-700 shrink-0 mt-0.5" />
+                          <span>
+                            <strong>Chip recomendado:</strong>{" "}
+                            {chipRecomendado.detalle}.
+                          </span>
+                        </li>
+                      )}
+                      {chipRecomendado && chipsElegido && chipsElegido.value !== chipRecomendado.tipo && (
+                        <li className="flex gap-2">
+                          <Check className="size-4 text-blue-700 shrink-0 mt-0.5" />
+                          <span>
+                            Seleccionaste <strong>{chipsElegido.label}</strong>
+                            {" "}
+                            — ambas opciones se leen con las alfombras azules;
+                            lo afinamos contigo en la propuesta.
+                          </span>
+                        </li>
+                      )}
+                      {w.modalidad === "triatlon" && (
+                        <li className="flex gap-2">
+                          <Check className="size-4 text-blue-700 shrink-0 mt-0.5" />
+                          <span>
+                            <strong>Zona de transición:</strong> alfombra
+                            adicional en la entrada/salida para el paso T1/T2.
+                          </span>
+                        </li>
+                      )}
+                      {volumenElegido && (
+                        <li className="flex gap-2">
+                          <Check className="size-4 text-blue-700 shrink-0 mt-0.5" />
+                          <span>
+                            <strong>Operación:</strong> un lector dedicado por
+                            punto con respaldo, y chips{" "}
+                            {chipsElegido?.label.toLowerCase()} suficientes para{" "}
+                            {volumenElegido.label.toLowerCase()} atletas +
+                            reserva del equipo.
+                          </span>
+                        </li>
+                      )}
+                    </ul>
+                    <p className="text-[11px] text-muted-foreground mt-4">
+                      Sin montos automáticos: la cotización final la prepara
+                      nuestro equipo con esta base.
+                    </p>
+                  </div>
+
                   <h2 className="text-xl font-bold text-foreground mb-1.5 flex items-center gap-2">
                     <User className="size-5 text-red-500" />
                     Tus datos
@@ -508,16 +733,69 @@ export default function CotizarPage() {
                   <p className="text-sm text-muted-foreground mb-6">
                     Para enviarte la propuesta formal y coordinar los detalles.
                   </p>
+
+                  {/* Opciones rápidas de contacto (checkboxes) */}
+                  <div className="mb-6">
+                    <p className="text-sm font-semibold text-foreground mb-2">
+                      ¿Cómo quieres que te atendamos?
+                    </p>
+                    <div className="grid sm:grid-cols-3 gap-2">
+                      {OPCIONES_RAPIDAS.map((o) => {
+                        const on = w.opciones.includes(o.value);
+                        return (
+                          <button
+                            key={o.value}
+                            type="button"
+                            onClick={() => toggleOpcion(o.value)}
+                            className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition-all ${
+                              on
+                                ? "border-red-400 bg-red-50/60 ring-2 ring-red-500/30"
+                                : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
+                            }`}
+                          >
+                            <div
+                              className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center ${
+                                on ? "gradient-primary" : "bg-gray-100"
+                              }`}
+                            >
+                              <o.icon className={`size-4 ${on ? "text-white" : "text-gray-500"}`} />
+                            </div>
+                            <div className="flex-1">
+                              <p className="font-semibold text-foreground text-xs leading-snug">
+                                {o.label}
+                              </p>
+                            </div>
+                            {on && <Check className="size-4 text-red-600 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="grid sm:grid-cols-2 gap-4">
-                    <div className="sm:col-span-2">
+                    <div>
                       <label className="text-sm font-medium text-foreground mb-1.5 block">
-                        Nombre del organizador o club <span className="text-red-500">*</span>
+                        Nombre del organizador <span className="text-red-500">*</span>
                       </label>
                       <div className="relative">
                         <User className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
                         <input
                           value={w.organizador}
                           onChange={(e) => set({ organizador: e.target.value })}
+                          placeholder="Ej. Juan Pérez"
+                          className="w-full rounded-xl border border-gray-200 bg-white pl-10 pr-4 py-3 text-sm text-foreground outline-none transition-all focus:border-red-400 focus:ring-2 focus:ring-red-500/20"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium text-foreground mb-1.5 block">
+                        Club / empresa (opcional)
+                      </label>
+                      <div className="relative">
+                        <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                        <input
+                          value={w.clubEmpresa}
+                          onChange={(e) => set({ clubEmpresa: e.target.value })}
                           placeholder="Ej. Club Deportivo Los Andes"
                           className="w-full rounded-xl border border-gray-200 bg-white pl-10 pr-4 py-3 text-sm text-foreground outline-none transition-all focus:border-red-400 focus:ring-2 focus:ring-red-500/20"
                         />

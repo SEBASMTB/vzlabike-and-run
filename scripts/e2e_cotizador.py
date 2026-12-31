@@ -168,6 +168,59 @@ def main():
             check("fila guardada con todos los campos", False)
             return fin(proc)
 
+        print("═══ A2. Campos nuevos del paso 4 (opciones / club / puntos) ═══")
+        ip = "10.99.0.11"
+        nuevo = {
+            "modalidad": "triatlon",
+            "recorrido": "splits",
+            "puntosControl": "3",
+            "volumen": "200-500",
+            "chips": "retornables",
+            "extras": ["pantalla-led", "video-meta", "extra-hack"],
+            "organizador": "Equipo Tricampeones E2E",
+            "clubEmpresa": "Club Andes Multisport",
+            "whatsapp": "+58 414 9998877",
+            "correo": "wizard-nuevo@vbr-test.local",
+            "fechaTentativa": "2026-08-10",
+            "ciudadEstado": "Mérida, Mérida",
+            "notas": "Triatlón sprint + relevo",
+            "opciones": ["alquilar-cronometraje", "llamenme", "opcion-hack"],
+        }
+        st, res = req("/api/cotizar", nuevo, headers={"X-Forwarded-For": ip})
+        check("POST con campos nuevos → 200", st == 200, str(res))
+        fila_nueva = db_rows(
+            "SELECT message, rifEmpresa, extras FROM QuoteRequest WHERE email='wizard-nuevo@vbr-test.local'"
+        )
+        check("fila nueva guardada", len(fila_nueva) == 1)
+        if fila_nueva:
+            msg, rif, extras_json = fila_nueva[0]
+            check(
+                "puntos de control en el resumen (splits + 3)",
+                "Puntos de control: 3 intermedios (además de salida y meta)" in msg,
+                msg[:140],
+            )
+            check("club/empresa en el resumen", "Club/Empresa: Club Andes Multisport" in msg)
+            check(
+                "opciones rápidas en el resumen (desconocida FILTRADA)",
+                "Opciones rápidas: Quiero alquilar/contratar el servicio de cronometraje · Por favor llámenme" in msg,
+                msg[-240:],
+            )
+            check("opción desconocida NO entra al resumen", "opcion-hack" not in msg)
+            check(
+                "extras desconocidos siguen filtrados",
+                json.loads(extras_json) == ["pantalla-led", "video-meta"],
+                extras_json,
+            )
+            check(
+                "club/empresa → rifEmpresa (columna existente, cero esquema)",
+                rif == "Club Andes Multisport",
+            )
+            wa2 = str(res.get("waLink") or "")
+            texto2 = unquote_plus(parse_qs(urlparse(wa2).query).get("text", [""])[0])
+            check("WhatsApp lleva los puntos de control", "Puntos de control: 3 intermedios" in texto2)
+            check("WhatsApp lleva las opciones rápidas", "Opciones rápidas:" in texto2)
+            check("WhatsApp lleva el club/empresa", "Club/Empresa: Club Andes Multisport" in texto2)
+
         print("═══ B. Whitelists server-side (pasos 1-3) ═══")
         # Cada intento con IP PROPIA (el rate limit es 3 por 5 min por IP y
         # aquí cada intento debe llegar hasta la VALIDACIÓN → 400, no al 429).
@@ -300,6 +353,12 @@ def main():
             home = resp.read().decode()
         check("portada sirve la ilustración isométrica", "cronometraje-ecosistema.webp" in home)
         check("portada enlaza el cotizador", 'href="/cotizar"' in home)
+        check(
+            "portada: CTA integrado UNA sola vez (movido arriba, no duplicado)",
+            home.count("Arma tu presupuesto en 4 pasos") == 1
+            and home.count('href="/cotizar"') == 1,
+            f"sub={home.count('Arma tu presupuesto en 4 pasos')} links={home.count(chr(34) + '/cotizar' + chr(34))}",
+        )
 
         return fin(proc)
     finally:

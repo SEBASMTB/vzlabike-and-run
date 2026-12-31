@@ -87,6 +87,18 @@ const EXTRAS: Record<string, string> = {
   "video-meta": "Video de meta",
 };
 
+/** Whitelist del PASO 4 — opciones rápidas de contacto (checkboxes). Lo
+    desconocido se FILTRA (sin ruido en la solicitud), nunca rechaza. */
+const OPCIONES: Record<string, string> = {
+  "alquilar-cronometraje": "Quiero alquilar/contratar el servicio de cronometraje",
+  "llamenme": "Por favor llámenme",
+  "propuesta-detallada": "Enviar propuesta detallada",
+};
+
+/** Whitelist del selector de puntos de control intermedios (solo aplica al
+    recorrido «splits»; para los demás recorridos se ignora). */
+const PUNTOS_CONTROL_VALIDOS = new Set(["1", "2", "3", "4"]);
+
 const clean = (v: unknown, max: number) =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
 
@@ -161,8 +173,30 @@ export async function POST(request: NextRequest) {
     const extrasLabels = extrasList.map((k) => EXTRAS[k]);
     const extrasJson = JSON.stringify(extrasList);
 
+    // ── Paso 2 (opcional) — puntos de control intermedios: SOLO aplica al
+    //    recorrido «splits». Valor fuera de la whitelist o recorrido distinto
+    //    → se ignora (cero rutas de error nuevas para clientes viejos). ──
+    let puntosControlLine = "";
+    if (recorridoKey === "splits") {
+      const pc = clean(body.puntosControl, 2);
+      if (PUNTOS_CONTROL_VALIDOS.has(pc)) {
+        puntosControlLine = `Puntos de control: ${pc} intermedio${pc === "1" ? "" : "s"} (además de salida y meta)`;
+      }
+    }
+
+    // ── Paso 4 (opcional) — opciones rápidas de contacto: claves conocidas,
+    //    deduplicadas; lo desconocido se descarta sin romper el envío. ──
+    const opcionesKeys: string[] = Array.isArray(body.opciones)
+      ? body.opciones.map((e: unknown) => clean(e, 40)).filter(Boolean)
+      : [];
+    const opcionesList: string[] = Array.from(new Set(opcionesKeys)).filter(
+      (k): k is string => Object.prototype.hasOwnProperty.call(OPCIONES, k)
+    );
+    const opcionesLabels = opcionesList.map((k) => OPCIONES[k]);
+
     // ── Paso 4 — Datos del organizador (reglas claras) ──
     const organizador = clean(body.organizador, 120);
+    const clubEmpresa = clean(body.clubEmpresa, 120);
     const whatsapp = clean(body.whatsapp, 40);
     const correo = clean(body.correo, 200).toLowerCase();
     const fechaTentativa = clean(body.fechaTentativa, 40);
@@ -215,6 +249,7 @@ export async function POST(request: NextRequest) {
     const resumen = [
       `Modalidad: ${modalidad}`,
       `Recorrido: ${recorrido}`,
+      puntosControlLine,
       `Volumen estimado: ${volumen}`,
       `Chips: ${chips}`,
       extrasLabels.length
@@ -222,7 +257,11 @@ export async function POST(request: NextRequest) {
         : "Extras: ninguno",
       `Fecha tentativa: ${fechaTentativa}`,
       `Ciudad/Estado: ${ciudadEstado}`,
+      clubEmpresa ? `Club/Empresa: ${clubEmpresa}` : "",
       notas ? `Notas del organizador: ${notas}` : "",
+      opcionesLabels.length
+        ? `Opciones rápidas: ${opcionesLabels.join(" · ")}`
+        : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -242,6 +281,9 @@ export async function POST(request: NextRequest) {
         extras: extrasJson,
         fechaEstimada: fechaTentativa,
         ciudad: ciudadEstado,
+        // Club/empresa (opcional del wizard) reutiliza la columna EXISTENTE
+        // del contacto — cero cambios de esquema.
+        rifEmpresa: clubEmpresa,
         eventType: "",
       },
     });
@@ -290,7 +332,7 @@ export async function POST(request: NextRequest) {
     const waLink = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waText)}`;
 
     console.log(
-      `[API cotizar] solicitud registrada ${saved.id} — ${organizador} <${correo}> modalidad=${modalidadKey} recorrido=${recorridoKey} volumen=${volumenKey} correo=${emailStatus}`
+      `[API cotizar] solicitud registrada ${saved.id} — ${organizador} <${correo}> modalidad=${modalidadKey} recorrido=${recorridoKey} volumen=${volumenKey} puntos=${puntosControlLine ? "sí" : "no"} opciones=${opcionesList.length} correo=${emailStatus}`
     );
 
     return NextResponse.json({
