@@ -173,6 +173,30 @@ export const STR: Record<string, Entry> = {
     es: "Ofrecemos soluciones integrales para la gestión y cronometraje de eventos deportivos.",
     en: "We offer comprehensive solutions for sports event management and timing.",
   },
+  // Ecosistema de cronometraje (ilustración isométrica de la portada)
+  "servicios.ecosistema.badge": {
+    es: "Nuestro ecosistema en pista",
+    en: "Our on-course ecosystem",
+  },
+  "servicios.ecosistema.alt": {
+    es: "Ilustración isométrica del ecosistema de cronometraje de VzlaBike and Run: arcos de salida y meta, alfombras azules IPICO Sport, registro digital con dorsal, pantalla de tiempos en vivo, mapa GPS de ruta, podio, zona de transición de triatlón y sendero de trail",
+    en: "Isometric illustration of the VzlaBike and Run timing ecosystem: start and finish arches, blue IPICO Sport timing mats, digital bib check-in, live timing screen, GPS route map, podium, triathlon transition zone and trail path",
+  },
+  "servicios.ecosistema.ipico": {
+    es: "Alfombras azules IPICO Sport — salida, meta y puntos intermedios",
+    en: "IPICO Sport blue mats — start, finish and split points",
+  },
+  "servicios.ecosistema.disciplinas": {
+    es: "Running · Ciclismo de Ruta · MTB · Triatlón · Trail / Trekking",
+    en: "Running · Road Cycling · MTB · Triathlon · Trail / Trekking",
+  },
+  // CTA del cotizador «Cotiza tu Evento» (/cotizar)
+  "servicios.cotizar.titulo": { es: "¿Organizas un evento?", en: "Organizing an event?" },
+  "servicios.cotizar.sub": {
+    es: "Arma tu presupuesto en 4 pasos con nuestro cotizador interactivo — sin montos automáticos: propuesta formal a la medida por WhatsApp o correo.",
+    en: "Build your quote in 4 steps with our interactive configurator — no automatic pricing: a formal, tailored proposal via WhatsApp or email.",
+  },
+  "servicios.cotizar.cta": { es: "Cotiza tu Evento", en: "Quote your Event" },
   "servicios.cronometraje.titulo": { es: "Cronometraje de Eventos", en: "Event Timing" },
   "servicios.cronometraje.desc": {
     es: "Sistema de cronometraje de alta precisión con tecnología RFID para resultados exactos, bajo los estándares de World Athletics (running) y World Triathlon (triatlón).",

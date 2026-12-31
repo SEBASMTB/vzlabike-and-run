@@ -113,6 +113,18 @@ export const ASUNTOS_CONTACTO: AsuntoContacto[] = [
     es: "Medallas, dorsales y material de evento",
     en: "Medals, bibs and event material",
   },
+  {
+    // Asunto del COTIZADOR «Cotiza tu Evento» (/cotizar, wizard 4 pasos).
+    // El wizard manda SIEMPRE este asunto a /api/cotizar (endpoint propio);
+    // también queda visible en el selector del formulario de contacto para
+    // quien llegue desde ahí. NO está en ASUNTOS_COMERCIALES: el wizard ya
+    // exige sus propios datos (modalidad, recorrido, volumen y extras) y no
+    // debe pedir cédula/RIF que el wizard no recoge.
+    value: "cotiza-evento",
+    grupo: "comercial",
+    es: "Cotiza tu Evento (cronometraje y organización)",
+    en: "Quote your Event (timing and organization)",
+  },
   // ── Otros ──
   {
     value: "proveedor",

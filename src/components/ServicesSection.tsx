@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import Link from "next/link";
 import {
   Timer,
   BarChart3,
@@ -13,6 +14,7 @@ import {
   FootprintsIcon,
   MonitorSmartphone,
   Cpu,
+  ArrowRight,
 } from "lucide-react";
 import { SectionHeading } from "./SectionHeading";
 import { Card, CardContent } from "@/components/ui/card";
@@ -104,6 +106,62 @@ export function ServicesSection() {
           subtitle={t("servicios.subtitulo")}
         />
 
+        {/* ── ECOSISTEMA DE CRONOMETRAJE (ilustración isométrica de la portada)
+            Arcos START/META, alfombras AZULES IPICO Sport (salida, meta y
+            puntos intermedios), registro digital, pantalla LIVE TIMING,
+            mapa GPS, podio, transición de triatlón y sendero de trail — las
+            5 disciplinas integradas. El logo oficial va CRISTALINO como
+            chip superpuesto (PNG transparente a 2117px, jamás re-escala con
+            la ilustración) y los sellos quedan anclados al borde inferior
+            para que no tapen el arte en ningún breakpoint. ── */}
+        <motion.div
+          initial={{ opacity: 0, y: 32, scale: 0.98 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: true, margin: "-80px" }}
+          transition={{ duration: 0.7 }}
+          className="relative mb-16 rounded-3xl bg-[#0B0D17] p-2 shadow-2xl ring-1 ring-black/40 overflow-hidden"
+        >
+          {/* Resplandor sutil detrás del arte (mismo lenguaje del monitor) */}
+          <div
+            aria-hidden
+            className="absolute -inset-10 bg-gradient-to-br from-red-500/10 via-transparent to-blue-500/10 rounded-[3rem] blur-3xl"
+          />
+
+          <div className="relative rounded-2xl overflow-hidden bg-[#0B0D17]">
+            <img
+              src="/cronometraje-ecosistema.webp"
+              alt={t("servicios.ecosistema.alt")}
+              loading="lazy"
+              className="w-full h-auto object-cover transform-gpu"
+            />
+
+            {/* Logo oficial CRISTALINO (chip superior izquierdo) — el PNG es
+                negro/rojo: brightness-0 invert lo deja blanco puro sobre el
+                chip oscuro (misma técnica del sidebar del panel admin) */}
+            <div className="absolute top-3 left-3 sm:top-4 sm:left-4 flex items-center gap-2 rounded-xl bg-black/55 backdrop-blur-sm border border-white/10 px-3 py-2 shadow-lg">
+              <img
+                src="/logo-vbr-horizontal.png"
+                alt="VzlaBike and Run"
+                className="h-6 sm:h-8 w-auto brightness-0 invert"
+              />
+              <span className="hidden md:inline text-[11px] font-semibold tracking-wide text-white/80 border-l border-white/20 pl-2">
+                {t("servicios.ecosistema.badge")}
+              </span>
+            </div>
+
+            {/* Sellos inferiores: IPICO (alfombras azules) + 5 disciplinas */}
+            <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4 flex flex-wrap items-center gap-2 bg-gradient-to-t from-black/70 via-black/35 to-transparent pointer-events-none">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600/90 border border-blue-400/40 px-3 py-1.5 text-[11px] font-bold text-white shadow-md backdrop-blur-sm">
+                <span className="w-2 h-2 rounded-full bg-blue-300 animate-pulse" />
+                {t("servicios.ecosistema.ipico")}
+              </span>
+              <span className="inline-flex items-center rounded-full bg-black/55 backdrop-blur-sm border border-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/85">
+                {t("servicios.ecosistema.disciplinas")}
+              </span>
+            </div>
+          </div>
+        </motion.div>
+
         <motion.div
           variants={containerVariants}
           initial="hidden"
@@ -191,6 +249,39 @@ export function ServicesSection() {
               </Card>
             </motion.div>
           ))}
+        </motion.div>
+
+        {/* ── CTA «COTIZA TU EVENTO» (/cotizar): el configurador estilo Race
+            Result para organizadores — página independiente que NO toca las
+            inscripciones del día a día. ── */}
+        <motion.div
+          initial={{ opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, margin: "-50px" }}
+          transition={{ duration: 0.6 }}
+          className="mt-12 relative overflow-hidden rounded-2xl gradient-dark px-6 sm:px-10 py-8 sm:py-10"
+        >
+          <div
+            aria-hidden
+            className="absolute -top-16 -right-16 w-56 h-56 rounded-full bg-red-500/20 blur-3xl"
+          />
+          <div className="relative flex flex-col md:flex-row md:items-center gap-5 md:gap-8">
+            <div className="flex-1">
+              <h3 className="text-2xl sm:text-3xl font-bold text-white">
+                {t("servicios.cotizar.titulo")}
+              </h3>
+              <p className="text-white/70 text-sm sm:text-base mt-2 leading-relaxed max-w-2xl">
+                {t("servicios.cotizar.sub")}
+              </p>
+            </div>
+            <Link
+              href="/cotizar"
+              className="inline-flex items-center justify-center gap-2 gradient-primary text-white font-semibold px-7 py-3.5 rounded-xl transition-all duration-300 hover:shadow-lg hover:shadow-red-500/25 text-sm shrink-0"
+            >
+              {t("servicios.cotizar.cta")}
+              <ArrowRight className="size-4" />
+            </Link>
+          </div>
         </motion.div>
       </div>
     </section>

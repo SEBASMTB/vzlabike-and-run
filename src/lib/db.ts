@@ -572,7 +572,16 @@ CREATE TABLE IF NOT EXISTS "QuoteRequest" (
     "disciplina" TEXT NOT NULL DEFAULT '',
     "cantidadAtletas" TEXT NOT NULL DEFAULT '',
     "eventoSlug" TEXT NOT NULL DEFAULT '',
-    "eventoNombre" TEXT NOT NULL DEFAULT ''
+    "eventoNombre" TEXT NOT NULL DEFAULT '',
+    -- Cotizador «Cotiza tu Evento» (/cotizar, wizard 4 pasos): columnas
+    -- ADITIVAS con DEFAULT (la modalidad usa disciplina, el volumen usa
+    -- cantidadAtletas y el WhatsApp usa phone — columnas que ya existían).
+    -- isRead alimenta el badge de alerta del panel. Comentarios sin punto y
+    -- coma (el init parte sentencias por el carácter separador).
+    "recorrido" TEXT NOT NULL DEFAULT '',
+    "chips" TEXT NOT NULL DEFAULT '',
+    "extras" TEXT NOT NULL DEFAULT '',
+    "isRead" BOOLEAN NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS "QuoteRequest_createdAt_idx" ON "QuoteRequest"("createdAt");
 
@@ -683,6 +692,14 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     cantidadAtletas: "TEXT NOT NULL DEFAULT ''",
     eventoSlug: "TEXT NOT NULL DEFAULT ''",
     eventoNombre: "TEXT NOT NULL DEFAULT ''",
+    // ── Cotizador «Cotiza tu Evento» (/cotizar, wizard 4 pasos) — columnas
+    // aditivas con DEFAULT: recorrido (paso 2), chips/extras (paso 3) e
+    // isRead (badge de alerta del panel). La modalidad (paso 1) guarda en
+    // disciplina y el volumen en cantidadAtletas (ya existentes).
+    recorrido: "TEXT NOT NULL DEFAULT ''",
+    chips: "TEXT NOT NULL DEFAULT ''",
+    extras: "TEXT NOT NULL DEFAULT ''",
+    isRead: 'BOOLEAN NOT NULL DEFAULT 0',
   },
   Event: {
     id: 'TEXT NOT NULL PRIMARY KEY',

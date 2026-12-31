@@ -9,7 +9,20 @@
 ```
 Estoy trabajando en el proyecto VzlaBike and Run
 
-== LO MÁS RECIENTE (2026-12-28, §CUPOS-PUB de PROYECTO-ESTADO.md) ==
+== LO MÁS RECIENTE (2026-12-31, §FLUJO-2P / §COTIZADOR / §PORTADA-CRONO de PROYECTO-ESTADO.md) ==
+- FLUJO 2 PASOS DORSALES/CORREOS: lotes/cargas masivas pueden nacer BORRADOR (dorsal asignado, sin
+  correos) con la casilla «Retener correos hasta revisión» del importador; auditoría por categoría con
+  alertas (duplicado/fuera de tramo/edad/correo) en /admin/importaciones; aprobar dorsales por categoría
+  (BIB_APROBADO + audit log congelado) y enviar correos con botón explícito (conteo exacto, idempotente,
+  reintenta solo fallidos). Columnas aditivas bibStatus/bibApprovedAt/holdReview. Flujo web individual
+  INTACTO. FIX CRÍTICO: comentarios DDL sin «;» (partían el CREATE TABLE). e2e_flujo_lotes_2pasos 47/47.
+- COTIZADOR /cotizar: wizard 4 pasos (modalidad/recorrido/volumen+extras/datos) → POST /api/cotizar
+  (whitelists + rate-limit + Turnstile) → guarda en QuoteRequest (asunto cotiza-evento) + wa.me pre-cargado;
+  panel /admin/cotizaciones con badge sin-leer en el sidebar; columnas aditivas
+  recorrido/chips/extras/isRead; /api/presupuesto intacto. e2e_cotizador 52/52.
+- PORTADA: ilustración isométrica del ecosistema de cronometraje (alfombras AZULES IPICO Sport) en
+  ServicesSection (cronometraje-ecosistema.webp 2688×1512/213KB) con logo oficial blanco + sellos IPICO y
+  disciplinas + CTA al cotizador. Histórico:
 - CUPOS AL PÚBLICO: 4 columnas nuevas en Event (showQuotaBar, publicSpotsRemaining,
   publicSpotsMax, showParticipantsList) — interruptores y números de vitrina
   («25 de 1400») editables desde el panel SIN tocar el conteo real de Turso:

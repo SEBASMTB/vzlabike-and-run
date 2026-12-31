@@ -242,6 +242,7 @@ CREATE TABLE IF NOT EXISTS "ImportBatch" (
 );
 CREATE INDEX IF NOT EXISTS "ImportBatch_eventId_idx" ON "ImportBatch"("eventId");
 CREATE INDEX IF NOT EXISTS "Registration_importBatchId_idx" ON "Registration"("importBatchId");
+
 `;
 
 // ── Seed data (8 events, NEVER modify) ──────────────────────────────────────
@@ -474,6 +475,13 @@ const EXPECTED_COLUMNS: Record<string, Record<string, string>> = {
     cantidadAtletas: "TEXT NOT NULL DEFAULT ''",
     eventoSlug: "TEXT NOT NULL DEFAULT ''",
     eventoNombre: "TEXT NOT NULL DEFAULT ''",
+    // ── Cotizador «Cotiza tu Evento» (/cotizar, wizard 4 pasos) — columnas
+    // aditivas con DEFAULT: recorrido (paso 2), chips/extras (paso 3) e
+    // isRead (badge de alerta del panel).
+    recorrido: "TEXT NOT NULL DEFAULT ''",
+    chips: "TEXT NOT NULL DEFAULT ''",
+    extras: "TEXT NOT NULL DEFAULT ''",
+    isRead: 'BOOLEAN NOT NULL DEFAULT 0',
   },
   Event: {
     id: 'TEXT NOT NULL PRIMARY KEY',

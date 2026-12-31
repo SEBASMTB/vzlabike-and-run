@@ -18,6 +18,7 @@ import {
   Users,
   MessageSquarePlus,
   FileSpreadsheet,
+  Inbox,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,7 +30,16 @@ import {
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-const sidebarLinks = [
+// Enlace del sidebar: `badge` marca los que muestran contador de alerta
+// (cotizaciones sin leer) — el resto no lo necesita.
+type SidebarLink = {
+  label: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  badge?: boolean;
+};
+
+const sidebarLinks: SidebarLink[] = [
   {
     label: "Dashboard",
     href: "/admin",
@@ -49,6 +59,14 @@ const sidebarLinks = [
     label: "Importaciones",
     href: "/admin/importaciones",
     icon: FileSpreadsheet,
+  },
+  {
+    // Solicitudes de presupuesto (contacto + wizard «Cotiza tu Evento»)
+    // — con badge de SIN LEER (la alerta limpia del organizador)
+    label: "Cotizaciones",
+    href: "/admin/cotizaciones",
+    icon: Inbox,
+    badge: true,
   },
   {
     label: "Pop-ups",
@@ -80,6 +98,25 @@ const sidebarLinks = [
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
+  // Alerta de cotizaciones SIN LEER (wizard «Cotiza tu Evento» + contacto):
+  // se consulta al montar y al volver a la página — el badge rojo es la
+  // «alerta limpia en el admin» que pide el organizador.
+  const [unreadCotizaciones, setUnreadCotizaciones] = useState(0);
+
+  useEffect(() => {
+    let vivo = true;
+    fetch("/api/admin/cotizaciones?resumen=1", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (vivo && data && Number.isFinite(data.unread)) {
+          setUnreadCotizaciones(Math.max(0, Number(data.unread)));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [pathname]);
 
   const handleLogout = async () => {
     try {
@@ -131,7 +168,16 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             >
               <link.icon className="size-5 shrink-0" />
               <span>{link.label}</span>
-              {isActive && (
+              {/* Badge de alerta: cotizaciones sin leer (solo su propio link) */}
+              {link.badge && unreadCotizaciones > 0 && (
+                <span
+                  className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                  title={`${unreadCotizaciones} cotización(es) sin leer`}
+                >
+                  {unreadCotizaciones > 9 ? "9+" : unreadCotizaciones}
+                </span>
+              )}
+              {isActive && !link.badge && (
                 <ChevronRight className="size-4 ml-auto opacity-50" />
               )}
             </Link>

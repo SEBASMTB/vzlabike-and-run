@@ -702,6 +702,16 @@ model QuoteRequest {
   eventoSlug      String @default("")
   eventoNombre    String @default("")
 
+  // --- Cotizador «Cotiza tu Evento» (/cotizar, wizard 4 pasos) ---
+  // Columnas ADITIVAS con DEFAULT (retrocompatible): la modalidad (paso 1)
+  // guarda en disciplina, el volumen estimado (paso 3) en cantidadAtletas,
+  // el WhatsApp del organizador (paso 4) en phone. isRead alimenta el badge
+  // de alerta de la nueva página /admin/cotizaciones.
+  recorrido       String @default("") // Circuito | Punto a punto | Splits
+  chips           String @default("") // Retornables | Desechables
+  extras          String @default("") // JSON array de extras elegidos
+  isRead          Boolean @default(false) // leído por el equipo en el panel
+
   // --- Copia al equipo por correo (Resend, degradación elegante) ---
   emailStatus String @default("skipped")
   emailError  String @default("")

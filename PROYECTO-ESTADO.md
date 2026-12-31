@@ -1090,3 +1090,67 @@ tallas por evento, check-cedula.
 3. Local: `npx tsx scripts/import-runners.ts corredores_vbr.csv --dry-run` (revisar reporte) y sin `--dry-run` para importar
 4. En producción (Turso): `TURSO_DATABASE_URL=libsql://… TURSO_AUTH_TOKEN=… npx tsx scripts/import-runners.ts corredores_vbr.csv`
 5. Lotes futuros: repetir con el mismo CSV o nuevos; **nunca duplica** y **nunca borra** datos válidos
+
+
+---
+
+## ⚡ FLUJO 2 PASOS DE DORSALES/CORREOS + COTIZADOR + PORTADA (2026-12-31, §FLUJO-2P / §COTIZADOR / §PORTADA-CRONO)
+
+### §FLUJO-2P — Dorsal y correo desacoplados para lotes/cargas masivas (regla global, flujo web intacto)
+- **Columnas ADITIVAS** (retrocompatibles, con DEFAULT): `Registration.bibStatus` ('' = flujo actual |
+  'BORRADOR' = dorsal asignado EN REVISIÓN sin correos | 'BIB_APROBADO' = aprobado por categoría, numeración
+  congelada) + `Registration.bibApprovedAt` + `ImportBatch.holdReview` (BOOLEAN 0). DDL en db.ts + db-init.ts +
+  EXPECTED_COLUMNS + schema.prisma. FIX CRÍTICO: los comentarios DDL no pueden llevar «;» — el inicializador
+  parte el SQL por punto y coma y el «;» de un comentario partía el CREATE TABLE Registration (BDs nuevas nunca
+  habrían creado la tabla). Reescritos sin «;» (verificado con grep).
+- **Importador**: casilla «Retener correos hasta revisión (flujo 2 pasos)» → apply guarda holdReview, filas
+  nacen BORRADOR con dorsal del motor y SU tramo, NINGÚN correo; el envío automático se salta si holdReview.
+- **Lib bib-auditoria.ts** (pura): resumen dinámico por categorías del evento (tramo preestablecido,
+  BORRADOR/Aprobados/flujo normal, correo PENDIENTE/ENVIADO/ERROR/SIN_CORREO) + 4 alertas (duplicado
+  evento-completo, fuera de tramo, edad por año calendario/event_day — Discapacidad nunca alerta, correo
+  inválido) + comprimirNumeros + correoValido. Unitarios test_bib_auditoria.ts 29/29.
+- **APIs** (requireAuth): GET /importaciones/auditoria (solo lectura, filtro por lote) · POST
+  /importaciones/aprobar-bibs (asigna faltantes con el motor, BIB_APROBADO+bibApprovedAt, audit log
+  «dorsal_aprobado» con numeración congelada por categoría, idempotente, expectedCount→409 sin tocar nada) ·
+  GET /importaciones/enviar-correos (conteo exacto; excluye ya ENVIADOS y BORRADOR; ERROR vuelve a entrar) ·
+  el envío real reutiliza /notificar-bulk (bloques de 5, pausa Resend) con notificationSentAt/notificationError.
+- **Panel**: sección «Auditoría y aprobación por categoría» en Importaciones — filtro por lote, tarjetas por
+  categoría con tramo/badges/conteos/alertas rojas y botones INDEPENDIENTES por categoría; envío explícito con
+  confirmación del conteo exacto y progreso por bloques.
+- VERIFICADO: e2e_flujo_lotes_2pasos 47/47 (incluye regresión web: individual → bibStatus='' y legado sin
+  holdReview → '' exactamente como hoy).
+
+### §COTIZADOR — «Cotiza tu Evento» (/cotizar, wizard estilo Race Result)
+- **Ruta pública NUEVA /cotizar** (página cliente independiente con Header/Footer): wizard 4 pasos — 1)
+  Modalidad (Running, MTB, Ruta, Triatlón/Duatlón, Trail/Trekking) 2) Recorrido (Circuito / Punto a punto con
+  nota de doble equipo / Splits) 3) Volumen (<200, 200-500, 500-1000, +1000) + chips (retornables/desechables)
+  + extras multi (inscripción web, pantalla LED, dorsales personalizados, video de meta) 4) Datos (organizador,
+  WhatsApp, correo, fecha tentativa, ciudad/estado, notas) + Turnstile. Resumen lateral sticky. NUNCA calcula
+  montos.
+- **API pública NUEVA POST /api/cotizar**: rate-limit propio (3/5 min por IP) + whitelists server-side de cada
+  respuesta + Turnstile (igual que contacto) + guarda en la MISMA tabla QuoteRequest del contacto (asunto
+  «cotiza-evento» del catálogo; modalidad→disciplina, volumen→cantidadAtletas, WhatsApp→phone columnas
+  existentes) + columnas ADITIVAS nuevas `recorrido/chips/extras/isRead` (con DEFAULT) + copia por correo al
+  equipo (sendQuoteRequestEmail) + devuelve waLink (wa.me/584120162685 con resumen pre-cargado).
+  /api/presupuesto (contacto) queda byte a byte igual.
+- **Panel NUEVO**: página /admin/cotizaciones (badge SIN LEER en el sidebar AdminShell con contador rojo;
+  tarjetas con datos clave del wizard, WhatsApp/Correo al solicitante, marcar leída/no leída, eliminar con
+  audit log «cotizacion_eliminada») + API /api/admin/cotizaciones (GET lista + ?resumen=1 solo unread; POST
+  read/unread/delete). Una bandeja única para contacto + wizard.
+- **CTA en la portada**: bloque oscuro al final de Servicios («¿Organizas un evento?» → /cotizar).
+- VERIFICADO: e2e_cotizador 52/52 (waLink, whitelist, validaciones, rate-limit 429, panel 401/lista/badge/
+  read/unread/delete+audit, REGRESIÓN /api/presupuesto intacto con sus 6 campos comerciales, página 200).
+
+### §PORTADA-CRONO — Ilustración isométrica del ecosistema en la sección Servicios
+- **public/cronometraje-ecosistema.webp** (2688×1512, 213 KB, WebP q80 — el JPEG original pesa 1,8 MB).
+- **ServicesSection**: bloque oscuro (#0B0D17, mismo lenguaje del Monitor Live) con la ilustración (arcos
+  START/SALIDA y FINISH/META, alfombras AZULES IPICO Sport, BIB digital, LIVE TIMING, mapa GPS, podio,
+  transición de triatlón, trail), chip superior con el LOGO OFICIAL blanco (`brightness-0 invert`, técnica del
+  sidebar admin), sellos inferiores «Alfombras azules IPICO Sport — salida, meta y puntos intermedios» +
+  «Running · Ciclismo de Ruta · MTB · Triatlón · Trail / Trekking» (claves i18n es/en nuevas), animación
+  framer-motion consistente.
+- VERIFICADO EN NAVEGADOR PC+iPhone: wizard 4 pasos completo con envío real → pantalla «¡Solicitud recibida!»
+  con botón WhatsApp; portada con la ilustración nítida, logo blanco y sellos; panel /admin/cotizaciones con
+  badge y tarjeta completa; BD local restaurada al estado commiteado.
+- NO SE TOCARON: rutas/auth/pagos/BCV/cédulas/tallas/imports existentes, /api/presupuesto, dorsales atómicos,
+  cupos/vitrina, edades dinámicas, correos, cronometraje, backups/PITR.
