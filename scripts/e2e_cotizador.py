@@ -461,6 +461,61 @@ def main():
             f"sub={home.count('Arma tu presupuesto en 4 pasos')} links={home.count(chr(34) + '/cotizar' + chr(34))}",
         )
 
+        print("═══ I. Página pública /soluciones + pre-marcado ═══")
+        r = urllib.request.Request(BASE + "/soluciones")
+        with urllib.request.urlopen(r, timeout=30) as resp:
+            sol = resp.read().decode()
+        check("GET /soluciones → 200", resp.status == 200)
+        check("bloque ejemplos de eventos", "Ejemplos de eventos" in sol)
+        check("bloque suministros", "Suministros para eventos" in sol)
+        check("badge fabricación directa", "Fabricación directa — sin intermediarios" in sol)
+        check(
+            "tarjetas por modalidad (5)",
+            all(
+                k in sol
+                for k in [
+                    "Running / Calle",
+                    "MTB (Montaña)",
+                    "Ciclismo de Ruta",
+                    "Triatlón / Duatlón",
+                    "Trail / Trekking",
+                ]
+            ),
+        )
+        check("catálogo medallas + tamaños", "Medallas metálicas" in sol and "Desde 8 cm" in sol)
+        check("dorsales: 3 materiales", "Banner 8 mm" in sol and "paracaídas" in sol and "Tyvek" in sol)
+        check("franelas Dri-Fit", "Dri-Fit" in sol)
+        check(
+            "CTA con pre-marcado de modalidad",
+            "cotizar?modalidad=running" in sol and "cotizar?modalidad=mtb" in sol,
+        )
+        check(
+            "CTA con pre-marcado de interés",
+            "cotizar?interes=medallas" in sol and "cotizar?interes=franelas" in sol,
+        )
+        check("nav con enlace a /soluciones", 'href="/soluciones"' in sol)
+        for foto in [
+            "/soluciones/medallas-1.webp",
+            "/soluciones/medallas-2.webp",
+            "/soluciones/ejemplo-ruta.webp",
+        ]:
+            rf = urllib.request.Request(BASE + foto)
+            try:
+                with urllib.request.urlopen(rf, timeout=30) as respf:
+                    ok_foto = (
+                        respf.status == 200
+                        and respf.headers.get("Content-Type", "").startswith("image")
+                    )
+            except Exception:
+                ok_foto = False
+            check(f"imagen real servida {foto}", ok_foto)
+        rq = urllib.request.Request(BASE + "/cotizar?interes=medallas")
+        with urllib.request.urlopen(rq, timeout=30) as respq:
+            check("GET /cotizar?interes=medallas → 200", respq.status == 200)
+        rq2 = urllib.request.Request(BASE + "/cotizar?modalidad=mtb")
+        with urllib.request.urlopen(rq2, timeout=30) as respq2:
+            check("GET /cotizar?modalidad=mtb → 200", respq2.status == 200)
+
         return fin(proc)
     finally:
         pass

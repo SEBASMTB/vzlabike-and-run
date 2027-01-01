@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -36,6 +36,7 @@ import {
   Loader2,
   TimerReset,
   Building2,
+  Factory,
 } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
@@ -116,6 +117,31 @@ const OPCIONES_RAPIDAS = [
   { value: "llamenme", label: "Por favor llámenme", icon: PhoneCall },
   { value: "propuesta-detallada", label: "Enviar propuesta detallada", icon: FileText },
 ] as const;
+
+/** ── Pre-marcado desde /soluciones ──
+    La página /soluciones enlaza aquí con ?modalidad=<valor> (tarjetas de
+    ejemplos de eventos) o ?interes=<valor> (tarjetas de suministros). Los
+    valores válidos son SOLO los del whitelist de /api/cotizar: la
+    modalidad se pre-selecciona y el interés se refleja en la nota del
+    organizador (llega al panel, al correo y al WhatsApp por el mismo
+    camino de siempre) — cero campos nuevos en el payload. */
+const NOTA_INTERES: Record<string, string> = {
+  medallas:
+    "Interés en suministros: Medallas metálicas personalizadas (llegué desde /soluciones).",
+  trofeos:
+    "Interés en suministros: Trofeos personalizados / impresión 3D (llegué desde /soluciones).",
+  dorsales:
+    "Interés en suministros: Dorsales — Banner 8 mm, tela tipo paracaídas o Tyvek (llegué desde /soluciones).",
+  franelas:
+    "Interés en suministros: Franelas running en tela Dri-Fit (llegué desde /soluciones).",
+};
+
+const ETIQUETA_INTERES: Record<string, string> = {
+  medallas: "Medallas metálicas",
+  trofeos: "Trofeos",
+  dorsales: "Dorsales",
+  franelas: "Franelas running",
+};
 
 /** Puntos de control intermedios (selector del paso 2 cuando se activa el
     checkbox acumulable de splits) — salida y meta van SIEMPRE. */
@@ -204,6 +230,46 @@ export default function CotizarPage() {
   const [exito, setExito] = useState<{ waLink: string } | null>(null);
   const captchaRef = useRef<TurnstileWidgetHandle | null>(null);
   const [captchaToken, setCaptchaToken] = useState("");
+
+  /** Interés pre-marcado desde /soluciones (?interes=medallas|trofeos|
+      dorsales|franelas) — solo para la vista; el interés viaja al panel,
+      correo y WhatsApp dentro de `notas` (cero campos nuevos en el API). */
+  const [interesInicial, setInteresInicial] = useState("");
+  const premarcaRef = useRef(false);
+
+  useEffect(() => {
+    if (premarcaRef.current) return;
+    premarcaRef.current = true;
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const interesQS = qs.get("interes") || "";
+      const modalidadQS = qs.get("modalidad") || "";
+      const interesValido = interesQS in NOTA_INTERES ? interesQS : "";
+      const modalidadValida =
+        MODALIDADES.find((m) => m.value === modalidadQS)?.value || "";
+      if (!interesValido && !modalidadValida) return;
+      setW((prev) => {
+        const yaMarcado = prev.notas.startsWith("Interés en suministros:");
+        const extras =
+          interesValido === "dorsales" &&
+          !prev.extras.includes("dorsales-personalizados")
+            ? [...prev.extras, "dorsales-personalizados"]
+            : prev.extras;
+        return {
+          ...prev,
+          modalidad: modalidadValida || prev.modalidad,
+          extras,
+          notas:
+            interesValido && !yaMarcado
+              ? NOTA_INTERES[interesValido]
+              : prev.notas,
+        };
+      });
+      if (interesValido) setInteresInicial(interesValido);
+    } catch {
+      // Un query param inválido jamás debe romper el wizard.
+    }
+  }, []);
 
   const set = (patch: Partial<WizardState>) =>
     setW((prev) => ({ ...prev, ...patch }));
@@ -373,6 +439,20 @@ export default function CotizarPage() {
               revisa nuestro equipo.
             </p>
           </div>
+
+          {/* Aviso de interés pre-marcado desde /soluciones — el interés viaja
+              dentro de «Detalles extra» (notas del organizador) y de los
+              extras marcados, por el mismo camino de siempre del API. */}
+          {interesInicial && (
+            <div className="mb-8 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5">
+              <Factory className="size-5 text-amber-600 shrink-0 mt-0.5" />
+              <p className="text-sm text-amber-900 leading-relaxed">
+                <strong>Interés pre-marcado:</strong>{" "}
+                {ETIQUETA_INTERES[interesInicial]} — lo verás en «Detalles
+                extra» del paso 4 y puedes ajustarlo ahí antes de enviar.
+              </p>
+            </div>
+          )}
 
           {/* Barra de progreso */}
           <div className="mb-8">
@@ -1016,6 +1096,14 @@ export default function CotizarPage() {
                       : "Ninguno"}
                   </span>
                 </div>
+                {interesInicial && (
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">Interés</span>
+                    <span className="font-medium text-amber-700 text-right">
+                      {ETIQUETA_INTERES[interesInicial]}
+                    </span>
+                  </div>
+                )}
               </div>
               <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3">
                 <p className="text-[11px] leading-relaxed text-amber-800">

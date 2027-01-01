@@ -32,6 +32,7 @@ export const STR: Record<string, Entry> = {
   "nav.servicios": { es: "Servicios", en: "Services" },
   "nav.eventos": { es: "Eventos", en: "Events" },
   "nav.tienda": { es: "Tienda", en: "Store" },
+  "nav.soluciones": { es: "Soluciones", en: "Solutions" },
   "nav.resultados": { es: "Resultados", en: "Results" },
   "nav.contacto": { es: "Contacto", en: "Contact" },
   "nav.iniciarSesion": { es: "Iniciar Sesión", en: "Sign In" },
@@ -258,6 +259,199 @@ export const STR: Record<string, Entry> = {
     en: "Comprehensive event management platform. Registrations, results and more.",
   },
   "equipamiento.vbrworks.badge": { es: "Software", en: "Software" },
+
+  // ─── Soluciones y Suministros (/soluciones) ─────────────────────────
+  "soluciones.hero.badge": { es: "Soluciones y Suministros", en: "Solutions & Supplies" },
+  "soluciones.hero.titulo": {
+    es: "Soluciones y suministros para tu evento",
+    en: "Solutions and supplies for your event",
+  },
+  "soluciones.hero.sub": {
+    es: "De la alfombra de cronometraje hasta la última medalla: operamos y fabricamos lo que tu evento necesita. Míralo aplicado a tu disciplina y solicítalo directamente en tu cotización.",
+    en: "From the timing mat to the last medal: we operate and manufacture what your event needs. See it applied to your discipline and request it directly in your quote.",
+  },
+  "soluciones.fabrica.badge": {
+    es: "Fabricación directa — sin intermediarios",
+    en: "Direct manufacturing — no middlemen",
+  },
+  "soluciones.fabrica.desc": {
+    es: "Medallas, trofeos, dorsales y franelas producidos por nosotros: mejor precio, control de calidad y plazos cumplidos.",
+    en: "Medals, trophies, bibs and jerseys produced by us: better prices, quality control and deadlines we keep.",
+  },
+  "soluciones.cta.cotizar": { es: "Cotiza tu evento", en: "Quote your event" },
+  "soluciones.cta.solicitar": {
+    es: "Solicitar en cotización",
+    en: "Request in your quote",
+  },
+
+  "soluciones.ejemplos.titulo": { es: "Ejemplos de eventos", en: "Event examples" },
+  "soluciones.ejemplos.sub": {
+    es: "Cómo montamos el cronometraje en cada disciplina — alfombras azules IPICO Sport, splits y condiciones reales de montaje.",
+    en: "How we set up timing for each discipline — blue IPICO Sport mats, splits and real-world mounting conditions.",
+  },
+  "soluciones.ejemplo.calle.nombre": { es: "Running / Calle", en: "Road Running" },
+  "soluciones.ejemplo.calle.d1": {
+    es: "Alfombras azules IPICO Sport en salida y meta.",
+    en: "Blue IPICO Sport mats at start and finish.",
+  },
+  "soluciones.ejemplo.calle.d2": {
+    es: "Splits intermedios opcionales en los kilómetros clave.",
+    en: "Optional intermediate splits at key kilometers.",
+  },
+  "soluciones.ejemplo.calle.d3": {
+    es: "Montaje en avenida cerrada o circuito urbano: banda estrecha y alto flujo de atletas.",
+    en: "Setup on closed avenues or urban loops: narrow band and high athlete flow.",
+  },
+  "soluciones.ejemplo.mtb.nombre": { es: "MTB (Montaña)", en: "MTB (Mountain)" },
+  "soluciones.ejemplo.mtb.d1": {
+    es: "TAG Road-MTB montado en la bici: aguanta lodo y lavadas.",
+    en: "Road-MTB TAG mounted on the bike: handles mud and washing.",
+  },
+  "soluciones.ejemplo.mtb.d2": {
+    es: "Splits en puntos de abastecimiento o subidas clave.",
+    en: "Splits at aid stations or key climbs.",
+  },
+  "soluciones.ejemplo.mtb.d3": {
+    es: "Montaje en montaña: tapete protegido, staff y respaldo en cada punto.",
+    en: "Mountain setup: protected mat, staff and backup at every point.",
+  },
+  "soluciones.ejemplo.ruta.nombre": { es: "Ciclismo de Ruta", en: "Road Cycling" },
+  "soluciones.ejemplo.ruta.d1": {
+    es: "TAG Road-MTB en la bici: lectura precisa a alta velocidad.",
+    en: "Road-MTB TAG on the bike: accurate reads at high speed.",
+  },
+  "soluciones.ejemplo.ruta.d2": {
+    es: "Llegadas masivas al sprint: tapete ancho con doble lectura.",
+    en: "Mass sprint finishes: wide mat with dual reading.",
+  },
+  "soluciones.ejemplo.ruta.d3": {
+    es: "Circuito cerrado o punto a punto sobre autopista.",
+    en: "Closed circuit or point-to-point on highways.",
+  },
+  "soluciones.ejemplo.triatlon.nombre": { es: "Triatlón / Duatlón", en: "Triathlon / Duathlon" },
+  "soluciones.ejemplo.triatlon.d1": {
+    es: "TAG Multisport de tobillo: resiste la natación.",
+    en: "Multisport ankle TAG: survives the swim.",
+  },
+  "soluciones.ejemplo.triatlon.d2": {
+    es: "Alfombra adicional en la transición (T1/T2).",
+    en: "Extra mat at transition (T1/T2).",
+  },
+  "soluciones.ejemplo.triatlon.d3": {
+    es: "Tiempos por segmento: natación, bici y pie a la carrera.",
+    en: "Per-segment times: swim, bike and run.",
+  },
+  "soluciones.ejemplo.trail.nombre": { es: "Trail / Trekking", en: "Trail / Trekking" },
+  "soluciones.ejemplo.trail.d1": {
+    es: "Chip desechable en el dorsal: resiste lodo y lluvia.",
+    en: "Disposable chip on the bib: resists mud and rain.",
+  },
+  "soluciones.ejemplo.trail.d2": {
+    es: "Splits en cada punto de control de montaña.",
+    en: "Splits at every mountain checkpoint.",
+  },
+  "soluciones.ejemplo.trail.d3": {
+    es: "Montaje itinerante: puntos remotos con equipo portátil.",
+    en: "Roaming setup: remote checkpoints with portable gear.",
+  },
+  "soluciones.ejemplo.medida.nota": {
+    es: "Montaje y splits a la medida: los definimos contigo en la cotización.",
+    en: "Mounting and splits tailored to you: we define them together in your quote.",
+  },
+
+  "soluciones.suministros.titulo": {
+    es: "Suministros para eventos",
+    en: "Event supplies",
+  },
+  "soluciones.suministros.sub": {
+    es: "Catálogo de lo que fabricamos en casa: pídelo junto con tu cronometraje o por separado, siempre a la medida.",
+    en: "A catalog of what we make in-house: bundle it with your timing or order it separately, always tailored.",
+  },
+  "soluciones.sum.medallas.titulo": { es: "Medallas metálicas", en: "Metal medals" },
+  "soluciones.sum.medallas.desc": {
+    es: "Diseño y fabricación propia, 100% personalizadas con la identidad de tu evento.",
+    en: "In-house design and manufacturing, 100% customized with your event's identity.",
+  },
+  "soluciones.sum.medallas.tamano": {
+    es: "Desde 8 cm (base estándar); también en 5 cm y 6 cm según formato y edición.",
+    en: "From 8 cm (standard base); also 5 cm and 6 cm depending on format and edition.",
+  },
+  "soluciones.sum.medallas.cinta": {
+    es: "Cinta sublimada con los colores y logos de tu marca.",
+    en: "Sublimated ribbon with your brand's colors and logos.",
+  },
+  "soluciones.sum.medallas.foto1alt": {
+    es: "Medalla metálica fabricada por Venezuela Bike and Run — Carrera 5K/10K, 4ta edición (anverso y reverso)",
+    en: "Metal medal manufactured by Venezuela Bike and Run — 5K/10K Race, 4th edition (front and back)",
+  },
+  "soluciones.sum.medallas.foto2alt": {
+    es: "Par de medallas metálicas con cinta sublimada — fabricación propia",
+    en: "Pair of metal medals with sublimated ribbon — in-house manufacturing",
+  },
+  "soluciones.sum.trofeos.titulo": { es: "Trofeos", en: "Trophies" },
+  "soluciones.sum.trofeos.desc": {
+    es: "Producidos por nosotros: piezas personalizadas y trofeos en impresión 3D con acabados y bases propias.",
+    en: "Produced in-house: custom pieces and 3D-printed trophies with our own finishes and bases.",
+  },
+  "soluciones.sum.trofeos.p1": { es: "Piezas personalizadas", en: "Custom pieces" },
+  "soluciones.sum.trofeos.p2": { es: "Impresión 3D", en: "3D printing" },
+  "soluciones.sum.trofeos.p3": {
+    es: "Bases y acabados propios",
+    en: "Our own bases and finishes",
+  },
+  "soluciones.sum.dorsales.titulo": { es: "Dorsales", en: "Race bibs" },
+  "soluciones.sum.dorsales.desc": {
+    es: "Tres materiales para cada tipo de evento — todos compatibles con la lectura de las alfombras.",
+    en: "Three materials for every kind of event — all compatible with mat reading.",
+  },
+  "soluciones.sum.dorsales.m1": {
+    es: "Banner 8 mm — el estándar resistente.",
+    en: "8 mm banner — the resistant standard.",
+  },
+  "soluciones.sum.dorsales.m2": {
+    es: "Tela tipo paracaídas — ligera y flexible.",
+    en: "Parachute fabric — light and flexible.",
+  },
+  "soluciones.sum.dorsales.m3": {
+    es: "Tyvek — bajo pedido, resistente a la humedad y sin interferir la lectura.",
+    en: "Tyvek — made to order, moisture-resistant and reading-friendly.",
+  },
+  "soluciones.sum.franelas.titulo": {
+    es: "Franelas para running",
+    en: "Running jerseys",
+  },
+  "soluciones.sum.franelas.desc": {
+    es: "Fabricación propia en tela Dri-Fit: transpirables y de alto rendimiento, confeccionadas con las mejores telas del mercado.",
+    en: "In-house manufacturing with Dri-Fit fabric: breathable and high-performance, sewn with the best fabrics on the market.",
+  },
+  "soluciones.sum.franelas.p1": {
+    es: "Tela Dri-Fit",
+    en: "Dri-Fit fabric",
+  },
+  "soluciones.sum.franelas.p2": {
+    es: "Transpirable · alto rendimiento",
+    en: "Breathable · high performance",
+  },
+  "soluciones.sum.franelas.p3": {
+    es: "Diseño y tallas a la medida",
+    en: "Custom design and sizes",
+  },
+  "soluciones.sum.foto.faltante.titulo": {
+    es: "Galería real en camino",
+    en: "Real gallery on the way",
+  },
+  "soluciones.sum.foto.faltante.sub": {
+    es: "Fotos reales de producción propia — te las mostramos por WhatsApp al pedir tu cotización.",
+    en: "Real photos of our production — we show them to you on WhatsApp when you request your quote.",
+  },
+  "soluciones.final.titulo": {
+    es: "¿Armamos tu evento completo?",
+    en: "Ready to build your whole event?",
+  },
+  "soluciones.final.sub": {
+    es: "Cronometraje, medallas, dorsales y franelas en una sola cotización a la medida — sin montos automáticos.",
+    en: "Timing, medals, bibs and jerseys in a single tailored quote — no automatic prices.",
+  },
 
   // ─── Monitor Live ───────────────────────────────────────────────────────
   "monitor.badge": { es: "Nuevo · Monitor Live", en: "New · Live Monitor" },

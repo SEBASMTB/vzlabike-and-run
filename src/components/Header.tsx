@@ -20,6 +20,7 @@ const navLinks = [
   { label: "nav.inicio", href: "/", anchor: "#inicio" },
   { label: "nav.nosotros", href: "/", anchor: "#nosotros" },
   { label: "nav.servicios", href: "/", anchor: "#servicios" },
+  { label: "nav.soluciones", href: "/soluciones" },
   { label: "nav.eventos", href: "/eventos" },
   { label: "nav.tienda", href: "/tienda" },
   { label: "nav.resultados", href: "https://vbr-results.vercel.app" },
