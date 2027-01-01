@@ -95,9 +95,11 @@ const OPCIONES: Record<string, string> = {
   "propuesta-detallada": "Enviar propuesta detallada",
 };
 
-/** Whitelist del selector de puntos de control intermedios (solo aplica al
-    recorrido «splits»; para los demás recorridos se ignora). */
-const PUNTOS_CONTROL_VALIDOS = new Set(["1", "2", "3", "4"]);
+/** Whitelist del selector de puntos de control intermedios (checkbox
+    acumulable «splits» — aplica a CUALQUIER recorrido; el valor viejo
+    recorrido=«splits» de clientes anteriores también lo implica).
+    Valor fuera de la whitelist → se ignora, sin rutas de error nuevas. */
+const PUNTOS_CONTROL_VALIDOS = new Set(["1", "2", "3", "4", "5+"]);
 
 const clean = (v: unknown, max: number) =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
@@ -173,11 +175,17 @@ export async function POST(request: NextRequest) {
     const extrasLabels = extrasList.map((k) => EXTRAS[k]);
     const extrasJson = JSON.stringify(extrasList);
 
-    // ── Paso 2 (opcional) — puntos de control intermedios: SOLO aplica al
-    //    recorrido «splits». Valor fuera de la whitelist o recorrido distinto
-    //    → se ignora (cero rutas de error nuevas para clientes viejos). ──
+    // ── Paso 2 (opcional) — puntos de control intermedios: checkbox
+    //    acumulable que funciona con CUALQUIER recorrido (Circuito o Punto a
+    //    punto). El recorrido «splits» de clientes viejos también lo implica
+    //    (compatibilidad). Valor fuera de la whitelist → se ignora (cero
+    //    rutas de error nuevas para clientes viejos). ──
+    const pideSplits =
+      recorridoKey === "splits" ||
+      body.splits === true ||
+      body.splits === "true";
     let puntosControlLine = "";
-    if (recorridoKey === "splits") {
+    if (pideSplits) {
       const pc = clean(body.puntosControl, 2);
       if (PUNTOS_CONTROL_VALIDOS.has(pc)) {
         puntosControlLine = `Puntos de control: ${pc} intermedio${pc === "1" ? "" : "s"} (además de salida y meta)`;

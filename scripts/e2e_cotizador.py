@@ -9,6 +9,11 @@ de inscripciones:
 
   A. POST /api/cotizar válido → 200 con waLink al número oficial de WhatsApp
      y la fila guardada en QuoteRequest (asunto «cotiza-evento», isRead=0).
+     A/A2 usan recorrido=«splits» — hoy es el CAMINO LEGADO de clientes
+     viejos, debe seguir funcionando byte a byte.
+  A3. Checkbox acumulable de splits (nuevo): funciona con CUALQUIER
+     recorrido (punto-a-punto + «5+», circuito + «2»), cantidad inválida o
+     checkbox apagado → la línea de puntos se IGNORA sin rechazar (200).
   B. Whitelists server-side: modalidad/recorrido/volumen/chips inválidos →
      400; extras desconocidos se FILTRAN (solo entran los del catálogo).
   C. Validaciones del paso 4: nombre, WhatsApp, correo, fecha y ciudad.
@@ -220,6 +225,102 @@ def main():
             check("WhatsApp lleva los puntos de control", "Puntos de control: 3 intermedios" in texto2)
             check("WhatsApp lleva las opciones rápidas", "Opciones rápidas:" in texto2)
             check("WhatsApp lleva el club/empresa", "Club/Empresa: Club Andes Multisport" in texto2)
+
+        print("═══ A3. Checkbox acumulable de splits (nuevo paso 2) ═══")
+        # El checkbox de splits ahora funciona con CUALQUIER recorrido y el
+        # selector acepta «5+». Cada POST con IP propia (rate limit por IP).
+        p2p = {
+            "modalidad": "ruta",
+            "recorrido": "punto-a-punto",
+            "splits": True,
+            "puntosControl": "5+",
+            "volumen": "mas-1000",
+            "chips": "retornables",
+            "extras": ["inscripcion-web"],
+            "organizador": "Ruta P2P Splits E2E",
+            "whatsapp": "+58 412 3334455",
+            "correo": "splits-p2p@vbr-test.local",
+            "fechaTentativa": "2026-10-05",
+            "ciudadEstado": "Maracaibo, Zulia",
+        }
+        st, res = req("/api/cotizar", p2p, headers={"X-Forwarded-For": "10.99.0.12"})
+        check("POST punto-a-punto + splits 5+ → 200", st == 200, str(res))
+        fila_p2p = db_rows(
+            "SELECT message, recorrido FROM QuoteRequest WHERE email='splits-p2p@vbr-test.local'"
+        )
+        check("fila punto-a-punto+splits guardada", len(fila_p2p) == 1)
+        if fila_p2p:
+            msg_p2p, rec_p2p = fila_p2p[0]
+            check("recorrido base guardado (Punto a punto)", "Punto a punto" in rec_p2p, rec_p2p)
+            check(
+                "resumen: 5+ intermedios con Punto a punto",
+                "Puntos de control: 5+ intermedios (además de salida y meta)" in msg_p2p,
+                msg_p2p[:160],
+            )
+            wa3 = str(res.get("waLink") or "")
+            # OJO: parse_qs ya decodifica (%2B → «+»); un unquote_plus EXTRA
+            # convertiría el «+» de «5+» en espacio — por eso solo parse_qs.
+            texto3 = parse_qs(urlparse(wa3).query).get("text", [""])[0]
+            check("WhatsApp lleva 5+ intermedios", "Puntos de control: 5+ intermedios" in texto3)
+
+        circ = {
+            **p2p,
+            "recorrido": "circuito",
+            "puntosControl": "2",
+            "correo": "splits-circuito@vbr-test.local",
+            "organizador": "Circuito Splits E2E",
+        }
+        st, res = req("/api/cotizar", circ, headers={"X-Forwarded-For": "10.99.0.15"})
+        check("POST circuito + splits 2 → 200", st == 200, str(res))
+        fila_circ = db_rows(
+            "SELECT message, recorrido FROM QuoteRequest WHERE email='splits-circuito@vbr-test.local'"
+        )
+        check("fila circuito+splits guardada", len(fila_circ) == 1)
+        if fila_circ:
+            msg_circ, rec_circ = fila_circ[0]
+            check("recorrido base guardado (Circuito)", "Circuito" in rec_circ, rec_circ)
+            check(
+                "resumen: 2 intermedios con Circuito",
+                "Puntos de control: 2 intermedios (además de salida y meta)" in msg_circ,
+                msg_circ[:160],
+            )
+
+        sin_pc = {
+            **circ,
+            "puntosControl": "9",
+            "correo": "splits-sinpc@vbr-test.local",
+            "organizador": "Sin PC E2E",
+        }
+        st, res = req("/api/cotizar", sin_pc, headers={"X-Forwarded-For": "10.99.0.16"})
+        check("POST splits con cantidad inválida → 200 (se ignora)", st == 200, str(res))
+        fila_sp = db_rows(
+            "SELECT message FROM QuoteRequest WHERE email='splits-sinpc@vbr-test.local'"
+        )
+        check("fila con cantidad inválida guardada", len(fila_sp) == 1)
+        if fila_sp:
+            check(
+                "cantidad inválida NO genera línea de puntos",
+                "Puntos de control:" not in fila_sp[0][0],
+            )
+
+        off = {
+            **circ,
+            "splits": False,
+            "puntosControl": "3",
+            "correo": "splits-off@vbr-test.local",
+            "organizador": "Splits OFF E2E",
+        }
+        st, res = req("/api/cotizar", off, headers={"X-Forwarded-For": "10.99.0.17"})
+        check("POST splits:false → 200", st == 200, str(res))
+        fila_off = db_rows(
+            "SELECT message FROM QuoteRequest WHERE email='splits-off@vbr-test.local'"
+        )
+        check("fila con checkbox apagado guardada", len(fila_off) == 1)
+        if fila_off:
+            check(
+                "checkbox apagado NO genera línea de puntos",
+                "Puntos de control:" not in fila_off[0][0],
+            )
 
         print("═══ B. Whitelists server-side (pasos 1-3) ═══")
         # Cada intento con IP PROPIA (el rate limit es 3 por 5 min por IP y

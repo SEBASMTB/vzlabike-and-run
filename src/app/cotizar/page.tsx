@@ -80,12 +80,6 @@ const RECORRIDOS = [
     icon: ArrowRightLeft,
     desc: "Salida ≠ meta — requiere doble equipo (dos alfombras y staff).",
   },
-  {
-    value: "splits",
-    label: "Puntos de control / Splits",
-    icon: Route,
-    desc: "Tiempos intermedios por punto — parciales por atleta en vivo.",
-  },
 ] as const;
 
 const VOLUMENES = [
@@ -123,9 +117,21 @@ const OPCIONES_RAPIDAS = [
   { value: "propuesta-detallada", label: "Enviar propuesta detallada", icon: FileText },
 ] as const;
 
-/** Puntos de control intermedios (selector del paso 2 cuando el recorrido
-    es «splits») — salida y meta van SIEMPRE. */
-const PUNTOS_CONTROL = ["1", "2", "3", "4"] as const;
+/** Puntos de control intermedios (selector del paso 2 cuando se activa el
+    checkbox acumulable de splits) — salida y meta van SIEMPRE. */
+const PUNTOS_CONTROL = ["1", "2", "3", "4", "5+"] as const;
+
+/** Cantidad numérica de intermedios según el selector («5+» cuenta como 5). */
+function puntosControlNum(puntosControl: string): number {
+  if (puntosControl === "5+") return 5;
+  const n = Number.parseInt(puntosControl, 10);
+  return Number.isNaN(n) ? 0 : Math.min(Math.max(n, 1), 5);
+}
+
+/** Etiqueta pluralizada: «1» → "1 intermedio"; «2»/«5+» → "2 intermedios". */
+function etiquetaIntermedios(puntosControl: string): string {
+  return `${puntosControl} intermedio${puntosControl === "1" ? "" : "s"}`;
+}
 
 /** Chip recomendado según la disciplina — nombres del catálogo real de
     equipamiento de la web (TAG Multisport / TAG Road-MTB / Shoe Tag). */
@@ -137,16 +143,18 @@ const CHIP_RECOMENDADO: Record<string, { tipo: "retornables" | "desechables"; de
   triatlon: { tipo: "retornables", detalle: "TAG Multisport de tobillo (retornable) — resiste la natación y cruza la transición" },
 };
 
-/** Puntos de cronometraje estimados: salida + meta (+ intermedios según el
-    selector) y la alfombra de transición en Triatlón / Duatlón. */
-function totalPuntos(modalidad: string, recorrido: string, puntosControl: string): number {
-  const base =
-    recorrido === "circuito"
-      ? 1
-      : recorrido === "punto-a-punto"
-        ? 2
-        : 2 + (Math.min(Math.max(Number.parseInt(puntosControl || "2", 10) || 2, 1), 4));
-  return modalidad === "triatlon" ? base + 1 : base;
+/** Puntos de cronometraje estimados: salida + meta (+ intermedios SOLO si
+    el organizador activó el checkbox de splits — acumulable en ambos
+    recorridos) y la alfombra de transición en Triatlón / Duatlón. */
+function totalPuntos(
+  modalidad: string,
+  recorrido: string,
+  puntosControl: string,
+  conSplits: boolean,
+): number {
+  const base = recorrido === "circuito" ? 1 : 2;
+  const total = base + (conSplits ? puntosControlNum(puntosControl) : 0);
+  return modalidad === "triatlon" ? total + 1 : total;
 }
 
 const PASOS = ["Modalidad", "Recorrido", "Volumen y extras", "Tus datos"] as const;
@@ -154,6 +162,8 @@ const PASOS = ["Modalidad", "Recorrido", "Volumen y extras", "Tus datos"] as con
 interface WizardState {
   modalidad: string;
   recorrido: string;
+  /** Checkbox acumulable del paso 2: intermedios con CUALQUIER recorrido. */
+  splits: boolean;
   puntosControl: string;
   volumen: string;
   chips: string;
@@ -175,6 +185,7 @@ export default function CotizarPage() {
   const [w, setW] = useState<WizardState>({
     modalidad: "",
     recorrido: "",
+    splits: false,
     puntosControl: "2",
     volumen: "",
     chips: "",
@@ -226,9 +237,14 @@ export default function CotizarPage() {
         : [...prev.opciones, value],
     }));
 
-  /** Si el recorrido deja de ser «splits», el selector de puntos queda sin
-      efecto (el endpoint lo ignora para otros recorridos). */
-  const totalPuntosEstimado = totalPuntos(w.modalidad, w.recorrido, w.puntosControl);
+  /** Los intermedios SOLO cuentan cuando el checkbox de splits está activo
+      (el endpoint ignora la cantidad si el checkbox no viene). */
+  const totalPuntosEstimado = totalPuntos(
+    w.modalidad,
+    w.recorrido,
+    w.puntosControl,
+    w.splits,
+  );
   const chipRecomendado = CHIP_RECOMENDADO[w.modalidad];
 
   const enviar = async () => {
@@ -300,6 +316,7 @@ export default function CotizarPage() {
                     setW({
                       modalidad: "",
                       recorrido: "",
+                      splits: false,
                       puntosControl: "2",
                       volumen: "",
                       chips: "",
@@ -472,10 +489,43 @@ export default function CotizarPage() {
                     ))}
                   </div>
 
-                  {/* Selector de puntos de control intermedios (solo «splits»):
-                      define el estimado de alfombras/puntos de la tarjeta de
-                      configuración recomendada del paso 4. */}
-                  {w.recorrido === "splits" && (
+                  {/* Checkbox acumulable de splits: funciona con CUALQUIER
+                      recorrido (Circuito o Punto a punto) — define el estimado
+                      de alfombras/puntos de la tarjeta de configuración
+                      recomendada del paso 4. */}
+                  <button
+                    type="button"
+                    onClick={() => set({ splits: !w.splits })}
+                    aria-pressed={w.splits}
+                    className={`mt-4 flex items-start gap-3 rounded-xl border p-4 text-left transition-all w-full ${
+                      w.splits
+                        ? "border-blue-400 bg-blue-50/60 ring-2 ring-blue-500/30"
+                        : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
+                    }`}
+                  >
+                    <span
+                      className={`shrink-0 w-6 h-6 rounded-md border flex items-center justify-center mt-0.5 transition-all ${
+                        w.splits
+                          ? "bg-blue-600 border-blue-600"
+                          : "bg-white border-gray-300"
+                      }`}
+                    >
+                      {w.splits && <Check className="size-4 text-white" />}
+                    </span>
+                    <div>
+                      <p className="font-semibold text-foreground text-sm">
+                        Incluir puntos de control intermedios (splits)
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Tiempos parciales por atleta en cada punto — se suman a
+                        salida y meta, sin importar la forma del recorrido.
+                      </p>
+                    </div>
+                  </button>
+
+                  {/* Selector de cantidad de intermedios (solo con el checkbox
+                      activo) — salida y meta van SIEMPRE. */}
+                  {w.splits && (
                     <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/60 p-4">
                       <p className="text-sm font-semibold text-foreground mb-1">
                         ¿Cuántos puntos de control intermedios?
@@ -484,7 +534,7 @@ export default function CotizarPage() {
                         Además de salida y meta — cada uno reporta parciales en
                         vivo. Puedes ajustarlo más tarde con nuestro equipo.
                       </p>
-                      <div className="grid grid-cols-4 gap-2 max-w-[240px]">
+                      <div className="grid grid-cols-5 gap-2 max-w-[300px]">
                         {PUNTOS_CONTROL.map((n) => (
                           <button
                             key={n}
@@ -627,9 +677,7 @@ export default function CotizarPage() {
                       {recorridoElegido && (
                         <span className="inline-flex items-center rounded-full border border-gray-300 bg-white px-3 py-1 text-xs font-semibold text-foreground">
                           {recorridoElegido.label}
-                          {w.recorrido === "splits"
-                            ? ` · ${w.puntosControl} intermedio${w.puntosControl === "1" ? "" : "s"}`
-                            : ""}
+                          {w.splits ? ` · ${etiquetaIntermedios(w.puntosControl)}` : ""}
                         </span>
                       )}
                       <span className="inline-flex items-center rounded-full bg-blue-600 text-white px-3 py-1 text-xs font-bold">
@@ -662,14 +710,7 @@ export default function CotizarPage() {
                         <span>
                           <strong>Alfombras azules IPICO Sport</strong> en
                           salida y meta
-                          {w.recorrido === "splits" && (
-                            <>
-                              {" "}
-                              + {w.puntosControl} punto{w.puntosControl === "1" ? "" : "s"}
-                              {" "}
-                              intermedio{w.puntosControl === "1" ? "" : "s"}
-                            </>
-                          )}
+                          {w.splits && <> + {etiquetaIntermedios(w.puntosControl)}</>}
                           {w.recorrido === "circuito" &&
                             " (un punto dual cubre salida = meta y el conteo de vueltas)"}
                           {w.recorrido === "punto-a-punto" &&
@@ -947,6 +988,9 @@ export default function CotizarPage() {
                   <span className="text-muted-foreground">Recorrido</span>
                   <span className="font-medium text-foreground text-right">
                     {recorridoElegido?.label || "—"}
+                    {w.splits
+                      ? ` · ${etiquetaIntermedios(w.puntosControl)}`
+                      : ""}
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">
