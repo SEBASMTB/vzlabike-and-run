@@ -454,6 +454,7 @@ def main():
             home = resp.read().decode()
         check("portada sirve la ilustración isométrica", "cronometraje-ecosistema.webp" in home)
         check("portada enlaza el cotizador", 'href="/cotizar"' in home)
+        check("portada sin marca IPICO", "IPICO" not in home)
         check(
             "portada: CTA integrado UNA sola vez (movido arriba, no duplicado)",
             home.count("Arma tu presupuesto en 4 pasos") == 1
@@ -492,6 +493,11 @@ def main():
         check(
             "sin «chip en el dorsal» ni «montado en la bici»",
             "en el dorsal" not in sol and "montado en la bici" not in sol,
+        )
+        check("sin marca IPICO en /soluciones", "IPICO" not in sol)
+        check(
+            "alfombras genéricas en /soluciones",
+            "alfombras azules de cronometraje" in sol,
         )
         check(
             "CTA con pre-marcado de modalidad",

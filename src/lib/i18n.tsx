@@ -180,8 +180,8 @@ export const STR: Record<string, Entry> = {
     en: "Our on-course ecosystem",
   },
   "servicios.ecosistema.alt": {
-    es: "Ilustración isométrica del ecosistema de cronometraje de VzlaBike and Run: arcos de salida y meta, alfombras azules IPICO Sport, registro digital con dorsal, pantalla de tiempos en vivo, mapa GPS de ruta, podio, zona de transición de triatlón y sendero de trail",
-    en: "Isometric illustration of the VzlaBike and Run timing ecosystem: start and finish arches, blue IPICO Sport timing mats, digital bib check-in, live timing screen, GPS route map, podium, triathlon transition zone and trail path",
+    es: "Ilustración isométrica del ecosistema de cronometraje de VzlaBike and Run: arcos de salida y meta, alfombras azules de cronometraje, registro digital con dorsal, pantalla de tiempos en vivo, mapa GPS de ruta, podio, zona de transición de triatlón y sendero de trail",
+    en: "Isometric illustration of the VzlaBike and Run timing ecosystem: start and finish arches, blue timing mats, digital bib check-in, live timing screen, GPS route map, podium, triathlon transition zone and trail path",
   },
   "servicios.ecosistema.disciplinas": {
     es: "Running · Ciclismo de Ruta · MTB · Triatlón · Trail / Trekking",
@@ -286,13 +286,13 @@ export const STR: Record<string, Entry> = {
 
   "soluciones.ejemplos.titulo": { es: "Ejemplos de eventos", en: "Event examples" },
   "soluciones.ejemplos.sub": {
-    es: "Cómo montamos el cronometraje en cada disciplina — alfombras azules IPICO Sport, splits y condiciones reales de montaje.",
-    en: "How we set up timing for each discipline — blue IPICO Sport mats, splits and real-world mounting conditions.",
+    es: "Cómo montamos el cronometraje en cada disciplina — alfombras azules de cronometraje, splits y condiciones reales de montaje.",
+    en: "How we set up timing for each discipline — blue timing mats, splits and real-world mounting conditions.",
   },
   "soluciones.ejemplo.calle.nombre": { es: "Running / Calle", en: "Road Running" },
   "soluciones.ejemplo.calle.d1": {
-    es: "Alfombras azules IPICO Sport en salida y meta.",
-    en: "Blue IPICO Sport mats at start and finish.",
+    es: "Alfombras azules de cronometraje en salida y meta.",
+    en: "Blue timing mats at start and finish.",
   },
   "soluciones.ejemplo.calle.d2": {
     es: "Splits intermedios opcionales en los kilómetros clave.",

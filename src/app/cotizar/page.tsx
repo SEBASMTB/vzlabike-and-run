@@ -501,8 +501,8 @@ export default function CotizarPage() {
                     ¿Qué modalidad es tu evento?
                   </h2>
                   <p className="text-sm text-muted-foreground mb-6">
-                    Cronometramos las 5 disciplinas con alfombras azules IPICO
-                    Sport.
+                    Cronometramos las 5 disciplinas sobre alfombras azules de
+                    cronometraje.
                   </p>
                   <div className="grid sm:grid-cols-2 gap-3">
                     {MODALIDADES.map((m) => (
@@ -763,7 +763,7 @@ export default function CotizarPage() {
                         </span>
                       )}
                       <span className="inline-flex items-center rounded-full bg-blue-600 text-white px-3 py-1 text-xs font-bold">
-                        ≈ {totalPuntosEstimado} {totalPuntosEstimado === 1 ? "punto" : "puntos"} IPICO
+                        ≈ {totalPuntosEstimado} {totalPuntosEstimado === 1 ? "punto" : "puntos"} de lectura
                       </span>
                       {chipsElegido && (
                         <span className="inline-flex items-center rounded-full border border-gray-300 bg-white px-3 py-1 text-xs font-semibold text-foreground">
@@ -790,7 +790,7 @@ export default function CotizarPage() {
                       <li className="flex gap-2">
                         <Check className="size-4 text-blue-700 shrink-0 mt-0.5" />
                         <span>
-                          <strong>Alfombras azules IPICO Sport</strong> en
+                          <strong>Alfombras azules de cronometraje</strong> en
                           salida y meta
                           {w.splits && <> + {etiquetaIntermedios(w.puntosControl)}</>}
                           {w.recorrido === "circuito" &&
