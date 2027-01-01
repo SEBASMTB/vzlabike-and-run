@@ -153,12 +153,10 @@ export function ServicesSection() {
               </span>
             </div>
 
-            {/* Sellos inferiores: IPICO (alfombras azules) + 5 disciplinas */}
+            {/* Sello inferior: 5 disciplinas. La pastilla azul «Alfombras
+                azules IPICO Sport — …» se RETIRÓ a pedido del usuario — los
+                tapetes azules siguen horneados en el arte, sin letrero. */}
             <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4 flex flex-wrap items-center gap-2 bg-gradient-to-t from-black/70 via-black/35 to-transparent pointer-events-none">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600/90 border border-blue-400/40 px-3 py-1.5 text-[11px] font-bold text-white shadow-md backdrop-blur-sm">
-                <span className="w-2 h-2 rounded-full bg-blue-300 animate-pulse" />
-                {t("servicios.ecosistema.ipico")}
-              </span>
               <span className="inline-flex items-center rounded-full bg-black/55 backdrop-blur-sm border border-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/85">
                 {t("servicios.ecosistema.disciplinas")}
               </span>

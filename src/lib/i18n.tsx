@@ -182,10 +182,6 @@ export const STR: Record<string, Entry> = {
     es: "Ilustración isométrica del ecosistema de cronometraje de VzlaBike and Run: arcos de salida y meta, alfombras azules IPICO Sport, registro digital con dorsal, pantalla de tiempos en vivo, mapa GPS de ruta, podio, zona de transición de triatlón y sendero de trail",
     en: "Isometric illustration of the VzlaBike and Run timing ecosystem: start and finish arches, blue IPICO Sport timing mats, digital bib check-in, live timing screen, GPS route map, podium, triathlon transition zone and trail path",
   },
-  "servicios.ecosistema.ipico": {
-    es: "Alfombras azules IPICO Sport — salida, meta y puntos intermedios",
-    en: "IPICO Sport blue mats — start, finish and split points",
-  },
   "servicios.ecosistema.disciplinas": {
     es: "Running · Ciclismo de Ruta · MTB · Triatlón · Trail / Trekking",
     en: "Running · Road Cycling · MTB · Triathlon · Trail / Trekking",
