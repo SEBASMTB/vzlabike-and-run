@@ -159,13 +159,15 @@ function etiquetaIntermedios(puntosControl: string): string {
   return `${puntosControl} intermedio${puntosControl === "1" ? "" : "s"}`;
 }
 
-/** Chip recomendado según la disciplina — nombres del catálogo real de
+/** Chip recomendado según la disciplina y SU COLOCACIÓN REAL de operación:
+    zapato en calle/trail (NUNCA pegado al dorsal), placa de PVC en
+    ciclismo ruta/MTB, tobillo en triatlón — nombres del catálogo real de
     equipamiento de la web (TAG Multisport / TAG Road-MTB / Shoe Tag). */
 const CHIP_RECOMENDADO: Record<string, { tipo: "retornables" | "desechables"; detalle: string }> = {
-  running: { tipo: "desechables", detalle: "chip desechable en el dorsal (Shoe Tag) — cero logística en meta" },
-  trail: { tipo: "desechables", detalle: "chip desechable en el dorsal — resiste lodo y lluvia" },
-  ruta: { tipo: "retornables", detalle: "TAG Road-MTB montado en la bici (retornable) — lectura precisa a alta velocidad" },
-  mtb: { tipo: "retornables", detalle: "TAG Road-MTB montado en la bici (retornable) — aguanta lodo y lavadas" },
+  running: { tipo: "desechables", detalle: "chip desechable en el zapato (Shoe Tag), nunca pegado al dorsal — cero logística en meta" },
+  trail: { tipo: "desechables", detalle: "chip desechable en el zapato — resiste lodo y lluvia" },
+  ruta: { tipo: "retornables", detalle: "chip pegado a una placa de PVC (retornable) — lectura precisa a alta velocidad" },
+  mtb: { tipo: "retornables", detalle: "chip pegado detrás de una placa de PVC (retornable) — aguanta lodo y lavadas" },
   triatlon: { tipo: "retornables", detalle: "TAG Multisport de tobillo (retornable) — resiste la natación y cruza la transición" },
 };
 

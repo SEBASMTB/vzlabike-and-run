@@ -486,6 +486,14 @@ def main():
         check("dorsales: 3 materiales", "Banner 8 mm" in sol and "paracaídas" in sol and "Tyvek" in sol)
         check("franelas Dri-Fit", "Dri-Fit" in sol)
         check(
+            "colocación de chips real (zapato / placa PVC / tobillo)",
+            "zapato" in sol and "placa de PVC" in sol and "tobillo" in sol,
+        )
+        check(
+            "sin «chip en el dorsal» ni «montado en la bici»",
+            "en el dorsal" not in sol and "montado en la bici" not in sol,
+        )
+        check(
             "CTA con pre-marcado de modalidad",
             "cotizar?modalidad=running" in sol and "cotizar?modalidad=mtb" in sol,
         )

@@ -54,36 +54,44 @@ import { useLanguage } from "@/lib/i18n";
 // ── Ejemplos de eventos: 1 tarjeta por disciplina ──────────────────────────
 // href usa los valores del WHITELIST de /api/cotizar (modalidades) para que
 // el pre-marcado siempre pase la validación del servidor.
+// bullets: orden de los puntos técnicos — cada disciplina muestra SU
+// COLOCACIÓN REAL del chip (zapato en calle/trail, placa de PVC en MTB/ruta,
+// tobillo multisport en triatlón); calle lleva el punto extra d4.
 const EJEMPLOS = [
   {
     key: "calle",
     icon: Footprints,
     img: "/event-maraton-caracas.jpg",
     href: "/cotizar?modalidad=running",
+    bullets: ["d1", "d4", "d2", "d3"],
   },
   {
     key: "mtb",
     icon: Mountain,
     img: "/event-la-culata.jpg",
     href: "/cotizar?modalidad=mtb",
+    bullets: ["d1", "d2", "d3"],
   },
   {
     key: "ruta",
     icon: Bike,
     img: "/soluciones/ejemplo-ruta.webp",
     href: "/cotizar?modalidad=ruta",
+    bullets: ["d1", "d2", "d3"],
   },
   {
     key: "triatlon",
     icon: Waves,
     img: "/event-triatlon.jpg",
     href: "/cotizar?modalidad=triatlon",
+    bullets: ["d1", "d2", "d3"],
   },
   {
     key: "trail",
     icon: Trees,
     img: "/event-campana-admirable.jpg",
     href: "/cotizar?modalidad=trail",
+    bullets: ["d1", "d2", "d3"],
   },
 ] as const;
 
@@ -311,9 +319,9 @@ export default function SolucionesPage() {
                       </div>
                     </div>
 
-                    {/* Resumen técnico: alfombras, splits y montaje */}
+                    {/* Resumen técnico: alfombras, colocación del chip, splits y montaje */}
                     <ul className="p-5 space-y-2.5 flex-1">
-                      {(["d1", "d2", "d3"] as const).map((d) => (
+                      {ejemplo.bullets.map((d) => (
                         <li key={d} className="flex gap-2.5">
                           <Check className="size-4 text-red-600 shrink-0 mt-0.5" />
                           <span className="text-sm text-foreground/85 leading-relaxed">

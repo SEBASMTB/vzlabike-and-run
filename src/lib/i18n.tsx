@@ -302,10 +302,14 @@ export const STR: Record<string, Entry> = {
     es: "Montaje en avenida cerrada o circuito urbano: banda estrecha y alto flujo de atletas.",
     en: "Setup on closed avenues or urban loops: narrow band and high athlete flow.",
   },
+  "soluciones.ejemplo.calle.d4": {
+    es: "Chip en el zapato: nunca pegado al dorsal ni al número.",
+    en: "Chip on the shoe: never stuck to the bib or race number.",
+  },
   "soluciones.ejemplo.mtb.nombre": { es: "MTB (Montaña)", en: "MTB (Mountain)" },
   "soluciones.ejemplo.mtb.d1": {
-    es: "TAG Road-MTB montado en la bici: aguanta lodo y lavadas.",
-    en: "Road-MTB TAG mounted on the bike: handles mud and washing.",
+    es: "Chip pegado detrás de una placa de PVC: aguanta lodo y lavadas.",
+    en: "Chip attached behind a PVC plate: handles mud and washing.",
   },
   "soluciones.ejemplo.mtb.d2": {
     es: "Splits en puntos de abastecimiento o subidas clave.",
@@ -317,8 +321,8 @@ export const STR: Record<string, Entry> = {
   },
   "soluciones.ejemplo.ruta.nombre": { es: "Ciclismo de Ruta", en: "Road Cycling" },
   "soluciones.ejemplo.ruta.d1": {
-    es: "TAG Road-MTB en la bici: lectura precisa a alta velocidad.",
-    en: "Road-MTB TAG on the bike: accurate reads at high speed.",
+    es: "Chip pegado a una placa de PVC: lectura precisa a alta velocidad.",
+    en: "Chip attached to a PVC plate: accurate reads at high speed.",
   },
   "soluciones.ejemplo.ruta.d2": {
     es: "Llegadas masivas al sprint: tapete ancho con doble lectura.",
@@ -343,8 +347,8 @@ export const STR: Record<string, Entry> = {
   },
   "soluciones.ejemplo.trail.nombre": { es: "Trail / Trekking", en: "Trail / Trekking" },
   "soluciones.ejemplo.trail.d1": {
-    es: "Chip desechable en el dorsal: resiste lodo y lluvia.",
-    en: "Disposable chip on the bib: resists mud and rain.",
+    es: "Chip en el zapato: resiste lodo y lluvia.",
+    en: "Chip on the shoe: resists mud and rain.",
   },
   "soluciones.ejemplo.trail.d2": {
     es: "Splits en cada punto de control de montaña.",
